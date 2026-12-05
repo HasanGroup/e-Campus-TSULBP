@@ -9,10 +9,12 @@ import {
   createSpatialMap,
 } from './campusCollision';
 import {
-  buildFifthSportsHallGroundFloor,
-  buildLibraryBuilding,
+  buildFifthBuildingGroundFloor,
+  buildLibraryHallGroundFloor,
   buildMainBuildingGroundFloor,
   buildSecondBuildingGroundFloor,
+  buildSportsHallGroundFloor,
+  buildTechnoparkBuilding,
   createSharedInteriorKit,
 } from './interiorBuilders';
 import {
@@ -21,15 +23,17 @@ import {
   createAsphaltTexture,
   createAvenueAsphaltTexture,
   createBlueBannerTexture,
+  createBuildingSignTexture,
   createCrosswalkTexture,
   createFacadeTextures,
   createGateOrnamentTexture,
+  createGoalNetTexture,
   createNoticeboardTexture,
   createPavingTileTexture,
   createPoolMosaicTexture,
   createRectorateSignTexture,
   createRoofTileTexture,
-  createRunningTrackTexture,
+  createRunningTrackRibbonTexture,
   createStadiumPitchTexture,
   createStuccoWallTexture,
   createTajikistanFlagTexture,
@@ -72,6 +76,8 @@ export interface CampusBuildArtifacts {
   nightEmissiveMaterials: THREE.MeshStandardMaterial[];
   glassReflectiveMaterials: THREE.MeshPhysicalMaterial[];
   lampHeadMaterial: THREE.MeshStandardMaterial;
+  stadiumFloodMaterial: THREE.MeshStandardMaterial;
+  fountainLedMaterial: THREE.MeshStandardMaterial;
   flagMeshes: Array<{ mesh: THREE.Mesh; basePositions: Float32Array; width: number }>;
   waterMesh: THREE.Mesh;
   fountainJets: THREE.Mesh[];
@@ -171,6 +177,121 @@ function createArchSpanGeometry(
     curveSegments: 20,
   });
   geo.translate(0, 0, -depth * 0.5);
+  return geo;
+}
+
+/**
+ * Generates a continuous, zero-overlap UV-mapped oval/stadium running track ribbon
+ * centered at (0, 0, 0) oriented along the Z axis (straightHalf along ±Z).
+ * V=0 maps to rInner, V=1 maps to rOuter so radial lane stripes curve cleanly.
+ */
+function createOvalTrackRibbonGeometry(
+  straightHalf: number,
+  rInner: number,
+  rOuter: number,
+  curveSegments = 28
+): THREE.BufferGeometry {
+  interface LoopSample {
+    cx: number;
+    cz: number;
+    nx: number;
+    nz: number;
+    u: number;
+  }
+
+  const samples: LoopSample[] = [];
+  const straightSegs = 8;
+
+  // 1. East straight (z: +straightHalf -> -straightHalf)
+  for (let i = 0; i < straightSegs; i++) {
+    const t = i / straightSegs;
+    samples.push({
+      cx: 0,
+      cz: straightHalf - t * (2 * straightHalf),
+      nx: 1,
+      nz: 0,
+      u: t,
+    });
+  }
+  // 2. North semicircle (angle: 0 -> PI around center (0, -straightHalf))
+  for (let i = 0; i < curveSegments; i++) {
+    const ang = (i / curveSegments) * Math.PI;
+    samples.push({
+      cx: 0,
+      cz: -straightHalf,
+      nx: Math.cos(ang),
+      nz: -Math.sin(ang),
+      u: 1 + i / curveSegments,
+    });
+  }
+  // 3. West straight (z: -straightHalf -> +straightHalf)
+  for (let i = 0; i < straightSegs; i++) {
+    const t = i / straightSegs;
+    samples.push({
+      cx: 0,
+      cz: -straightHalf + t * (2 * straightHalf),
+      nx: -1,
+      nz: 0,
+      u: 2 + t,
+    });
+  }
+  // 4. South semicircle (angle: PI -> 2*PI around center (0, +straightHalf))
+  for (let i = 0; i <= curveSegments; i++) {
+    const ang = Math.PI + (i / curveSegments) * Math.PI;
+    samples.push({
+      cx: 0,
+      cz: straightHalf,
+      nx: Math.cos(ang),
+      nz: -Math.sin(ang),
+      u: 3 + i / curveSegments,
+    });
+  }
+
+  const count = samples.length;
+  const positions = new Float32Array(count * 2 * 3);
+  const normals = new Float32Array(count * 2 * 3);
+  const uvs = new Float32Array(count * 2 * 2);
+  const indices: number[] = [];
+
+  for (let i = 0; i < count; i++) {
+    const s = samples[i];
+    const vIdx = i * 2;
+
+    // Inner vertex (v = 0)
+    positions[vIdx * 3 + 0] = s.cx + s.nx * rInner;
+    positions[vIdx * 3 + 1] = 0;
+    positions[vIdx * 3 + 2] = s.cz + s.nz * rInner;
+    normals[vIdx * 3 + 0] = 0;
+    normals[vIdx * 3 + 1] = 1;
+    normals[vIdx * 3 + 2] = 0;
+    uvs[vIdx * 2 + 0] = s.u;
+    uvs[vIdx * 2 + 1] = 0;
+
+    // Outer vertex (v = 1)
+    const oIdx = vIdx + 1;
+    positions[oIdx * 3 + 0] = s.cx + s.nx * rOuter;
+    positions[oIdx * 3 + 1] = 0;
+    positions[oIdx * 3 + 2] = s.cz + s.nz * rOuter;
+    normals[oIdx * 3 + 0] = 0;
+    normals[oIdx * 3 + 1] = 1;
+    normals[oIdx * 3 + 2] = 0;
+    uvs[oIdx * 2 + 0] = s.u;
+    uvs[oIdx * 2 + 1] = 1;
+
+    if (i < count - 1) {
+      const a = vIdx;
+      const b = vIdx + 1;
+      const c = vIdx + 2;
+      const d = vIdx + 3;
+      indices.push(a, c, b, b, c, d);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
   return geo;
 }
 
@@ -715,9 +836,11 @@ export function buildCampusArchitecture(
   addLawnBlock(-10, 34, 24, 12.5, { elevation: 0.32 });
   addLawnBlock(32, 34, 22, 12.5, { elevation: 0.32 });
 
-  // Right Zone: Dense Tree Bed beside 5th Building & Large Eastern Lawns
-  addLawnBlock(30, -12, 8.2, 28, { elevation: 0.34, baseY: 0.55 });
-  addLawnBlock(34, -49, 36, 11, { elevation: 0.34 });
+  // Right Zone: Dense Tree Bed beside Library & Large Eastern Lawns
+  addLawnBlock(31, -12, 5.2, 28, { elevation: 0.34, baseY: 0.55 });
+  // Split lawn beds flanking Building 2's wide paved entrance promenade (x: 34..46 clear!)
+  addLawnBlock(24.5, -49, 17, 10.5, { elevation: 0.34 });
+  addLawnBlock(53.5, -49, 14, 10.5, { elevation: 0.34 });
   addLawnBlock(79, -92, 11, 16, { elevation: 0.3 });
   addLawnBlock(95, -92, 11, 16, { elevation: 0.3 });
   addLawnBlock(88, -62, 30, 26, { elevation: 0.32 });
@@ -726,15 +849,15 @@ export function buildCampusArchitecture(
   addLawnBlock(92, 62, 42, 56, { elevation: 0.32 });
   addLawnBlock(125, -4, 11, 198, { elevation: 0.32 });
 
-  // Right-side elevated paved plaza (брусчатка) around 5th Building & Library + southern steps
+  // Right-side elevated paved plaza (брусчатка) cleanly east of stadium rim (x: 28..68)
   const eastPlaza = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(44, 0.55, 62)),
+    trackGeo(new THREE.BoxGeometry(40, 0.55, 62)),
     bruschatkaWalkMat
   );
-  eastPlaza.position.set(46, 0.28, -2);
+  eastPlaza.position.set(48, 0.28, -2);
   eastPlaza.receiveShadow = true;
   campusSiteGroup.add(eastPlaza);
-  addFlatFloorZone(spatial, 46, -2, 44, 62, 0.55, 10);
+  addFlatFloorZone(spatial, 48, -2, 40, 62, 0.55, 10);
 
   for (let s = 0; s < 3; s++) {
     const step = new THREE.Mesh(
@@ -1131,7 +1254,24 @@ export function buildCampusArchitecture(
     })
   );
 
+  const fountainLedMaterial = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: new THREE.Color(0x38bdf8),
+      emissiveIntensity: 0.25,
+      roughness: 0.2,
+    })
+  );
+
   for (const jx of [poolRelX - 11.2, poolRelX, poolRelX + 11.2]) {
+    const ledRing = new THREE.Mesh(
+      trackGeo(new THREE.RingGeometry(0.42, 0.68, 20)),
+      fountainLedMaterial
+    );
+    ledRing.rotation.x = -Math.PI * 0.5;
+    ledRing.position.set(jx, 0.67, poolRelZ);
+    gateGroup.add(ledRing);
+
     const nozzle = new THREE.Mesh(
       trackGeo(new THREE.CylinderGeometry(0.22, 0.42, 0.85, 12)),
       stoneWhiteMat
@@ -1440,12 +1580,13 @@ export function buildCampusArchitecture(
   campusSiteGroup.add(fenceGroup);
 
   // =========================================================================
-  // 4. SUNKEN CENTRAL FOOTBALL STADIUM (Recessed Bowl + Sloped Turf Embankments + Stairs)
+  // 4. SUNKEN CENTRAL FOOTBALL STADIUM (Precision Pitch, 3D Goals w/ Nets,
+  //    Continuous Oval Running Track, Bleachers, Safety Railings & Floodlights)
   // =========================================================================
   const stadiumGroup = new THREE.Group();
   stadiumGroup.position.set(2, 0, -10);
 
-  // Recessed bowl floor at y = -1.52
+  // Recessed bowl floor at y = -1.52 (52m x 48m matching exact ground cutout)
   const bowlFloor = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(52, 0.3, 48)),
     turfGreenMat
@@ -1455,9 +1596,9 @@ export function buildCampusArchitecture(
   stadiumGroup.add(bowlFloor);
   addFlatFloorZone(spatial, 2, -10, 48, 44, -1.52, 12);
 
-  // 4 Sloped green turf embankments around the recessed stadium bowl (rise ~1.72m over 4.2m run)
-  const slopeAngle = Math.atan2(1.74, 4.2);
-  const slopeLen = Math.hypot(1.74, 4.2);
+  // Sloped green turf embankments along North, South-West, and corner slopes
+  const slopeAngle = Math.atan2(1.74, 3.6);
+  const slopeLen = Math.hypot(1.74, 3.6);
   const addEmbankmentSlope = (
     lx: number,
     lz: number,
@@ -1474,116 +1615,337 @@ export function buildCampusArchitecture(
     slope.receiveShadow = true;
     stadiumGroup.add(slope);
   };
-  addEmbankmentSlope(0, -22.2, 52, 0);
-  addEmbankmentSlope(-6, 22.2, 36, Math.PI); // West half of south bank (east half has stairs)
-  addEmbankmentSlope(-24.2, 0, 48, Math.PI * 0.5);
-  addEmbankmentSlope(24.2, 0, 48, -Math.PI * 0.5);
+  addEmbankmentSlope(0, -22.2, 51.6, 0);
+  addEmbankmentSlope(-10.5, 22.2, 30.6, Math.PI); // West half of south bank (x: -25.8..+4.8)
+  addEmbankmentSlope(20.6, 22.2, 10.4, Math.PI); // East stub of south bank (x: +15.4..+25.8)
 
-  // Concrete rim curb framing the stadium bowl at campus ground level
-  for (const [cx, cz, cw, cd] of [
-    [0, -24.2, 52.8, 0.8],
-    [-12, 24.2, 28, 0.8],
-    [21.5, 24.2, 9.5, 0.8],
-    [-26.2, 0, 0.8, 49.2],
-    [26.2, 0, 0.8, 49.2],
-  ]) {
+  // Concrete 4-tier Spectator Bleachers on West & East sides of the stadium bowl
+  const bleacherMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xd1d5db,
+      roughness: 0.84,
+      metalness: 0.04,
+    })
+  );
+  for (const side of [-1, 1]) {
+    for (let tier = 0; tier < 4; tier++) {
+      const stepW = 1.65;
+      const stepH = 0.42;
+      const stepX = side * (16.4 + tier * 1.55);
+      const stepY = -1.52 + (tier + 0.5) * stepH;
+      const bleacher = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(stepW, stepH, 34)),
+        tier % 2 === 0 ? bleacherMat : travertinePlinthMat
+      );
+      bleacher.position.set(stepX, stepY, 0);
+      bleacher.castShadow = true;
+      bleacher.receiveShadow = true;
+      stadiumGroup.add(bleacher);
+    }
+    // Turf backing behind bleachers up to the outer rim
+    const backPad = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(4.2, 1.68, 44)),
+      turfGreenMat
+    );
+    backPad.position.set(side * 23.6, -0.68, 0);
+    backPad.receiveShadow = true;
+    stadiumGroup.add(backPad);
+  }
+
+  // Concrete rim curb framing the stadium bowl at campus ground level (gap x: 4.0..14.0 for south stairs)
+  const stadiumRimSegments: Array<[number, number, number, number]> = [
+    [0, -24.0, 52.0, 0.75], // North rim
+    [-11.0, 24.0, 30.0, 0.75], // South-west rim (-26..+4)
+    [20.0, 24.0, 12.0, 0.75], // South-east rim (+14..+26)
+    [-25.8, 0, 0.75, 48.6], // West rim
+    [25.8, 0, 0.75, 48.6], // East rim
+  ];
+  for (const [cx, cz, cw, cd] of stadiumRimSegments) {
     const rim = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(cw, 0.42, cd)),
       travertinePlinthMat
     );
     rim.position.set(cx, 0.14, cz);
+    rim.receiveShadow = true;
     stadiumGroup.add(rim);
-  }
-  // Colliders along steep embankment walls (leaving south staircase open!)
-  addColliderCenter(spatial, 2, -34.2, 52.8, 1.4, -2, 2);
-  addColliderCenter(spatial, -24.2, -10, 1.4, 49, -2, 2);
-  addColliderCenter(spatial, 28.2, -10, 1.4, 49, -2, 2);
-  addColliderCenter(spatial, -10, 14.2, 27, 1.4, -2, 2);
-  addColliderCenter(spatial, 23, 14.2, 9, 1.4, -2, 2);
 
-  // Wide Concrete Stairs descending into the Sunken Stadium (South side aligned with Promenade x = 11 -> local x = 9)
+    // Perimeter Safety Railing atop concrete rim
+    const railH = 0.96;
+    const topRail = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(cw > cd ? cw : 0.08, 0.08, cd > cw ? cd : 0.08)),
+      darkIronMat
+    );
+    topRail.position.set(cx, 0.35 + railH, cz);
+    stadiumGroup.add(topRail);
+
+    const midRail = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(cw > cd ? cw : 0.06, 0.05, cd > cw ? cd : 0.06)),
+      darkIronMat
+    );
+    midRail.position.set(cx, 0.35 + railH * 0.52, cz);
+    stadiumGroup.add(midRail);
+
+    const span = Math.max(cw, cd);
+    const postCount = Math.max(2, Math.round(span / 3.4));
+    for (let p = 0; p <= postCount; p++) {
+      const t = p / postCount - 0.5;
+      const px = cw > cd ? cx + t * (cw - 0.3) : cx;
+      const pz = cd > cw ? cz + t * (cd - 0.3) : cz;
+      const post = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.045, 0.055, railH, 6)),
+        darkIronMat
+      );
+      post.position.set(px, 0.35 + railH * 0.5, pz);
+      stadiumGroup.add(post);
+    }
+  }
+
+  // Colliders along stadium rim & bleachers (leaving south staircase x: 5.5..16.5 open!)
+  addColliderCenter(spatial, 2, -34.0, 52.0, 1.4, -2, 2);
+  addColliderCenter(spatial, -23.8, -10, 1.4, 48.6, -2, 2);
+  addColliderCenter(spatial, 27.8, -10, 1.4, 48.6, -2, 2);
+  addColliderCenter(spatial, -9.0, 14.0, 29.8, 1.4, -2, 2);
+  addColliderCenter(spatial, 22.0, 14.0, 11.6, 1.4, -2, 2);
+  // Bleacher side colliders inside bowl
+  addColliderCenter(spatial, 2 - 20.5, -10, 7.2, 34, -2, 1.5);
+  addColliderCenter(spatial, 2 + 20.5, -10, 7.2, 34, -2, 1.5);
+
+  // Unobstructed South Pedestrian Staircase (world x = 11 -> stadium local x = 9, aligned with Promenade)
   const stairSteps = 8;
   for (let s = 0; s < stairSteps; s++) {
     const t = s / (stairSteps - 1);
     const step = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(10.6, 0.24, 0.72)),
+      trackGeo(new THREE.BoxGeometry(9.6, 0.24, 0.72)),
       stoneWhiteMat
     );
-    step.position.set(9, -1.4 + t * 1.48, 19.6 + t * 4.4);
+    step.position.set(9, -1.4 + t * 1.48, 20.2 + t * 3.8);
     step.receiveShadow = true;
     stadiumGroup.add(step);
   }
-  // Smooth ramp floor zone matching south stadium stairs
-  addRampFloorZone(spatial, 5.6, 16.4, 9.4, 14.4, -1.52, 0.12, 'z', 24);
+  for (const sideX of [4.1, 13.9]) {
+    const cheek = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.45, 1.1, 4.4)),
+      travertinePlinthMat
+    );
+    cheek.position.set(sideX, -0.5, 22.1);
+    stadiumGroup.add(cheek);
+    addColliderCenter(spatial, 2 + sideX, -10 + 22.1, 0.6, 4.4, -2, 2);
+  }
+  addRampFloorZone(spatial, 6.2, 15.8, 9.8, 14.4, -1.52, 0.22, 'z', 26);
 
-  // Rounded-rectangle multi-lane running track sitting inside sunken bowl
-  const trackShape = new THREE.Shape();
-  const tw = 16.2;
-  const th = 14.2;
-  trackShape.moveTo(-tw, -th);
-  trackShape.lineTo(tw, -th);
-  trackShape.absarc(tw, 0, th, -Math.PI * 0.5, Math.PI * 0.5, false);
-  trackShape.lineTo(-tw, th);
-  trackShape.absarc(-tw, 0, th, Math.PI * 0.5, Math.PI * 1.5, false);
+  // Continuous Smooth Oval Running Track (5 Lanes, Zero Overlapping Corners / Zero Z-Fighting)
+  const trackStraightHalf = 5.6;
+  const trackRInner = 11.6;
+  const trackROuter = 14.8;
 
-  const trackGeo2 = trackGeo(
-    new THREE.ExtrudeGeometry(trackShape, {
-      depth: 0.12,
-      bevelEnabled: false,
-      curveSegments: 24,
-    })
+  // Inner green oval turf pad filling the D-ends behind both goals
+  const innerOvalShape = new THREE.Shape();
+  innerOvalShape.moveTo(-trackRInner, -trackStraightHalf);
+  innerOvalShape.lineTo(-trackRInner, trackStraightHalf);
+  innerOvalShape.absarc(0, trackStraightHalf, trackRInner, Math.PI, 2 * Math.PI, false);
+  innerOvalShape.lineTo(trackRInner, -trackStraightHalf);
+  innerOvalShape.absarc(0, -trackStraightHalf, trackRInner, 0, Math.PI, false);
+
+  const innerOvalGeo = trackGeo(new THREE.ShapeGeometry(innerOvalShape, 28));
+  innerOvalGeo.rotateX(-Math.PI * 0.5);
+  const innerOvalMesh = new THREE.Mesh(innerOvalGeo, turfGreenMat);
+  innerOvalMesh.position.set(0, -1.5, 0);
+  innerOvalMesh.receiveShadow = true;
+  stadiumGroup.add(innerOvalMesh);
+
+  const ribbonTrackGeo = trackGeo(
+    createOvalTrackRibbonGeometry(trackStraightHalf, trackRInner, trackROuter, 28)
   );
-  trackGeo2.rotateX(-Math.PI * 0.5);
-  trackGeo2.rotateY(Math.PI * 0.5);
   const runningTrackMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: createRunningTrackTexture(registry, maxAnisotropy),
-      roughness: 0.85,
+      map: createRunningTrackRibbonTexture(registry, maxAnisotropy),
+      roughness: 0.84,
       metalness: 0.03,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     })
   );
-  const trackMesh = new THREE.Mesh(trackGeo2, runningTrackMat);
-  trackMesh.position.set(0, -1.54, 0);
+  const trackMesh = new THREE.Mesh(ribbonTrackGeo, runningTrackMat);
+  trackMesh.position.set(0, -1.485, 0);
   trackMesh.receiveShadow = true;
   stadiumGroup.add(trackMesh);
 
-  // Emerald football pitch inside sunken bowl
+  // Crisp inner & outer track curb rings
+  for (const [rIn, rOut] of [
+    [trackRInner - 0.18, trackRInner],
+    [trackROuter, trackROuter + 0.2],
+  ]) {
+    const curbGeo = trackGeo(createOvalTrackRibbonGeometry(trackStraightHalf, rIn, rOut, 28));
+    const curbMesh = new THREE.Mesh(curbGeo, stoneWhiteMat);
+    curbMesh.position.set(0, -1.47, 0);
+    stadiumGroup.add(curbMesh);
+  }
+
+  // Regulation Emerald Football Pitch with Corner Arcs, Penalty Boxes & Center Circle
   const pitchMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: createStadiumPitchTexture(registry, maxAnisotropy),
       roughness: 0.9,
       metalness: 0.0,
       polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     })
   );
   const pitchMesh = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(22.5, 34)),
+    trackGeo(new THREE.PlaneGeometry(16.4, 26.4)),
     pitchMat
   );
   pitchMesh.rotation.x = -Math.PI * 0.5;
-  pitchMesh.position.set(0, -1.4, 0);
+  pitchMesh.position.set(0, -1.46, 0);
   pitchMesh.receiveShadow = true;
   stadiumGroup.add(pitchMesh);
 
-  // Football goals at north and south ends
-  for (const gz of [-15.4, 15.4]) {
+  // 3D Football Goals with Realistic Nets at Both Ends (z = ±12.15 goal lines)
+  const goalNetMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: createGoalNetTexture(registry, maxAnisotropy),
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      roughness: 0.7,
+    })
+  );
+  for (const dir of [-1, 1]) {
+    const goalZ = dir * 12.12;
+    const goalGroup = new THREE.Group();
+    goalGroup.position.set(0, -1.46, goalZ);
+    if (dir === -1) goalGroup.rotation.y = Math.PI; // Opens toward pitch center
+
+    const gW = 4.2;
+    const gH = 1.85;
+    const gD = 1.25;
+
+    // Front posts & crossbar
     const crossbar = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(5.0, 0.14, 0.14)),
+      trackGeo(new THREE.CylinderGeometry(0.06, 0.06, gW + 0.12, 8)),
       stoneWhiteMat
     );
-    crossbar.position.set(0, 0.3, gz);
-    stadiumGroup.add(crossbar);
+    crossbar.rotation.z = Math.PI * 0.5;
+    crossbar.position.set(0, gH, 0);
+    goalGroup.add(crossbar);
 
-    for (const gx of [-2.5, 2.5]) {
+    for (const gx of [-gW * 0.5, gW * 0.5]) {
       const post = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.07, 0.07, 1.7, 8)),
+        trackGeo(new THREE.CylinderGeometry(0.06, 0.06, gH, 8)),
         stoneWhiteMat
       );
-      post.position.set(gx, -0.55, gz);
-      stadiumGroup.add(post);
+      post.position.set(gx, gH * 0.5, 0);
+      goalGroup.add(post);
+
+      // Base ground bar & top support bar extending backward (+Z in goal local)
+      const baseSide = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.06, 0.06, gD)),
+        stoneWhiteMat
+      );
+      baseSide.position.set(gx, 0.03, gD * 0.5);
+      goalGroup.add(baseSide);
+
+      const topSide = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.05, 0.05, gD * 0.72)),
+        stoneWhiteMat
+      );
+      topSide.position.set(gx, gH, gD * 0.36);
+      goalGroup.add(topSide);
+
+      const backDrop = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.035, 0.035, gH * 1.05, 6)),
+        stoneWhiteMat
+      );
+      backDrop.position.set(gx, gH * 0.5, gD * 0.86);
+      backDrop.rotation.x = -0.22;
+      goalGroup.add(backDrop);
     }
+
+    const backGroundBar = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(gW, 0.06, 0.06)),
+      stoneWhiteMat
+    );
+    backGroundBar.position.set(0, 0.03, gD);
+    goalGroup.add(backGroundBar);
+
+    // Net panels (back, top, left, right)
+    const backNet = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(gW, gH)),
+      goalNetMat
+    );
+    backNet.position.set(0, gH * 0.5, gD * 0.86);
+    backNet.rotation.x = -0.22;
+    goalGroup.add(backNet);
+
+    const topNet = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(gW, gD * 0.75)),
+      goalNetMat
+    );
+    topNet.rotation.x = Math.PI * 0.5;
+    topNet.position.set(0, gH, gD * 0.36);
+    goalGroup.add(topNet);
+
+    for (const gx of [-gW * 0.5, gW * 0.5]) {
+      const sideNet = new THREE.Mesh(
+        trackGeo(new THREE.PlaneGeometry(gD * 0.9, gH)),
+        goalNetMat
+      );
+      sideNet.rotation.y = Math.PI * 0.5;
+      sideNet.position.set(gx, gH * 0.5, gD * 0.45);
+      goalGroup.add(sideNet);
+    }
+
+    stadiumGroup.add(goalGroup);
+  }
+
+  // 4 Corner Stadium Floodlight Masts with LED Lamp Banks
+  const stadiumFloodMaterial = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xf8fafc,
+      emissive: new THREE.Color(0xe0f2fe),
+      emissiveIntensity: 0.15,
+      roughness: 0.2,
+      metalness: 0.1,
+    })
+  );
+  for (const [fx, fz] of [
+    [-24.4, -22.2],
+    [24.4, -22.2],
+    [-24.4, 22.2],
+    [24.4, 22.2],
+  ]) {
+    const mastGroup = new THREE.Group();
+    mastGroup.position.set(fx, 0.2, fz);
+    mastGroup.lookAt(0, 0.2, 0);
+
+    const mast = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.16, 0.3, 15.2, 10)),
+      darkIronMat
+    );
+    mast.position.y = 7.6;
+    mast.castShadow = true;
+    mastGroup.add(mast);
+
+    const headRack = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(2.6, 1.35, 0.35)),
+      darkIronMat
+    );
+    headRack.position.set(0, 15.1, 0.2);
+    headRack.rotation.x = 0.42;
+    mastGroup.add(headRack);
+
+    const lampBank = new THREE.Mesh(
+      trackGeo(new THREE.PlaneGeometry(2.35, 1.1)),
+      stadiumFloodMaterial
+    );
+    lampBank.position.set(0, 15.0, 0.4);
+    lampBank.rotation.x = 0.42;
+    mastGroup.add(lampBank);
+
+    stadiumGroup.add(mastGroup);
   }
 
   registerClickable(stadiumGroup, 'stadium', clickableMeshes);
@@ -1644,13 +2006,12 @@ export function buildCampusArchitecture(
   buildingGroups.green_square = squareGroup;
 
   // =========================================================================
-  // 6. 5TH ACADEMIC & SPORTS HALL — STRICTLY 2 STORIES + ENTERABLE SPORTS COURT
-  //    (Right of stadium, red standing-seam metal roof & rounded southern end)
+  // 6. SCIENTIFIC LIBRARY (2 Stories, right of stadium at (44, -12))
   // =========================================================================
-  const fifthHallGroup = new THREE.Group();
-  fifthHallGroup.position.set(44, 0, -12);
+  const libraryHallGroup = new THREE.Group();
+  libraryHallGroup.position.set(44, 0, -12);
 
-  const fifthTex = createFacadeTextures(registry, maxAnisotropy, {
+  const libFacadeTex = createFacadeTextures(registry, maxAnisotropy, {
     wallHex: '#e6c982',
     corniceHex: '#f8fafc',
     plinthHex: '#8d2d26',
@@ -1660,45 +2021,44 @@ export function buildCampusArchitecture(
     pilasters: true,
     seed: 204,
   });
-  const fifthMat = trackMat(
+  const libFacadeMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: fifthTex.map,
-      emissiveMap: fifthTex.emissiveMap,
+      map: libFacadeTex.map,
+      emissiveMap: libFacadeTex.emissiveMap,
       emissive: new THREE.Color(0xffd27a),
       emissiveIntensity: 0,
       roughness: 0.72,
       metalness: 0.04,
     })
   );
-  nightEmissiveMaterials.push(fifthMat);
+  nightEmissiveMaterials.push(libFacadeMat);
 
-  const fifthPlinth = new THREE.Mesh(
+  const libPlinth = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(12.0, 0.9, 28.8)),
     redPlinthMat
   );
-  fifthPlinth.position.set(0, 0.45, -1.5);
-  fifthHallGroup.add(fifthPlinth);
+  libPlinth.position.set(0, 0.45, -1.5);
+  libraryHallGroup.add(libPlinth);
 
-  // Enterable Ground Floor (Floor 1: y = 0.90..4.80)
-  buildFifthSportsHallGroundFloor(fifthHallGroup, interiorCtx, interiorKit, fifthMat);
+  // Enterable Ground Floor Reading Hall (Floor 1: y = 0.90..4.80)
+  buildLibraryHallGroundFloor(libraryHallGroup, interiorCtx, interiorKit, libFacadeMat);
 
-  // Upper 2nd Story (Floor 2: y = 4.80..8.60, height 3.80m)
-  const fifthUpperBody = new THREE.Mesh(
+  // Upper 2nd Story (Floor 2: y = 4.80..8.60)
+  const libUpperBody = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(11.2, 3.8, 28)),
-    [fifthMat, fifthMat, travertinePlinthMat, redPlinthMat, fifthMat, fifthMat]
+    [libFacadeMat, libFacadeMat, travertinePlinthMat, redPlinthMat, libFacadeMat, libFacadeMat]
   );
-  fifthUpperBody.position.set(0, 4.8 + 1.9, -1.5);
-  fifthUpperBody.castShadow = true;
-  fifthHallGroup.add(fifthUpperBody);
+  libUpperBody.position.set(0, 4.8 + 1.9, -1.5);
+  libUpperBody.castShadow = true;
+  libraryHallGroup.add(libUpperBody);
 
-  // Inter-floor & eaves cornice bands + pilasters across both stories
   for (const cy of [4.8, 8.65]) {
     const ledge = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(12.2, 0.34, 28.8)),
       stoneWhiteMat
     );
     ledge.position.set(0, cy, -1.5);
-    fifthHallGroup.add(ledge);
+    libraryHallGroup.add(ledge);
   }
   for (let pz = -13; pz <= 10; pz += 5.75) {
     for (const px of [-5.75, 5.75]) {
@@ -1707,11 +2067,11 @@ export function buildCampusArchitecture(
         stoneWhiteMat
       );
       pil.position.set(px, 4.75, pz);
-      fifthHallGroup.add(pil);
+      libraryHallGroup.add(pil);
     }
   }
 
-  // Semicircular southern rotunda bay with reflective glass & white columns (2 stories)
+  // Semicircular southern reading rotunda with reflective glass & white columns (2 stories)
   const southBay = new THREE.Mesh(
     trackGeo(
       new THREE.CylinderGeometry(
@@ -1729,7 +2089,7 @@ export function buildCampusArchitecture(
   );
   southBay.position.set(0, 4.75, 12.5);
   southBay.castShadow = true;
-  fifthHallGroup.add(southBay);
+  libraryHallGroup.add(southBay);
   addColliderCenter(spatial, 44, -12 + 15.2, 9.5, 4.8, 0.9, 9);
 
   for (let i = 0; i <= 4; i++) {
@@ -1739,7 +2099,7 @@ export function buildCampusArchitecture(
       stoneWhiteMat
     );
     col.position.set(Math.sin(ang) * 5.85, 4.75, 12.5 + Math.cos(ang) * 5.85);
-    fifthHallGroup.add(col);
+    libraryHallGroup.add(col);
   }
 
   const bayCornice = new THREE.Mesh(
@@ -1758,17 +2118,39 @@ export function buildCampusArchitecture(
     stoneWhiteMat
   );
   bayCornice.position.set(0, 8.65, 12.5);
-  fifthHallGroup.add(bayCornice);
+  libraryHallGroup.add(bayCornice);
+
+  // Library Signage on East Entrance Fascia
+  const libSignMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: createBuildingSignTexture(
+        registry,
+        maxAnisotropy,
+        'БИБЛИОТЕКА · КИТОБХОНА',
+        'НАУЧНАЯ БИБЛИОТЕКА ДДҲБСТ',
+        '#7f1d1d',
+        '#fef3c7',
+        '#fbbf24'
+      ),
+      roughness: 0.42,
+    })
+  );
+  const libSignEast = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.22, 1.15, 7.6)),
+    libSignMat
+  );
+  libSignEast.position.set(5.95, 5.2, 7.5);
+  libraryHallGroup.add(libSignEast);
 
   // Standing-seam red metal pitched roof + conical rotunda cap
-  const fifthRoof = new THREE.Mesh(
+  const libRoof = new THREE.Mesh(
     trackGeo(createPitchedRoofGeometry(29.4, 12.8, 3.4)),
     redRoofMat
   );
-  fifthRoof.rotation.y = Math.PI * 0.5;
-  fifthRoof.position.set(0, 8.82, -1.5);
-  fifthRoof.castShadow = true;
-  fifthHallGroup.add(fifthRoof);
+  libRoof.rotation.y = Math.PI * 0.5;
+  libRoof.position.set(0, 8.82, -1.5);
+  libRoof.castShadow = true;
+  libraryHallGroup.add(libRoof);
 
   const bayConeRoof = new THREE.Mesh(
     trackGeo(
@@ -1786,21 +2168,28 @@ export function buildCampusArchitecture(
   );
   bayConeRoof.position.set(0, 10.52, 12.5);
   bayConeRoof.castShadow = true;
-  fifthHallGroup.add(bayConeRoof);
+  libraryHallGroup.add(bayConeRoof);
 
-  registerClickable(fifthHallGroup, 'building_5_new', clickableMeshes);
-  campusSiteGroup.add(fifthHallGroup);
-  buildingGroups.building_5_new = fifthHallGroup;
+  registerClickable(libraryHallGroup, 'building_5_new', clickableMeshes);
+  campusSiteGroup.add(libraryHallGroup);
+  buildingGroups.building_5_new = libraryHallGroup;
 
   // =========================================================================
-  // 7. LIBRARY — STRICTLY 1 STORY + PANORAMIC WINDOWS + ENTERABLE READING HALL
+  // 7. TECHNOPARK — 1 STORY PANORAMIC GLASS HUB + COMPUTER LABS (46, 19)
   // =========================================================================
-  const libraryGroup = new THREE.Group();
-  libraryGroup.position.set(46, 0, 19);
-  buildLibraryBuilding(libraryGroup, interiorCtx, interiorKit, redRoofMat);
-  registerClickable(libraryGroup, 'east_rotunda_hall', clickableMeshes);
-  campusSiteGroup.add(libraryGroup);
-  buildingGroups.east_rotunda_hall = libraryGroup;
+  const techSlateRoofMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: createRoofTileTexture(registry, maxAnisotropy, '#1e3a5f'),
+      roughness: 0.36,
+      metalness: 0.42,
+    })
+  );
+  const technoparkGroup = new THREE.Group();
+  technoparkGroup.position.set(46, 0, 19);
+  buildTechnoparkBuilding(technoparkGroup, interiorCtx, interiorKit, techSlateRoofMat);
+  registerClickable(technoparkGroup, 'east_rotunda_hall', clickableMeshes);
+  campusSiteGroup.add(technoparkGroup);
+  buildingGroups.east_rotunda_hall = technoparkGroup;
 
   // =========================================================================
   // 8. SINGLE-STORY WEST ANNEX + 2 AUXILIARY 1-STORY PAVILIONS
@@ -1885,9 +2274,8 @@ export function buildCampusArchitecture(
   rearRoof.castShadow = true;
   rearHallGroup.add(rearRoof);
 
-  registerClickable(rearHallGroup, 'sports_hall', clickableMeshes);
+  // Background single-story utility/academic structure north of Main Building (unlabeled, non-interactive)
   campusSiteGroup.add(rearHallGroup);
-  buildingGroups.sports_hall = rearHallGroup;
 
   // Two smaller 1-story auxiliary / utility structures (clean doors, windows, roof trim)
   const auxGroup = new THREE.Group();
@@ -2053,29 +2441,74 @@ export function buildCampusArchitecture(
   // Enterable Ground Floor (Floor 1: y = 0.85..4.05)
   buildSecondBuildingGroundFloor(neHallGroup, interiorCtx, interiorKit, neGroundMat);
 
-  // Wide marble stairs up to front center portico
-  for (let s = 0; s < 4; s++) {
+  // Wide marble stairs & courtyard walkway up to front center recessed portico
+  for (let s = 0; s < 5; s++) {
     const step = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(8.8, 0.2, 0.8 + s * 0.55)),
+      trackGeo(new THREE.BoxGeometry(9.2, 0.17, 0.72 + s * 0.5)),
       stoneWhiteMat
     );
-    step.position.set(0, 0.1 + (3 - s) * 0.19, 8.6 + s * 0.55);
+    step.position.set(0, 0.09 + (4 - s) * 0.155, 8.6 + s * 0.52);
+    step.receiveShadow = true;
     neHallGroup.add(step);
   }
+  const nePorticoWalk = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(10.5, 0.08, 12.0)),
+    bruschatkaWalkMat
+  );
+  nePorticoWalk.position.set(0, 0.04, 16.5);
+  nePorticoWalk.receiveShadow = true;
+  neHallGroup.add(nePorticoWalk);
+
   const nePorticoCanopy = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(7.2, 0.45, 3.6)),
+    trackGeo(new THREE.BoxGeometry(8.4, 0.52, 3.8)),
     stoneWhiteMat
   );
-  nePorticoCanopy.position.set(0, 4.2, 8.8);
+  nePorticoCanopy.position.set(0, 4.25, 8.9);
+  nePorticoCanopy.castShadow = true;
   neHallGroup.add(nePorticoCanopy);
-  for (const px of [-3.0, 3.0]) {
+
+  const neSignMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: createBuildingSignTexture(
+        registry,
+        maxAnisotropy,
+        '2-Й КОРПУС · БИНОИ 2-ЮМ',
+        'ФАКУЛЬТЕТЫ И АУДИТОРИИ',
+        '#1e293b',
+        '#f8fafc',
+        '#f59e0b'
+      ),
+      emissiveMap: createBuildingSignTexture(
+        registry,
+        maxAnisotropy,
+        '2-Й КОРПУС · БИНОИ 2-ЮМ',
+        'ФАКУЛЬТЕТЫ И АУДИТОРИИ',
+        '#1e293b',
+        '#f8fafc',
+        '#f59e0b'
+      ),
+      emissive: new THREE.Color(0xfbbf24),
+      emissiveIntensity: 0.2,
+      roughness: 0.4,
+    })
+  );
+  nightEmissiveMaterials.push(neSignMat);
+  const nePorticoSign = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(7.2, 0.95, 0.2)),
+    neSignMat
+  );
+  nePorticoSign.position.set(0, 4.78, 10.75);
+  neHallGroup.add(nePorticoSign);
+
+  for (const px of [-3.5, 3.5]) {
     const col = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.24, 0.28, 3.6, 10)),
+      trackGeo(new THREE.CylinderGeometry(0.25, 0.3, 3.85, 12)),
       stoneWhiteMat
     );
-    col.position.set(px, 2.35, 9.8);
+    col.position.set(px, 2.35, 10.0);
+    col.castShadow = true;
     neHallGroup.add(col);
-    addColliderCenter(spatial, 40 + px, -64 + 9.8, 0.65, 0.65, 0, 5);
+    addColliderCenter(spatial, 40 + px, -64 + 10.0, 0.65, 0.65, 0, 5);
   }
 
   // Upper 3 Stories (Floors 2..4: height = 10.35m -> y = 4.05..14.40)
@@ -2155,20 +2588,34 @@ export function buildCampusArchitecture(
   buildingGroups.northeast_main_hall = neHallGroup;
 
   // =========================================================================
-  // 11. TECHNOPARK & NORTH ANNEX PAVILIONS (Strictly 1 Story, Clean Trim)
+  // 11. 5TH ACADEMIC BUILDING (2 Stories, 46, -94) & TWIN SPORTS HALL (2 Stories, 19, -94)
   // =========================================================================
-  const techNorthGroup = new THREE.Group();
-  techNorthGroup.position.set(46, 0, -94);
+  const fifthAcademicGroup = new THREE.Group();
+  fifthAcademicGroup.position.set(46, 0, -94);
 
-  const techPlinth = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(29.4, 0.65, 16.0)),
+  const fifthAcPlinth = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(29.4, 0.65, 16.2)),
     redPlinthMat
   );
-  techPlinth.position.set(0, 0.32, 0);
-  techNorthGroup.add(techPlinth);
+  fifthAcPlinth.position.set(0, 0.32, 0);
+  fifthAcademicGroup.add(fifthAcPlinth);
 
-  const techMain = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(28.2, 4.8, 15.0)),
+  // Enterable Ground Floor (Floor 1: y = 0.65..4.00)
+  buildFifthBuildingGroundFloor(fifthAcademicGroup, interiorCtx, interiorKit, singleStoryMat);
+
+  // Stepped South Entrance Approach
+  for (let s = 0; s < 3; s++) {
+    const step = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(6.4, 0.18, 0.8 + s * 0.5)),
+      stoneWhiteMat
+    );
+    step.position.set(0, 0.12 + (2 - s) * 0.17, 8.2 + s * 0.5);
+    fifthAcademicGroup.add(step);
+  }
+
+  // Upper 2nd Story (Floor 2: y = 4.00..7.45)
+  const fifthAcUpper = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(28.2, 3.45, 15.0)),
     [
       singleStoryMat,
       singleStoryMat,
@@ -2178,76 +2625,156 @@ export function buildCampusArchitecture(
       singleStoryMat,
     ]
   );
-  techMain.position.set(0, 0.65 + 2.4, 0);
-  techMain.castShadow = true;
-  techNorthGroup.add(techMain);
-  addColliderCenter(spatial, 46, -94, 29, 15.6, 0, 8);
+  fifthAcUpper.position.set(0, 4.0 + 1.725, 0);
+  fifthAcUpper.castShadow = true;
+  fifthAcademicGroup.add(fifthAcUpper);
 
-  const techDoor = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(3.2, 2.8, 0.25)),
-    interiorKit.darkWoodMat
-  );
-  techDoor.position.set(0, 2.05, 7.55);
-  techNorthGroup.add(techDoor);
+  for (const cy of [4.0, 7.5]) {
+    const band = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(29.0, 0.32, 15.8)),
+      stoneWhiteMat
+    );
+    band.position.set(0, cy, 0);
+    fifthAcademicGroup.add(band);
+  }
 
-  const techEaves = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(29.0, 0.32, 15.8)),
-    stoneWhiteMat
-  );
-  techEaves.position.set(0, 5.55, 0);
-  techNorthGroup.add(techEaves);
+  // Vertical pilasters across both stories
+  for (const px of [-12.5, -5.0, 5.0, 12.5]) {
+    for (const pz of [-7.62, 7.62]) {
+      const pil = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.55, 6.9, 0.36)),
+        stoneWhiteMat
+      );
+      pil.position.set(px, 4.1, pz);
+      fifthAcademicGroup.add(pil);
+    }
+  }
 
-  const techRoof = new THREE.Mesh(
-    trackGeo(createPitchedRoofGeometry(29.8, 16.4, 3.0)),
-    redRoofMat
-  );
-  techRoof.position.set(0, 5.7, 0);
-  techRoof.castShadow = true;
-  techNorthGroup.add(techRoof);
-
-  registerClickable(techNorthGroup, 'south_stadium_pavilion', clickableMeshes);
-  campusSiteGroup.add(techNorthGroup);
-  buildingGroups.south_stadium_pavilion = techNorthGroup;
-
-  // Adjacent 1-story west administrative pavilion at (20, 0, -94)
-  const orangeTex = createFacadeTextures(registry, maxAnisotropy, {
-    wallHex: '#e5a356',
-    corniceHex: '#fff7ed',
-    plinthHex: '#9e2a22',
-    windowHex: '#3b82b6',
-    stories: 1,
-    bays: 6,
-    pilasters: true,
-    seed: 506,
-  });
-  const orangeMat = trackMat(
+  const fifthAcSignMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: orangeTex.map,
-      emissiveMap: orangeTex.emissiveMap,
-      emissive: new THREE.Color(0xffd27a),
-      emissiveIntensity: 0,
-      roughness: 0.72,
-      metalness: 0.04,
+      map: createBuildingSignTexture(
+        registry,
+        maxAnisotropy,
+        '5-Й КОРПУС · БИНОИ 5-УМ',
+        'УЧЕБНЫЕ АУДИТОРИИ И КАФЕДРЫ',
+        '#7f1d1d',
+        '#ffffff',
+        '#fde047'
+      ),
+      roughness: 0.42,
     })
   );
-  nightEmissiveMaterials.push(orangeMat);
-
-  const westOrangeAnnex = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(15.5, 4.8, 16.5)),
-    [orangeMat, orangeMat, travertinePlinthMat, redPlinthMat, orangeMat, orangeMat]
+  const fifthAcSign = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(8.8, 1.15, 0.24)),
+    fifthAcSignMat
   );
-  westOrangeAnnex.position.set(20, 2.4, -94);
-  westOrangeAnnex.castShadow = true;
-  campusSiteGroup.add(westOrangeAnnex);
-  addColliderCenter(spatial, 20, -94, 15.8, 16.8, 0, 7);
+  fifthAcSign.position.set(0, 4.55, 7.75);
+  fifthAcademicGroup.add(fifthAcSign);
 
-  const westAnnexRoof = new THREE.Mesh(
-    trackGeo(createPitchedRoofGeometry(16.4, 17.4, 2.8)),
-    brownRoofMat
+  const fifthAcRoof = new THREE.Mesh(
+    trackGeo(createPitchedRoofGeometry(29.8, 16.6, 3.2)),
+    redRoofMat
   );
-  westAnnexRoof.position.set(20, 4.85, -94);
-  westAnnexRoof.castShadow = true;
-  campusSiteGroup.add(westAnnexRoof);
+  fifthAcRoof.position.set(0, 7.66, 0);
+  fifthAcRoof.castShadow = true;
+  fifthAcademicGroup.add(fifthAcRoof);
+
+  registerClickable(fifthAcademicGroup, 'south_stadium_pavilion', clickableMeshes);
+  campusSiteGroup.add(fifthAcademicGroup);
+  buildingGroups.south_stadium_pavilion = fifthAcademicGroup;
+
+  // Matching 2-Story Twin Sports Hall / Gymnasium right next to 5th Academic Building at (19, 0, -94)
+  const sportsGymGroup = new THREE.Group();
+  sportsGymGroup.position.set(19, 0, -94);
+
+  const gymPlinth = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(23.2, 0.65, 16.8)),
+    redPlinthMat
+  );
+  gymPlinth.position.set(0, 0.32, 0);
+  sportsGymGroup.add(gymPlinth);
+
+  // Enterable Ground Floor Indoor Basketball & Volleyball Court (Floor 1: y = 0.65..4.85)
+  buildSportsHallGroundFloor(sportsGymGroup, interiorCtx, interiorKit, singleStoryMat);
+
+  // Stepped South Entrance Approach
+  for (let s = 0; s < 3; s++) {
+    const step = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(6.0, 0.18, 0.8 + s * 0.5)),
+      stoneWhiteMat
+    );
+    step.position.set(0, 0.12 + (2 - s) * 0.17, 8.6 + s * 0.5);
+    sportsGymGroup.add(step);
+  }
+
+  // Matching 2nd Story Twin Upper Volume (Floor 2: y = 4.85..8.15)
+  const gymUpper = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(22.0, 3.3, 15.6)),
+    [
+      singleStoryMat,
+      singleStoryMat,
+      travertinePlinthMat,
+      redPlinthMat,
+      singleStoryMat,
+      singleStoryMat,
+    ]
+  );
+  gymUpper.position.set(0, 4.85 + 1.65, 0);
+  gymUpper.castShadow = true;
+  sportsGymGroup.add(gymUpper);
+
+  for (const cy of [4.85, 8.2]) {
+    const band = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(22.8, 0.32, 16.4)),
+      stoneWhiteMat
+    );
+    band.position.set(0, cy, 0);
+    sportsGymGroup.add(band);
+  }
+
+  for (const px of [-9.8, -3.5, 3.5, 9.8]) {
+    for (const pz of [-7.9, 7.9]) {
+      const pil = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.52, 7.55, 0.36)),
+        stoneWhiteMat
+      );
+      pil.position.set(px, 4.4, pz);
+      sportsGymGroup.add(pil);
+    }
+  }
+
+  const gymSignMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: createBuildingSignTexture(
+        registry,
+        maxAnisotropy,
+        'СПОРТЗАЛ · ТОЛОРИ ВАРЗИШӢ',
+        'БАСКЕТБОЛ · ВОЛЕЙБОЛ · ДДҲБСТ',
+        '#7f1d1d',
+        '#ffffff',
+        '#fde047'
+      ),
+      roughness: 0.42,
+    })
+  );
+  const gymSign = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(8.6, 1.12, 0.24)),
+    gymSignMat
+  );
+  gymSign.position.set(0, 5.1, 8.02);
+  sportsGymGroup.add(gymSign);
+
+  const gymRoof = new THREE.Mesh(
+    trackGeo(createPitchedRoofGeometry(23.6, 17.0, 3.2)),
+    redRoofMat
+  );
+  gymRoof.position.set(0, 8.36, 0);
+  gymRoof.castShadow = true;
+  sportsGymGroup.add(gymRoof);
+
+  registerClickable(sportsGymGroup, 'sports_gym', clickableMeshes);
+  campusSiteGroup.add(sportsGymGroup);
+  buildingGroups.sports_gym = sportsGymGroup;
 
   // =========================================================================
   // 12. SMOOTH MULTI-LAYERED MOGOLTAU ROLLING MOUNTAIN HORIZON
@@ -2347,13 +2874,14 @@ export function buildCampusArchitecture(
       treeList.push({ x: tx, y: 0.36, z: tz, scale: 0.98, kind: 'cypress' });
     }
   }
-  // Conifer bed between sunken stadium and 5th Building (on east plaza)
-  for (const tx of [27.5, 30.2, 32.9]) {
+  // Conifer bed between sunken stadium east rim and Library (on east plaza)
+  for (const tx of [29.4, 31.6, 33.6]) {
     for (let tz = -23; tz <= -1; tz += 4.4) {
       treeList.push({ x: tx, y: 0.88, z: tz, scale: 0.96, kind: 'cypress' });
     }
   }
-  for (let tx = 18; tx <= 49; tx += 3.8) {
+  for (let tx = 18; tx <= 58; tx += 3.8) {
+    if (tx > 33.2 && tx < 46.8) continue; // Keep Building 2 front entrance walkway 100% open
     for (const tz of [-52.5, -49.0, -45.5]) {
       treeList.push({ x: tx, y: 0.38, z: tz, scale: 0.9, kind: 'pine' });
     }
@@ -3191,6 +3719,8 @@ export function buildCampusArchitecture(
     nightEmissiveMaterials,
     glassReflectiveMaterials,
     lampHeadMaterial,
+    stadiumFloodMaterial,
+    fountainLedMaterial,
     flagMeshes,
     waterMesh,
     fountainJets,

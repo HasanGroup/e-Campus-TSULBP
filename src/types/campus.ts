@@ -1,3 +1,5 @@
+export type AppLanguage = 'ru' | 'tj';
+
 export type CameraPresetId =
   | 'overview'
   | 'main_gate'
@@ -21,11 +23,14 @@ export interface CampusBuildingMeta {
   nameTj: string;
   nameRu: string;
   nameEn: string;
-  category: string;
+  categoryTj: string;
+  categoryRu: string;
   stories: number;
   enterable?: boolean;
   departmentsTj: string[];
   departmentsRu: string[];
+  descriptionTj: string;
+  descriptionRu: string;
   descriptionEn: string;
   /** World Three.js meters [x, z] */
   localPos: [number, number];
@@ -43,8 +48,20 @@ export interface CampusBuildingMeta {
 
 export interface CameraPreset {
   id: CameraPresetId;
-  label: string;
-  shortLabel: string;
+  labelRu: string;
+  labelTj: string;
+  shortLabelRu: string;
+  shortLabelTj: string;
+  position: [number, number, number];
+  target: [number, number, number];
+}
+
+export interface AutoTourStop {
+  id: string;
+  titleRu: string;
+  titleTj: string;
+  subtitleRu: string;
+  subtitleTj: string;
   position: [number, number, number];
   target: [number, number, number];
 }
@@ -69,3 +86,27 @@ export interface CampusSearchResult {
   summary: string;
   sources: CampusSearchSource[];
 }
+
+export interface CampusLocatorItem {
+  id: string;
+  buildingId: string;
+  floorRu: string;
+  floorTj: string;
+  room: string;
+  titleRu: string;
+  titleTj: string;
+  personRu: string;
+  personTj: string;
+  hoursRu: string;
+  hoursTj: string;
+  kind: 'department' | 'faculty' | 'admin' | 'facility';
+}
+
+export interface CampusRouteResult {
+  fromId: string;
+  toId: string;
+  pointsSite: Array<[number, number]>;
+  distanceMeters: number;
+  walkMinutes: number;
+}
+

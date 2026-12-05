@@ -8,8 +8,11 @@ import {
 import {
   TextureRegistry,
   createBookshelfTexture,
+  createBuildingSignTexture,
   createMarbleFloorTexture,
   createNoticeboardTexture,
+  createSportsCourtTexture,
+  createTechScreenTexture,
   createWoodFloorTexture,
   createWhiteboardTexture,
 } from './textures';
@@ -38,6 +41,8 @@ export interface SharedInteriorKit {
   bookshelfMat: THREE.MeshStandardMaterial;
   whiteboardMat: THREE.MeshStandardMaterial;
   noticeboardMat: THREE.MeshStandardMaterial;
+  techScreenMat: THREE.MeshStandardMaterial;
+  sportsCourtMat: THREE.MeshStandardMaterial;
   ceilingLightMat: THREE.MeshStandardMaterial;
   lampShadeMat: THREE.MeshStandardMaterial;
 }
@@ -117,6 +122,23 @@ export function createSharedInteriorKit(
       metalness: 0.04,
     })
   );
+  const techScreenMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: createTechScreenTexture(registry, maxAnisotropy),
+      emissiveMap: createTechScreenTexture(registry, maxAnisotropy),
+      emissive: new THREE.Color(0x38bdf8),
+      emissiveIntensity: 0.65,
+      roughness: 0.22,
+      metalness: 0.12,
+    })
+  );
+  const sportsCourtMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: createSportsCourtTexture(registry, maxAnisotropy),
+      roughness: 0.34,
+      metalness: 0.05,
+    })
+  );
   const ceilingLightMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
@@ -133,7 +155,7 @@ export function createSharedInteriorKit(
       roughness: 0.35,
     })
   );
-  nightEmissiveMaterials.push(ceilingLightMat, lampShadeMat);
+  nightEmissiveMaterials.push(ceilingLightMat, lampShadeMat, techScreenMat);
 
   return {
     marbleFloorMat,
@@ -146,6 +168,8 @@ export function createSharedInteriorKit(
     bookshelfMat,
     whiteboardMat,
     noticeboardMat,
+    techScreenMat,
+    sportsCourtMat,
     ceilingLightMat,
     lampShadeMat,
   };
@@ -544,7 +568,7 @@ export function buildMainBuildingGroundFloor(
 }
 
 /**
- * 2. 2ND ACADEMIC BUILDING (4 Stories) — Enterable Ground Floor + 2 Auditoriums
+ * 2. 2ND ACADEMIC BUILDING (4 Stories) — Recessed Walkable Portico + Ground-Floor Lobby & Auditoriums
  * Group placed at (40, 0, -64), footprint 48.5 x 15, plinth Y = 0.85
  */
 export function buildSecondBuildingGroundFloor(
@@ -559,21 +583,22 @@ export function buildSecondBuildingGroundFloor(
   const wallH = 3.2;
   const midY = floorY + wallH * 0.5;
 
-  addFlatFloorZone(ctx.spatial, siteX, siteZ, 47.6, 14.2, floorY, 20);
-  addFlatFloorZone(ctx.spatial, siteX, siteZ + 8.6, 8.6, 2.5, floorY, 22);
+  // Continuous walkable zones: Courtyard -> Steps Ramp -> Portico Landing -> Lobby -> Classrooms
+  addFlatFloorZone(ctx.spatial, siteX, siteZ, 47.6, 14.6, floorY, 20);
+  addFlatFloorZone(ctx.spatial, siteX, siteZ + 8.35, 9.2, 2.7, floorY, 22);
   addRampFloorZone(
     ctx.spatial,
-    siteX - 4.4,
-    siteX + 4.4,
-    siteZ + 9.6,
-    siteZ + 12.8,
+    siteX - 4.6,
+    siteX + 4.6,
+    siteZ + 9.5,
+    siteZ + 12.6,
     floorY,
     0.08,
     'z',
     25
   );
 
-  // Marble ground floor & ceiling
+  // Marble ground floor & portico landing slab
   const floorMesh = new THREE.Mesh(
     ctx.trackGeo(new THREE.PlaneGeometry(47.8, 14.4)),
     kit.marbleFloorMat
@@ -582,6 +607,15 @@ export function buildSecondBuildingGroundFloor(
   floorMesh.position.set(0, floorY + 0.02, 0);
   floorMesh.receiveShadow = true;
   group.add(floorMesh);
+
+  const porticoFloor = new THREE.Mesh(
+    ctx.trackGeo(new THREE.PlaneGeometry(5.0, 2.2)),
+    kit.marbleFloorMat
+  );
+  porticoFloor.rotation.x = -Math.PI * 0.5;
+  porticoFloor.position.set(0, floorY + 0.025, 7.1);
+  porticoFloor.receiveShadow = true;
+  group.add(porticoFloor);
 
   const ceilingMesh = new THREE.Mesh(
     ctx.trackGeo(new THREE.BoxGeometry(48.0, 0.3, 14.6)),
@@ -599,14 +633,27 @@ export function buildSecondBuildingGroundFloor(
     panel.position.set(lx, floorY + wallH - 0.16, 3.6);
     group.add(panel);
   }
+  const recessLight = new THREE.Mesh(
+    ctx.trackGeo(new THREE.PlaneGeometry(3.4, 0.9)),
+    kit.ceilingLightMat
+  );
+  recessLight.rotation.x = Math.PI * 0.5;
+  recessLight.position.set(0, floorY + wallH - 0.16, 6.7);
+  group.add(recessLight);
 
-  // Exterior walls with open center portico doorway (gap x: -2.1 .. +2.1 on z = +7.3)
+  // Exterior walls with wide recessed center portico doorway (gap x: -2.4 .. +2.4 on z = +7.3)
   addBoxWall(group, ctx, siteX, siteZ, 0, midY, -7.3, 48.5, wallH, 0.45, exteriorMat);
   addBoxWall(group, ctx, siteX, siteZ, -24.05, midY, 0, 0.45, wallH, 15.0, exteriorMat);
   addBoxWall(group, ctx, siteX, siteZ, 24.05, midY, 0, 0.45, wallH, 15.0, exteriorMat);
 
-  addBoxWall(group, ctx, siteX, siteZ, -13.2, midY, 7.3, 22.1, wallH, 0.45, exteriorMat);
-  addBoxWall(group, ctx, siteX, siteZ, 13.2, midY, 7.3, 22.1, wallH, 0.45, exteriorMat);
+  addBoxWall(group, ctx, siteX, siteZ, -13.25, midY, 7.3, 21.7, wallH, 0.45, exteriorMat);
+  addBoxWall(group, ctx, siteX, siteZ, 13.25, midY, 7.3, 21.7, wallH, 0.45, exteriorMat);
+
+  // Recessed vestibule cheek walls (from z = 7.3 inward to z = 6.0) + pilasters
+  addBoxWall(group, ctx, siteX, siteZ, -2.45, midY, 6.65, 0.36, wallH, 1.5, ctx.stoneWhiteMat);
+  addBoxWall(group, ctx, siteX, siteZ, 2.45, midY, 6.65, 0.36, wallH, 1.5, ctx.stoneWhiteMat);
+
+  // Illuminated glazed transom & white lintel above recessed double doors (no collider)
   addBoxWall(
     group,
     ctx,
@@ -614,36 +661,52 @@ export function buildSecondBuildingGroundFloor(
     siteZ,
     0,
     floorY + 2.95,
-    7.3,
-    4.5,
-    0.55,
-    0.45,
+    6.15,
+    4.9,
+    0.52,
+    0.35,
     ctx.stoneWhiteMat,
     false
   );
+  const transomGlass = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(4.4, 0.58, 0.12)),
+    ctx.glassCyanMat
+  );
+  transomGlass.position.set(0, floorY + 2.45, 6.15);
+  group.add(transomGlass);
 
-  addOpenDoubleDoors(group, ctx, kit, 0, floorY, 7.3, 1.9, 2.55, 0);
+  // Recessed open double entrance doors (wide clear passage > 3.8m)
+  addOpenDoubleDoors(group, ctx, kit, 0, floorY, 6.15, 2.0, 2.45, 0);
 
-  // Lobby columns & bulletin board
-  for (const cx of [-4.2, 4.2]) {
+  // Lobby columns & department notice boards
+  for (const cx of [-4.6, 4.6]) {
     const col = new THREE.Mesh(
       ctx.trackGeo(new THREE.CylinderGeometry(0.26, 0.3, wallH, 12)),
       ctx.stoneWhiteMat
     );
-    col.position.set(cx, midY, 3.0);
+    col.position.set(cx, midY, 3.1);
     group.add(col);
-    addColliderCenter(ctx.spatial, siteX + cx, siteZ + 3.0, 0.6, 0.6, floorY, floorY + wallH);
+    addColliderCenter(ctx.spatial, siteX + cx, siteZ + 3.1, 0.6, 0.6, floorY, floorY + wallH);
   }
-  const board = new THREE.Mesh(
-    ctx.trackGeo(new THREE.BoxGeometry(3.8, 1.7, 0.12)),
+
+  const noticeBoardNorth = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(4.2, 1.75, 0.14)),
     kit.noticeboardMat
   );
-  board.position.set(5.4, floorY + 1.75, -6.95);
-  group.add(board);
+  noticeBoardNorth.position.set(4.5, floorY + 1.75, -6.96);
+  group.add(noticeBoardNorth);
 
-  addReceptionDeskAndStair(group, ctx, kit, siteX, siteZ, 0, -3.0, 19.6, -3.5, floorY);
+  const noticeBoardCorridor = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(3.4, 1.65, 0.14)),
+    kit.noticeboardMat
+  );
+  noticeBoardCorridor.position.set(-10.8, floorY + 1.72, 1.98);
+  group.add(noticeBoardCorridor);
 
-  // Corridor & 2 large classrooms (left: -23.6..-7.8, right: 6.8..17.6)
+  // Reception / Security Desk & Grand Interior Stairwell
+  addReceptionDeskAndStair(group, ctx, kit, siteX, siteZ, -1.6, -2.8, 20.0, -2.5, floorY);
+
+  // Corridor partition walls with wide open doorways into 2 large furnished classrooms
   addBoxWall(group, ctx, siteX, siteZ, -20.8, midY, 1.8, 5.6, wallH, 0.24, kit.plasterWallMat);
   addBoxWall(group, ctx, siteX, siteZ, -11.4, midY, 1.8, 7.6, wallH, 0.24, kit.plasterWallMat);
   addBoxWall(group, ctx, siteX, siteZ, -7.8, midY, -2.7, 0.24, wallH, 9.0, kit.plasterWallMat);
@@ -658,10 +721,10 @@ export function buildSecondBuildingGroundFloor(
 }
 
 /**
- * 3. 5TH ACADEMIC & SPORTS HALL (2 Stories, right of stadium) — Enterable Sports Hall
+ * 3. SCIENTIFIC LIBRARY (2 Stories, right of stadium at (44, -12)) — Enterable Reading Hall
  * Group placed at (44, 0, -12), footprint 11.2 x 28 + southern rotunda
  */
-export function buildFifthSportsHallGroundFloor(
+export function buildLibraryHallGroundFloor(
   group: THREE.Group,
   ctx: InteriorBuildContext,
   kit: SharedInteriorKit,
@@ -671,9 +734,8 @@ export function buildFifthSportsHallGroundFloor(
   const siteZ = -12;
   const floorY = 0.9;
   const wallH = 3.9;
-  const midY = floorY + wallH * 0.5;
 
-  // Walkable floor + east plaza stairs up to open double door at local x = +5.6, z = +7.5
+  // Walkable floor + east plaza stairs up to open double door at local x = +5.4, z = +7.5
   addFlatFloorZone(ctx.spatial, siteX, siteZ - 1.5, 10.4, 27.2, floorY, 20);
   addFlatFloorZone(ctx.spatial, siteX, siteZ + 12.5, 9.0, 7.6, floorY, 20);
   addRampFloorZone(
@@ -688,17 +750,17 @@ export function buildFifthSportsHallGroundFloor(
     25
   );
 
-  // Maple sports court floor
-  const courtFloor = new THREE.Mesh(
+  // Warm oak reading hall floor
+  const hallFloor = new THREE.Mesh(
     ctx.trackGeo(new THREE.PlaneGeometry(10.6, 27.2)),
-    kit.mapleCourtMat
+    kit.oakFloorMat
   );
-  courtFloor.rotation.x = -Math.PI * 0.5;
-  courtFloor.position.set(0, floorY + 0.02, -1.5);
-  courtFloor.receiveShadow = true;
-  group.add(courtFloor);
+  hallFloor.rotation.x = -Math.PI * 0.5;
+  hallFloor.position.set(0, floorY + 0.02, -1.5);
+  hallFloor.receiveShadow = true;
+  group.add(hallFloor);
 
-  // Rotunda lobby marble floor
+  // Rotunda lobby marble reading lounge floor
   const rotFloor = new THREE.Mesh(
     ctx.trackGeo(new THREE.CircleGeometry(5.3, 24, 0, Math.PI)),
     kit.marbleFloorMat
@@ -707,25 +769,7 @@ export function buildFifthSportsHallGroundFloor(
   rotFloor.position.set(0, floorY + 0.025, 12.5);
   group.add(rotFloor);
 
-  // Crisp court markings on sports hall floor
-  const lineMat = ctx.stoneWhiteMat;
-  const midLine = new THREE.Mesh(
-    ctx.trackGeo(new THREE.PlaneGeometry(9.2, 0.14)),
-    lineMat
-  );
-  midLine.rotation.x = -Math.PI * 0.5;
-  midLine.position.set(0, floorY + 0.035, -3.5);
-  group.add(midLine);
-
-  const centerRing = new THREE.Mesh(
-    ctx.trackGeo(new THREE.RingGeometry(1.5, 1.64, 28)),
-    lineMat
-  );
-  centerRing.rotation.x = -Math.PI * 0.5;
-  centerRing.position.set(0, floorY + 0.035, -3.5);
-  group.add(centerRing);
-
-  // Ceiling slab dividing 1st floor hall from 2nd story
+  // Ceiling slab dividing 1st floor reading hall from 2nd story
   const ceilingSlab = new THREE.Mesh(
     ctx.trackGeo(new THREE.BoxGeometry(10.8, 0.28, 27.6)),
     kit.plasterWallMat
@@ -743,10 +787,10 @@ export function buildFifthSportsHallGroundFloor(
     group.add(panel);
   }
 
+  const midY = floorY + wallH * 0.5;
   // Exterior ground-floor walls (open double doorway on east wall at z = +7.5, gap z: +5.5..+9.5)
   addBoxWall(group, ctx, siteX, siteZ, 0, midY, -15.3, 11.2, wallH, 0.45, exteriorMat);
   addBoxWall(group, ctx, siteX, siteZ, -5.4, midY, -1.5, 0.45, wallH, 28.0, exteriorMat);
-  // East wall split around open door at z = +7.5
   addBoxWall(group, ctx, siteX, siteZ, 5.4, midY, -5.0, 0.45, wallH, 21.0, exteriorMat);
   addBoxWall(group, ctx, siteX, siteZ, 5.4, midY, 11.0, 0.45, wallH, 3.0, exteriorMat);
   addBoxWall(
@@ -764,7 +808,7 @@ export function buildFifthSportsHallGroundFloor(
     false
   );
 
-  // Tall transparent gym window insets on west and east walls
+  // Tall reflective reading-hall windows
   for (const wz of [-11, -5, 1]) {
     for (const wx of [-5.52, 5.52]) {
       const win = new THREE.Mesh(
@@ -789,52 +833,108 @@ export function buildFifthSportsHallGroundFloor(
     group.add(step);
   }
 
-  // Basketball hoops at north & south court ends + spectator bench
-  for (const hz of [-14.2, 6.8]) {
-    const dir = hz < 0 ? 1 : -1;
-    const pole = new THREE.Mesh(
-      ctx.trackGeo(new THREE.CylinderGeometry(0.1, 0.12, 3.2, 8)),
-      ctx.darkIronMat
+  // Library Interior Furniture: 6 Wooden Bookshelves along West wall + Circulation Desk + 3 Reading Tables w/ Green Lamps
+  for (const bz of [-12.2, -8.4, -4.6, -0.8, 3.0]) {
+    const shelf = new THREE.Mesh(
+      ctx.trackGeo(new THREE.BoxGeometry(0.76, 2.4, 2.8)),
+      [
+        kit.bookshelfMat,
+        kit.bookshelfMat,
+        kit.darkWoodMat,
+        kit.darkWoodMat,
+        kit.darkWoodMat,
+        kit.darkWoodMat,
+      ]
     );
-    pole.position.set(0, floorY + 1.6, hz);
-    group.add(pole);
-
-    const board = new THREE.Mesh(
-      ctx.trackGeo(new THREE.BoxGeometry(1.8, 1.1, 0.08)),
-      ctx.stoneWhiteMat
-    );
-    board.position.set(0, floorY + 2.9, hz + dir * 0.4);
-    group.add(board);
-
-    const rim = new THREE.Mesh(
-      ctx.trackGeo(new THREE.TorusGeometry(0.28, 0.03, 8, 16)),
-      ctx.darkIronMat
-    );
-    rim.rotation.x = Math.PI * 0.5;
-    rim.position.set(0, floorY + 2.55, hz + dir * 0.72);
-    group.add(rim);
+    shelf.position.set(-4.35, floorY + 1.2, bz);
+    shelf.castShadow = true;
+    group.add(shelf);
+    addColliderCenter(ctx.spatial, siteX - 4.35, siteZ + bz, 0.8, 2.8, floorY, floorY + 2.5);
   }
 
-  for (const bz of [-8, -1]) {
-    const bench = new THREE.Mesh(
-      ctx.trackGeo(new THREE.BoxGeometry(0.65, 0.48, 3.6)),
+  // North end double-sided bookshelf row
+  const northShelf = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(5.6, 2.4, 0.78)),
+    [
+      kit.darkWoodMat,
+      kit.darkWoodMat,
+      kit.darkWoodMat,
+      kit.darkWoodMat,
+      kit.bookshelfMat,
+      kit.bookshelfMat,
+    ]
+  );
+  northShelf.position.set(1.0, floorY + 1.2, -14.1);
+  group.add(northShelf);
+  addColliderCenter(ctx.spatial, siteX + 1.0, siteZ - 14.1, 5.6, 0.8, floorY, floorY + 2.5);
+
+  // Circulation / Librarian Desk near entrance
+  const circDesk = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(1.1, 1.06, 3.4)),
+    kit.darkWoodMat
+  );
+  circDesk.position.set(2.4, floorY + 0.53, 10.2);
+  group.add(circDesk);
+  addColliderCenter(ctx.spatial, siteX + 2.4, siteZ + 10.2, 1.1, 3.4, floorY, floorY + 1.2);
+
+  // Reading tables with green-shaded library lamps down the reading hall & rotunda
+  for (const [tx, tz] of [
+    [0.8, -10.5],
+    [0.8, -4.5],
+    [0.8, 1.5],
+    [0.0, 12.2],
+  ]) {
+    const table = new THREE.Mesh(
+      ctx.trackGeo(new THREE.BoxGeometry(2.6, 0.1, 1.5)),
       kit.woodMat
     );
-    bench.position.set(-4.5, floorY + 0.24, bz);
-    group.add(bench);
-    addColliderCenter(ctx.spatial, siteX - 4.5, siteZ + bz, 0.65, 3.6, floorY, floorY + 0.8);
+    table.position.set(tx, floorY + 0.76, tz);
+    group.add(table);
+
+    const legs = new THREE.Mesh(
+      ctx.trackGeo(new THREE.BoxGeometry(2.2, 0.74, 1.1)),
+      ctx.darkIronMat
+    );
+    legs.position.set(tx, floorY + 0.37, tz);
+    group.add(legs);
+
+    const lampStem = new THREE.Mesh(
+      ctx.trackGeo(new THREE.CylinderGeometry(0.04, 0.08, 0.42, 8)),
+      ctx.darkIronMat
+    );
+    lampStem.position.set(tx, floorY + 1.0, tz);
+    group.add(lampStem);
+
+    const lampShade = new THREE.Mesh(
+      ctx.trackGeo(new THREE.CylinderGeometry(0.14, 0.22, 0.16, 10)),
+      kit.lampShadeMat
+    );
+    lampShade.position.set(tx, floorY + 1.24, tz);
+    group.add(lampShade);
+
+    for (const czOff of [-1.02, 1.02]) {
+      for (const cxOff of [-0.68, 0.68]) {
+        const chair = new THREE.Mesh(
+          ctx.trackGeo(new THREE.BoxGeometry(0.48, 0.45, 0.48)),
+          kit.chairFabricMat
+        );
+        chair.position.set(tx + cxOff, floorY + 0.22, tz + czOff);
+        group.add(chair);
+      }
+    }
+    addColliderCenter(ctx.spatial, siteX + tx, siteZ + tz, 2.6, 1.5, floorY, floorY + 1.2);
   }
 }
 
 /**
- * 4. LIBRARY (1 Story, Panoramic Windows, Columns, Bookshelves, Reading Tables & Lamps)
- * Group placed at (36, 0, 18), footprint 24 x 11, plinth Y = 0.90
+ * 4. TECHNOPARK & INNOVATION HUB (1 Story, Panoramic Glass, Computer Labs & Tech Signage)
+ * Group placed at (46, 0, 19), footprint 24 x 11, plinth Y = 0.90
  */
-export function buildLibraryBuilding(
+export function buildTechnoparkBuilding(
   group: THREE.Group,
   ctx: InteriorBuildContext,
   kit: SharedInteriorKit,
-  redRoofMat: THREE.Material
+  roofMat: THREE.Material
 ): void {
   const siteX = 46;
   const siteZ = 19;
@@ -875,17 +975,17 @@ export function buildLibraryBuilding(
     group.add(step);
   }
 
-  // Warm oak library reading floor
+  // Sleek light marble/tech lab floor
   const floorMesh = new THREE.Mesh(
     ctx.trackGeo(new THREE.PlaneGeometry(23.6, 10.6)),
-    kit.oakFloorMat
+    kit.marbleFloorMat
   );
   floorMesh.rotation.x = -Math.PI * 0.5;
   floorMesh.position.set(0, floorY + 0.02, 0);
   floorMesh.receiveShadow = true;
   group.add(floorMesh);
 
-  // Interior ceiling + glowing ceiling panels
+  // Interior ceiling + modern LED light strips
   const ceiling = new THREE.Mesh(
     ctx.trackGeo(new THREE.BoxGeometry(24.2, 0.3, 11.2)),
     kit.plasterWallMat
@@ -895,7 +995,7 @@ export function buildLibraryBuilding(
 
   for (const lx of [-7.5, 0, 7.5]) {
     const panel = new THREE.Mesh(
-      ctx.trackGeo(new THREE.PlaneGeometry(3.0, 1.2)),
+      ctx.trackGeo(new THREE.PlaneGeometry(4.2, 0.9)),
       kit.ceilingLightMat
     );
     panel.rotation.x = Math.PI * 0.5;
@@ -904,7 +1004,6 @@ export function buildLibraryBuilding(
   }
 
   // Low knee walls + panoramic transparent glass facade + colonnade pillars
-  // North wall (low masonry knee wall + panoramic glass above)
   addBoxWall(group, ctx, siteX, siteZ, 0, floorY + 0.55, -5.3, 24.0, 1.1, 0.36, kit.plasterWallMat);
   const northGlass = new THREE.Mesh(
     ctx.trackGeo(new THREE.BoxGeometry(23.6, 3.0, 0.12)),
@@ -913,7 +1012,6 @@ export function buildLibraryBuilding(
   northGlass.position.set(0, floorY + 2.6, -5.3);
   group.add(northGlass);
 
-  // West & East walls
   addBoxWall(group, ctx, siteX, siteZ, -11.8, floorY + 0.55, 0, 0.36, 1.1, 11.0, kit.plasterWallMat);
   addBoxWall(group, ctx, siteX, siteZ, 11.8, floorY + 0.55, 0, 0.36, 1.1, 11.0, kit.plasterWallMat);
   for (const sx of [-11.8, 11.8]) {
@@ -923,7 +1021,6 @@ export function buildLibraryBuilding(
     );
     sGlass.position.set(sx, floorY + 2.6, 0);
     group.add(sGlass);
-    // Register full-height collider on knee-wall sides so player doesn't walk through glass
     addColliderCenter(ctx.spatial, siteX + sx, siteZ, 0.45, 11.0, floorY, floorY + wallH);
   }
   addColliderCenter(ctx.spatial, siteX, siteZ - 5.3, 24.0, 0.45, floorY, floorY + wallH);
@@ -943,10 +1040,9 @@ export function buildLibraryBuilding(
     group.add(fGlass);
   }
 
-  // Open double entrance doors
   addOpenDoubleDoors(group, ctx, kit, 0, floorY, 5.3, 1.85, 2.75, 0);
 
-  // Exterior white classical colonnade pillars framing the panoramic windows
+  // White colonnade pillars framing the glass hub
   for (let px = -11.8; px <= 11.8; px += 4.72) {
     for (const pz of [-5.5, 5.5]) {
       const col = new THREE.Mesh(
@@ -959,101 +1055,390 @@ export function buildLibraryBuilding(
     }
   }
 
-  // Clean architectural eaves & pitched hipped roof
+  // Clean eaves + modern Technopark illuminated glass/fascia signage + pitched roof
   const eaves = new THREE.Mesh(
-    ctx.trackGeo(new THREE.BoxGeometry(25.2, 0.32, 12.4)),
+    ctx.trackGeo(new THREE.BoxGeometry(25.2, 0.38, 12.4)),
     ctx.stoneWhiteMat
   );
-  eaves.position.set(0, floorY + wallH + 0.16, 0);
+  eaves.position.set(0, floorY + wallH + 0.18, 0);
   group.add(eaves);
 
-  // Hipped architectural roof using Octagonal/4-sided frustum or pitched geometry
+  const techSignMat = ctx.trackMat(
+    new THREE.MeshStandardMaterial({
+      map: createBuildingSignTexture(
+        ctx.registry,
+        ctx.maxAnisotropy,
+        'ТЕХНОПАРК ДДҲБСТ',
+        'IT · INNOVATION HUB · STARTUPS',
+        '#0f172a',
+        '#f8fafc',
+        '#38bdf8'
+      ),
+      emissiveMap: createBuildingSignTexture(
+        ctx.registry,
+        ctx.maxAnisotropy,
+        'ТЕХНОПАРК ДДҲБСТ',
+        'IT · INNOVATION HUB · STARTUPS',
+        '#0f172a',
+        '#f8fafc',
+        '#38bdf8'
+      ),
+      emissive: new THREE.Color(0x38bdf8),
+      emissiveIntensity: 0.45,
+      roughness: 0.3,
+    })
+  );
+  ctx.nightEmissiveMaterials.push(techSignMat);
+  const techSignBoard = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(10.6, 1.35, 0.24)),
+    techSignMat
+  );
+  techSignBoard.position.set(0, floorY + wallH + 0.92, 6.18);
+  group.add(techSignBoard);
+
   const roofShape = new THREE.ConeGeometry(14.5, 2.8, 4, 1);
   roofShape.rotateY(Math.PI * 0.25);
-  const roof = new THREE.Mesh(ctx.trackGeo(roofShape), redRoofMat);
+  const roof = new THREE.Mesh(ctx.trackGeo(roofShape), roofMat);
   roof.scale.set(1.25, 1.0, 0.62);
   roof.position.set(0, floorY + wallH + 1.72, 0);
   roof.castShadow = true;
   group.add(roof);
 
-  // Interior Furniture: 6 Wooden Bookshelves along West & North bays + Circulation Desk + 4 Reading Tables w/ Lamps
-  for (const bx of [-8.8, -5.0, -1.2]) {
-    const shelf = new THREE.Mesh(
-      ctx.trackGeo(new THREE.BoxGeometry(2.6, 2.35, 0.72)),
-      [kit.darkWoodMat, kit.darkWoodMat, kit.darkWoodMat, kit.darkWoodMat, kit.bookshelfMat, kit.bookshelfMat]
-    );
-    shelf.position.set(bx, floorY + 1.18, -3.2);
-    shelf.castShadow = true;
-    group.add(shelf);
-    addColliderCenter(ctx.spatial, siteX + bx, siteZ - 3.2, 2.6, 0.72, floorY, floorY + 2.4);
-  }
-  for (const bx of [-8.8, -5.0]) {
-    const shelf2 = new THREE.Mesh(
-      ctx.trackGeo(new THREE.BoxGeometry(2.6, 2.35, 0.72)),
-      [kit.darkWoodMat, kit.darkWoodMat, kit.darkWoodMat, kit.darkWoodMat, kit.bookshelfMat, kit.bookshelfMat]
-    );
-    shelf2.position.set(bx, floorY + 1.18, -0.4);
-    shelf2.castShadow = true;
-    group.add(shelf2);
-    addColliderCenter(ctx.spatial, siteX + bx, siteZ - 0.4, 2.6, 0.72, floorY, floorY + 2.4);
-  }
-
-  // Circulation desk near entrance left
-  const circDesk = new THREE.Mesh(
-    ctx.trackGeo(new THREE.BoxGeometry(3.2, 1.04, 1.0)),
-    kit.darkWoodMat
+  // Technopark Interior: Computer Lab Rows (West wing) + Central Innovation Table + Server Rack + Presentation Display
+  // Large presentation display on north bay
+  const wallScreen = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(4.8, 2.0, 0.12)),
+    kit.techScreenMat
   );
-  circDesk.position.set(-7.6, floorY + 0.52, 2.8);
-  group.add(circDesk);
-  addColliderCenter(ctx.spatial, siteX - 7.6, siteZ + 2.8, 3.2, 1.0, floorY, floorY + 1.2);
+  wallScreen.position.set(6.5, floorY + 2.2, -4.9);
+  group.add(wallScreen);
 
-  // 4 Reading Tables with chairs & glowing library lamps (East half of hall)
-  for (const [tx, tz] of [
-    [4.4, -2.2],
-    [9.0, -2.2],
-    [4.4, 1.8],
-    [9.0, 1.8],
+  // IT Server / Prototyping Rack in NW corner
+  const serverRack = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(1.1, 2.2, 0.9)),
+    ctx.darkIronMat
+  );
+  serverRack.position.set(-10.4, floorY + 1.1, -4.1);
+  group.add(serverRack);
+  const rackScreen = new THREE.Mesh(
+    ctx.trackGeo(new THREE.PlaneGeometry(0.75, 0.45)),
+    kit.techScreenMat
+  );
+  rackScreen.position.set(-10.4, floorY + 1.5, -3.63);
+  group.add(rackScreen);
+  addColliderCenter(ctx.spatial, siteX - 10.4, siteZ - 4.1, 1.2, 1.0, floorY, floorY + 2.4);
+
+  // Computer Lab Desks with glowing dual monitors (West half)
+  for (const [dx, dz] of [
+    [-7.6, -1.8],
+    [-4.2, -1.8],
+    [-7.6, 1.6],
+    [-4.2, 1.6],
   ]) {
-    const table = new THREE.Mesh(
-      ctx.trackGeo(new THREE.BoxGeometry(2.8, 0.1, 1.35)),
+    const desk = new THREE.Mesh(
+      ctx.trackGeo(new THREE.BoxGeometry(2.6, 0.08, 1.0)),
+      kit.plasterWallMat
+    );
+    desk.position.set(dx, floorY + 0.76, dz);
+    group.add(desk);
+
+    const frame = new THREE.Mesh(
+      ctx.trackGeo(new THREE.BoxGeometry(2.3, 0.72, 0.8)),
+      ctx.darkIronMat
+    );
+    frame.position.set(dx, floorY + 0.36, dz);
+    group.add(frame);
+
+    for (const mx of [-0.62, 0.62]) {
+      const monitor = new THREE.Mesh(
+        ctx.trackGeo(new THREE.BoxGeometry(0.86, 0.5, 0.05)),
+        kit.techScreenMat
+      );
+      monitor.position.set(dx + mx, floorY + 1.08, dz - 0.16);
+      group.add(monitor);
+
+      const chair = new THREE.Mesh(
+        ctx.trackGeo(new THREE.BoxGeometry(0.48, 0.46, 0.48)),
+        kit.chairFabricMat
+      );
+      chair.position.set(dx + mx, floorY + 0.23, dz + 0.76);
+      group.add(chair);
+    }
+    addColliderCenter(ctx.spatial, siteX + dx, siteZ + dz, 2.6, 1.1, floorY, floorY + 1.4);
+  }
+
+  // Startup Innovation Collaboration Table (East half)
+  const collabTable = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(4.4, 0.1, 2.0)),
+    kit.woodMat
+  );
+  collabTable.position.set(6.4, floorY + 0.78, 0.2);
+  group.add(collabTable);
+
+  const collabBase = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(3.8, 0.74, 1.4)),
+    ctx.darkIronMat
+  );
+  collabBase.position.set(6.4, floorY + 0.37, 0.2);
+  group.add(collabBase);
+
+  // Center holographic/CAD hub display on collaboration table
+  const hubDisplay = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(1.5, 0.55, 0.08)),
+    kit.techScreenMat
+  );
+  hubDisplay.position.set(6.4, floorY + 1.12, 0.2);
+  group.add(hubDisplay);
+
+  for (const czOff of [-1.25, 1.25]) {
+    for (const cxOff of [-1.3, 0, 1.3]) {
+      const chair = new THREE.Mesh(
+        ctx.trackGeo(new THREE.BoxGeometry(0.46, 0.46, 0.46)),
+        kit.chairFabricMat
+      );
+      chair.position.set(6.4 + cxOff, floorY + 0.23, 0.2 + czOff);
+      group.add(chair);
+    }
+  }
+  addColliderCenter(ctx.spatial, siteX + 6.4, siteZ + 0.2, 4.4, 2.1, floorY, floorY + 1.4);
+}
+
+/**
+ * 5. 5TH ACADEMIC BUILDING (2 Stories, at (46, -94)) — Enterable Classrooms & Faculty Rooms
+ */
+export function buildFifthBuildingGroundFloor(
+  group: THREE.Group,
+  ctx: InteriorBuildContext,
+  kit: SharedInteriorKit,
+  exteriorMat: THREE.Material
+): void {
+  const siteX = 46;
+  const siteZ = -94;
+  const floorY = 0.65;
+  const wallH = 3.35;
+  const midY = floorY + wallH * 0.5;
+
+  addFlatFloorZone(ctx.spatial, siteX, siteZ, 27.6, 14.4, floorY, 20);
+  addRampFloorZone(
+    ctx.spatial,
+    siteX - 3.2,
+    siteX + 3.2,
+    siteZ + 7.5,
+    siteZ + 10.2,
+    floorY,
+    0.08,
+    'z',
+    25
+  );
+
+  // Marble floor & ceiling
+  const floorMesh = new THREE.Mesh(
+    ctx.trackGeo(new THREE.PlaneGeometry(27.8, 14.6)),
+    kit.marbleFloorMat
+  );
+  floorMesh.rotation.x = -Math.PI * 0.5;
+  floorMesh.position.set(0, floorY + 0.02, 0);
+  floorMesh.receiveShadow = true;
+  group.add(floorMesh);
+
+  const ceiling = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(28.0, 0.28, 14.8)),
+    kit.plasterWallMat
+  );
+  ceiling.position.set(0, floorY + wallH, 0);
+  group.add(ceiling);
+
+  for (const lx of [-8.5, 0, 8.5]) {
+    const panel = new THREE.Mesh(
+      ctx.trackGeo(new THREE.PlaneGeometry(2.4, 1.0)),
+      kit.ceilingLightMat
+    );
+    panel.rotation.x = Math.PI * 0.5;
+    panel.position.set(lx, floorY + wallH - 0.16, 3.2);
+    group.add(panel);
+  }
+
+  // Exterior walls with open south doorway (gap x: -2.0 .. +2.0 on z = +7.3)
+  addBoxWall(group, ctx, siteX, siteZ, 0, midY, -7.3, 28.2, wallH, 0.45, exteriorMat);
+  addBoxWall(group, ctx, siteX, siteZ, -13.9, midY, 0, 0.45, wallH, 15.0, exteriorMat);
+  addBoxWall(group, ctx, siteX, siteZ, 13.9, midY, 0, 0.45, wallH, 15.0, exteriorMat);
+
+  addBoxWall(group, ctx, siteX, siteZ, -8.05, midY, 7.3, 12.1, wallH, 0.45, exteriorMat);
+  addBoxWall(group, ctx, siteX, siteZ, 8.05, midY, 7.3, 12.1, wallH, 0.45, exteriorMat);
+  addBoxWall(
+    group,
+    ctx,
+    siteX,
+    siteZ,
+    0,
+    floorY + 3.05,
+    7.3,
+    4.2,
+    0.55,
+    0.45,
+    ctx.stoneWhiteMat,
+    false
+  );
+
+  addOpenDoubleDoors(group, ctx, kit, 0, floorY, 7.3, 1.85, 2.65, 0);
+
+  addReceptionDeskAndStair(group, ctx, kit, siteX, siteZ, -1.5, 2.2, 10.6, 1.2, floorY);
+
+  // Corridor & 2 furnished academic classrooms (north bay)
+  addBoxWall(group, ctx, siteX, siteZ, -11.4, midY, 1.2, 4.6, wallH, 0.24, kit.plasterWallMat);
+  addBoxWall(group, ctx, siteX, siteZ, -1.8, midY, 1.2, 9.6, wallH, 0.24, kit.plasterWallMat);
+  addBoxWall(group, ctx, siteX, siteZ, 6.2, midY, 1.2, 3.4, wallH, 0.24, kit.plasterWallMat);
+  addBoxWall(group, ctx, siteX, siteZ, -1.5, midY, -3.0, 0.24, wallH, 8.4, kit.plasterWallMat);
+  addBoxWall(group, ctx, siteX, siteZ, 8.0, midY, -3.0, 0.24, wallH, 8.4, kit.plasterWallMat);
+
+  addFurnishedClassroom(group, ctx, kit, siteX, siteZ, -7.5, -3.0, 11.4, 8.0, floorY, true);
+  addFurnishedClassroom(group, ctx, kit, siteX, siteZ, 3.2, -3.0, 8.6, 8.0, floorY, true);
+}
+
+/**
+ * 6. SPORTS HALL / GYMNASIUM (2 Stories Twin next to 5th Building at (19, -94))
+ * Panoramic windows reveal indoor basketball & volleyball court markings, hoops, net & benches
+ */
+export function buildSportsHallGroundFloor(
+  group: THREE.Group,
+  ctx: InteriorBuildContext,
+  kit: SharedInteriorKit,
+  exteriorMat: THREE.Material
+): void {
+  const siteX = 19;
+  const siteZ = -94;
+  const floorY = 0.65;
+  const wallH = 4.2;
+  const midY = floorY + wallH * 0.5;
+
+  addFlatFloorZone(ctx.spatial, siteX, siteZ, 21.4, 15.2, floorY, 20);
+  addRampFloorZone(
+    ctx.spatial,
+    siteX - 3.0,
+    siteX + 3.0,
+    siteZ + 7.8,
+    siteZ + 10.6,
+    floorY,
+    0.08,
+    'z',
+    25
+  );
+
+  // Indoor Basketball + Volleyball Court Floor (visible from outside & inside)
+  const courtFloor = new THREE.Mesh(
+    ctx.trackGeo(new THREE.PlaneGeometry(21.2, 15.0)),
+    kit.sportsCourtMat
+  );
+  courtFloor.rotation.x = -Math.PI * 0.5;
+  courtFloor.position.set(0, floorY + 0.02, 0);
+  courtFloor.receiveShadow = true;
+  group.add(courtFloor);
+
+  // Ceiling slab dividing 1st story gym court from 2nd story gallery/facade
+  const ceiling = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(21.4, 0.28, 15.2)),
+    kit.plasterWallMat
+  );
+  ceiling.position.set(0, floorY + wallH, 0);
+  group.add(ceiling);
+
+  for (const lx of [-6.0, 0, 6.0]) {
+    const panel = new THREE.Mesh(
+      ctx.trackGeo(new THREE.PlaneGeometry(3.4, 1.3)),
+      kit.ceilingLightMat
+    );
+    panel.rotation.x = Math.PI * 0.5;
+    panel.position.set(lx, floorY + wallH - 0.16, 0);
+    group.add(panel);
+  }
+
+  // North solid masonry wall + low knee walls with tall transparent glass on South/East/West so court is clearly visible
+  addBoxWall(group, ctx, siteX, siteZ, 0, midY, -7.7, 22.0, wallH, 0.45, exteriorMat);
+
+  // West & East knee walls + tall clear panoramic glass
+  addBoxWall(group, ctx, siteX, siteZ, -10.8, floorY + 0.45, 0, 0.42, 0.9, 15.6, exteriorMat);
+  addBoxWall(group, ctx, siteX, siteZ, 10.8, floorY + 0.45, 0, 0.42, 0.9, 15.6, exteriorMat);
+  addColliderCenter(ctx.spatial, siteX - 10.8, siteZ, 0.5, 15.6, floorY, floorY + wallH);
+  addColliderCenter(ctx.spatial, siteX + 10.8, siteZ, 0.5, 15.6, floorY, floorY + wallH);
+  for (const sx of [-10.8, 10.8]) {
+    const sideGlass = new THREE.Mesh(
+      ctx.trackGeo(new THREE.BoxGeometry(0.12, 3.1, 14.8)),
+      ctx.glassCyanMat
+    );
+    sideGlass.position.set(sx, floorY + 2.45, 0);
+    group.add(sideGlass);
+  }
+
+  // South front knee walls + panoramic windows split around open double doorway (x: -2.0 .. +2.0)
+  addBoxWall(group, ctx, siteX, siteZ, -6.5, floorY + 0.45, 7.7, 9.0, 0.9, 0.42, exteriorMat);
+  addBoxWall(group, ctx, siteX, siteZ, 6.5, floorY + 0.45, 7.7, 9.0, 0.9, 0.42, exteriorMat);
+  addColliderCenter(ctx.spatial, siteX - 6.5, siteZ + 7.7, 9.0, 0.5, floorY, floorY + wallH);
+  addColliderCenter(ctx.spatial, siteX + 6.5, siteZ + 7.7, 9.0, 0.5, floorY, floorY + wallH);
+
+  for (const gx of [-6.5, 6.5]) {
+    const fGlass = new THREE.Mesh(
+      ctx.trackGeo(new THREE.BoxGeometry(8.6, 3.1, 0.12)),
+      ctx.glassCyanMat
+    );
+    fGlass.position.set(gx, floorY + 2.45, 7.7);
+    group.add(fGlass);
+  }
+
+  addOpenDoubleDoors(group, ctx, kit, 0, floorY, 7.7, 1.85, 2.75, 0);
+
+  // Basketball Hoops at West (-9.8) and East (+9.8) ends
+  for (const hx of [-9.8, 9.8]) {
+    const dir = hx < 0 ? 1 : -1;
+    const pole = new THREE.Mesh(
+      ctx.trackGeo(new THREE.CylinderGeometry(0.1, 0.12, 3.2, 8)),
+      ctx.darkIronMat
+    );
+    pole.position.set(hx, floorY + 1.6, 0);
+    group.add(pole);
+
+    const board = new THREE.Mesh(
+      ctx.trackGeo(new THREE.BoxGeometry(0.08, 1.15, 1.85)),
+      ctx.stoneWhiteMat
+    );
+    board.position.set(hx + dir * 0.42, floorY + 2.95, 0);
+    group.add(board);
+
+    const rim = new THREE.Mesh(
+      ctx.trackGeo(new THREE.TorusGeometry(0.28, 0.03, 8, 16)),
+      ctx.darkIronMat
+    );
+    rim.rotation.x = Math.PI * 0.5;
+    rim.position.set(hx + dir * 0.74, floorY + 2.58, 0);
+    group.add(rim);
+  }
+
+  // Indoor Volleyball Net & Posts across mid-court (x = 0)
+  for (const vz of [-4.9, 4.9]) {
+    const vPost = new THREE.Mesh(
+      ctx.trackGeo(new THREE.CylinderGeometry(0.06, 0.07, 2.45, 8)),
+      ctx.darkIronMat
+    );
+    vPost.position.set(0, floorY + 1.22, vz);
+    group.add(vPost);
+  }
+  const vNet = new THREE.Mesh(
+    ctx.trackGeo(new THREE.PlaneGeometry(0.08, 0.95)),
+    ctx.stoneWhiteMat
+  );
+  vNet.rotation.y = Math.PI * 0.5;
+  vNet.scale.set(120, 1, 1);
+  vNet.position.set(0, floorY + 1.95, 0);
+  group.add(vNet);
+
+  // Spectator benches along north wall
+  for (const bx of [-5.2, 5.2]) {
+    const bench = new THREE.Mesh(
+      ctx.trackGeo(new THREE.BoxGeometry(4.4, 0.48, 0.72)),
       kit.woodMat
     );
-    table.position.set(tx, floorY + 0.76, tz);
-    group.add(table);
-
-    const legs = new THREE.Mesh(
-      ctx.trackGeo(new THREE.BoxGeometry(2.4, 0.74, 1.05)),
-      ctx.darkIronMat
-    );
-    legs.position.set(tx, floorY + 0.37, tz);
-    group.add(legs);
-
-    // Classic green-shaded library desk lamp
-    const lampStem = new THREE.Mesh(
-      ctx.trackGeo(new THREE.CylinderGeometry(0.04, 0.08, 0.42, 8)),
-      ctx.darkIronMat
-    );
-    lampStem.position.set(tx, floorY + 1.0, tz);
-    group.add(lampStem);
-
-    const lampShade = new THREE.Mesh(
-      ctx.trackGeo(new THREE.CylinderGeometry(0.14, 0.22, 0.16, 10)),
-      kit.lampShadeMat
-    );
-    lampShade.position.set(tx, floorY + 1.24, tz);
-    group.add(lampShade);
-
-    for (const czOff of [-0.95, 0.95]) {
-      for (const cxOff of [-0.7, 0.7]) {
-        const chair = new THREE.Mesh(
-          ctx.trackGeo(new THREE.BoxGeometry(0.48, 0.45, 0.48)),
-          kit.chairFabricMat
-        );
-        chair.position.set(tx + cxOff, floorY + 0.22, tz + czOff);
-        group.add(chair);
-      }
-    }
-
-    addColliderCenter(ctx.spatial, siteX + tx, siteZ + tz, 2.8, 1.4, floorY, floorY + 1.2);
+    bench.position.set(bx, floorY + 0.24, -6.5);
+    group.add(bench);
+    addColliderCenter(ctx.spatial, siteX + bx, siteZ - 6.5, 4.4, 0.75, floorY, floorY + 0.8);
   }
 }
+

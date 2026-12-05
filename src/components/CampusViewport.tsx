@@ -7,6 +7,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {
+  AUTO_TOUR_STOPS,
   CAMPUS_BUILDINGS,
   CAMPUS_TILT_RAD,
   localToLatLon,
@@ -24,6 +25,8 @@ import {
 } from '../three/campusCollision';
 import { TextureRegistry } from '../three/textures';
 import type {
+  AppLanguage,
+  CampusRouteResult,
   LayerVisibility,
   LightingMode,
   NavigationMode,
@@ -31,10 +34,14 @@ import type {
 } from '../types/campus';
 
 interface CampusViewportProps {
+  lang: AppLanguage;
   lightingMode: LightingMode;
   navigationMode: NavigationMode;
+  autoTourActive: boolean;
+  photoMode: boolean;
   layers: LayerVisibility;
   selectedBuildingId: string | null;
+  activeRoute: CampusRouteResult | null;
   cameraCommand: {
     position: [number, number, number];
     target: [number, number, number];
@@ -43,6 +50,9 @@ interface CampusViewportProps {
   onSelectBuilding: (id: string | null) => void;
   onCameraTargetChange: (coords: { lat: number; lng: number }) => void;
   onExitWalkMode?: () => void;
+  onStopAutoTour?: () => void;
+  onTourStopChange?: (stopIndex: number) => void;
+  onRegisterCapture?: (captureFn: (() => string | null) | null) => void;
 }
 
 // Pre-allocated scratch math objects (zero GC inside tick loop)
@@ -63,6 +73,9 @@ const _walkForward = new THREE.Vector3();
 const _walkRight = new THREE.Vector3();
 const _walkMove = new THREE.Vector3();
 const _orbitLookDir = new THREE.Vector3();
+const _tourPos = new THREE.Vector3();
+const _tourLook = new THREE.Vector3();
+const _beadPos = new THREE.Vector3();
 
 const OVERVIEW_POS = siteVecToWorld(2, 138, 212);
 const OVERVIEW_TARGET = siteVecToWorld(2, 4, -8);
@@ -246,14 +259,21 @@ function detectSoftwareWebGL(): boolean {
 }
 
 export const CampusViewport: React.FC<CampusViewportProps> = ({
+  lang,
   lightingMode,
   navigationMode,
+  autoTourActive,
+  photoMode,
   layers,
   selectedBuildingId,
+  activeRoute,
   cameraCommand,
   onSelectBuilding,
   onCameraTargetChange,
   onExitWalkMode,
+  onStopAutoTour,
+  onTourStopChange,
+  onRegisterCapture,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const [labels, setLabels] = useState<ProjectedLabel[]>([]);
@@ -262,19 +282,29 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   // Mutable refs so React UI updates never re-initialize the WebGL canvas
   const lightingRef = useRef<LightingMode>(lightingMode);
   const navModeRef = useRef<NavigationMode>(navigationMode);
+  const autoTourRef = useRef<boolean>(autoTourActive);
   const layersRef = useRef<LayerVisibility>(layers);
   const selectedIdRef = useRef<string | null>(selectedBuildingId);
+  const activeRouteRef = useRef<CampusRouteResult | null>(activeRoute);
   const onSelectRef = useRef(onSelectBuilding);
   const onTargetChangeRef = useRef(onCameraTargetChange);
   const onExitWalkRef = useRef(onExitWalkMode);
+  const onStopAutoTourRef = useRef(onStopAutoTour);
+  const onTourStopChangeRef = useRef(onTourStopChange);
+  const onRegisterCaptureRef = useRef(onRegisterCapture);
 
   lightingRef.current = lightingMode;
   navModeRef.current = navigationMode;
+  autoTourRef.current = autoTourActive;
   layersRef.current = layers;
   selectedIdRef.current = selectedBuildingId;
+  activeRouteRef.current = activeRoute;
   onSelectRef.current = onSelectBuilding;
   onTargetChangeRef.current = onCameraTargetChange;
   onExitWalkRef.current = onExitWalkMode;
+  onStopAutoTourRef.current = onStopAutoTour;
+  onTourStopChangeRef.current = onTourStopChange;
+  onRegisterCaptureRef.current = onRegisterCapture;
 
   const flyStateRef = useRef<{
     active: boolean;
@@ -288,6 +318,15 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
 
   const visibilitySyncRef = useRef<(() => void) | null>(null);
   const walkModeSyncRef = useRef<((mode: NavigationMode) => void) | null>(null);
+  const tourResetRef = useRef<(() => void) | null>(null);
+  const routeSyncRef = useRef<((route: CampusRouteResult | null) => void) | null>(null);
+
+  useEffect(() => {
+    if (autoTourActive) {
+      flyStateRef.current.active = false;
+      tourResetRef.current?.();
+    }
+  }, [autoTourActive]);
 
   useEffect(() => {
     if (!cameraCommand) return;
@@ -301,6 +340,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   useEffect(() => {
     visibilitySyncRef.current?.();
   }, [layers, selectedBuildingId]);
+
+  useEffect(() => {
+    routeSyncRef.current?.(activeRoute);
+  }, [activeRoute]);
 
   useEffect(() => {
     walkModeSyncRef.current?.(navigationMode);
@@ -443,18 +486,52 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     rimLight.position.set(-140, 80, -180);
     scene.add(rimLight);
 
-    // Nighttime plaza & stele accent point lights (no shadows to respect <= 3 shadow casters)
-    const rectorateNightLight = new THREE.PointLight(0xffb74d, 0, 105, 1.6);
+    // Nighttime real lighting rig (plazas, lampposts, fountain LEDs & stadium floodlights)
+    // All secondary lights use castShadow = false to keep GPU/WebGL performance snappy
+    const rectorateNightLight = new THREE.PointLight(0xffb74d, 0, 105, 1.5);
     rectorateNightLight.position.set(...siteVecToWorld(-74, 18, 48));
     scene.add(rectorateNightLight);
 
-    const b5NightLight = new THREE.PointLight(0xffcf70, 0, 105, 1.6);
+    const b5NightLight = new THREE.PointLight(0xffcf70, 0, 105, 1.5);
     b5NightLight.position.set(...siteVecToWorld(42, 18, -74));
     scene.add(b5NightLight);
 
-    const steleNightLight = new THREE.PointLight(0xffd27d, 0, 85, 1.6);
+    const steleNightLight = new THREE.PointLight(0xffd27d, 0, 85, 1.5);
     steleNightLight.position.set(...siteVecToWorld(162, 14, 117.5));
     scene.add(steleNightLight);
+
+    const campusLamppostLights: THREE.PointLight[] = [
+      new THREE.PointLight(0xffbe5c, 0, 52, 1.7),
+      new THREE.PointLight(0xffbe5c, 0, 52, 1.7),
+      new THREE.PointLight(0xffbe5c, 0, 54, 1.7),
+      new THREE.PointLight(0xffbe5c, 0, 54, 1.7),
+      new THREE.PointLight(0xffbe5c, 0, 54, 1.7),
+    ];
+    const lampLightCoords: Array<[number, number, number]> = [
+      [-76, 8, 86],   // Main Gate Entrance
+      [11, 8, 72],    // Promenade South
+      [11, 8, 36],    // Promenade North
+      [56, 8, 12],    // East Plaza (Technopark & Library)
+      [40, 8, -42],   // Building 2 Courtyard
+    ];
+    campusLamppostLights.forEach((lt, idx) => {
+      lt.position.set(...siteVecToWorld(...lampLightCoords[idx]));
+      scene.add(lt);
+    });
+
+    // Fountain Underwater Cyan LED Accent Lights
+    const fountainLedLight = new THREE.PointLight(0x38bdf8, 0, 44, 1.6);
+    fountainLedLight.position.set(...siteVecToWorld(-94, 3.2, 44));
+    scene.add(fountainLedLight);
+
+    // Stadium Floodlights (2 high crisp-white pools illuminating the sunken pitch)
+    const stadiumFloodLights: THREE.PointLight[] = [
+      new THREE.PointLight(0xe0f2fe, 0, 88, 1.4),
+      new THREE.PointLight(0xe0f2fe, 0, 88, 1.4),
+    ];
+    stadiumFloodLights[0].position.set(...siteVecToWorld(-14, 17, -24));
+    stadiumFloodLights[1].position.set(...siteVecToWorld(18, 17, 4));
+    stadiumFloodLights.forEach((lt) => scene.add(lt));
 
     // Hero Campus + 17th Microdistrict Architectural Reconstruction
     const campusArtifacts: CampusBuildArtifacts = buildCampusArchitecture(
@@ -463,6 +540,128 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       isSoftwareGl
     );
     scene.add(campusArtifacts.campusRoot);
+
+    // Interactive 3D Campus Navigation Path & Glowing Breadcrumb Beads
+    const routeGroup = new THREE.Group();
+    routeGroup.name = 'campus-3d-route';
+    scene.add(routeGroup);
+
+    let routeCurve: THREE.CatmullRomCurve3 | null = null;
+    const routeBeads: THREE.Mesh[] = [];
+    let routeStartBeacon: THREE.Mesh | null = null;
+    let routeEndBeacon: THREE.Mesh | null = null;
+    const routeDisposableGeos: THREE.BufferGeometry[] = [];
+    const routeDisposableMats: THREE.Material[] = [];
+
+    const clearActiveRouteMeshes = () => {
+      while (routeGroup.children.length > 0) {
+        routeGroup.remove(routeGroup.children[0]);
+      }
+      for (const g of routeDisposableGeos) g.dispose();
+      for (const m of routeDisposableMats) m.dispose();
+      routeDisposableGeos.length = 0;
+      routeDisposableMats.length = 0;
+      routeBeads.length = 0;
+      routeCurve = null;
+      routeStartBeacon = null;
+      routeEndBeacon = null;
+    };
+
+    const rebuildRouteMeshes = (route: CampusRouteResult | null) => {
+      clearActiveRouteMeshes();
+      if (!route || route.pointsSite.length < 2) return;
+
+      const worldPts: THREE.Vector3[] = [];
+      for (let i = 0; i < route.pointsSite.length; i++) {
+        const [sx, sz] = route.pointsSite[i];
+        const gy = getWalkGroundHeight(campusArtifacts.spatial, sx, sz);
+        const [wx, wz] = siteToWorld(sx, sz);
+        worldPts.push(new THREE.Vector3(wx, Math.max(0.32, gy + 0.32), wz));
+      }
+
+      routeCurve = new THREE.CatmullRomCurve3(worldPts, false, 'catmullrom', 0.25);
+
+      const tubeGeo = new THREE.TubeGeometry(routeCurve, 96, 0.28, 8, false);
+      const tubeMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: new THREE.Color(0x0ea5e9),
+        emissiveIntensity: 1.65,
+        roughness: 0.2,
+        transparent: true,
+        opacity: 0.9,
+      });
+      routeDisposableGeos.push(tubeGeo);
+      routeDisposableMats.push(tubeMat);
+      const tubeMesh = new THREE.Mesh(tubeGeo, tubeMat);
+      routeGroup.add(tubeMesh);
+
+      // Soft outer halo ribbon beneath tube
+      const haloGeo = new THREE.TubeGeometry(routeCurve, 72, 0.56, 8, false);
+      const haloMat = new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false,
+      });
+      routeDisposableGeos.push(haloGeo);
+      routeDisposableMats.push(haloMat);
+      const haloMesh = new THREE.Mesh(haloGeo, haloMat);
+      routeGroup.add(haloMesh);
+
+      // Animated glowing breadcrumb spheres traveling along route
+      const beadGeo = new THREE.SphereGeometry(0.42, 12, 12);
+      const beadMat = new THREE.MeshStandardMaterial({
+        color: 0xfef08a,
+        emissive: new THREE.Color(0xf59e0b),
+        emissiveIntensity: 2.2,
+        roughness: 0.15,
+      });
+      routeDisposableGeos.push(beadGeo);
+      routeDisposableMats.push(beadMat);
+
+      const beadCount = Math.max(6, Math.min(18, Math.round(route.distanceMeters / 16)));
+      for (let i = 0; i < beadCount; i++) {
+        const bead = new THREE.Mesh(beadGeo, beadMat);
+        routeGroup.add(bead);
+        routeBeads.push(bead);
+      }
+
+      // Start (emerald) & Destination (amber) beacons
+      const startGeo = new THREE.RingGeometry(1.1, 1.75, 28);
+      startGeo.rotateX(-Math.PI * 0.5);
+      const startMat = new THREE.MeshBasicMaterial({
+        color: 0x10b981,
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      routeDisposableGeos.push(startGeo);
+      routeDisposableMats.push(startMat);
+      routeStartBeacon = new THREE.Mesh(startGeo, startMat);
+      routeStartBeacon.position.copy(worldPts[0]);
+      routeStartBeacon.position.y += 0.08;
+      routeGroup.add(routeStartBeacon);
+
+      const endGeo = new THREE.RingGeometry(1.5, 2.35, 32);
+      endGeo.rotateX(-Math.PI * 0.5);
+      const endMat = new THREE.MeshBasicMaterial({
+        color: 0xf59e0b,
+        transparent: true,
+        opacity: 0.95,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      });
+      routeDisposableGeos.push(endGeo);
+      routeDisposableMats.push(endMat);
+      routeEndBeacon = new THREE.Mesh(endGeo, endMat);
+      routeEndBeacon.position.copy(worldPts[worldPts.length - 1]);
+      routeEndBeacon.position.y += 0.08;
+      routeGroup.add(routeEndBeacon);
+    };
+
+    routeSyncRef.current = rebuildRouteMeshes;
+    rebuildRouteMeshes(activeRouteRef.current);
 
     // Selection Highlight Ring on the Ground
     const ringGeo = new THREE.RingGeometry(16, 18.5, 48);
@@ -526,7 +725,32 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
 
     controls.addEventListener('start', () => {
       flyStateRef.current.active = false;
+      if (autoTourRef.current) {
+        onStopAutoTourRef.current?.();
+      }
     });
+
+    // Cinematic Auto-Tour CatmullRomCurve3 Spline Paths
+    const tourPosCurve = new THREE.CatmullRomCurve3(
+      AUTO_TOUR_STOPS.map((s) => new THREE.Vector3(...s.position)),
+      true,
+      'catmullrom',
+      0.45
+    );
+    const tourLookCurve = new THREE.CatmullRomCurve3(
+      AUTO_TOUR_STOPS.map((s) => new THREE.Vector3(...s.target)),
+      true,
+      'catmullrom',
+      0.45
+    );
+    const TOUR_DURATION_SEC = 42;
+    let tourElapsed = 0;
+    let lastEmittedStopIdx = -1;
+    tourResetRef.current = () => {
+      tourElapsed = 0;
+      lastEmittedStopIdx = 0;
+      onTourStopChangeRef.current?.(0);
+    };
 
     // First-Person Walk Mode State with Real Physics & Collisions
     const pressedKeys = new Set<string>();
@@ -576,6 +800,20 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         e.target instanceof HTMLTextAreaElement
       ) {
         return;
+      }
+      if (
+        autoTourRef.current &&
+        (e.code === 'KeyW' ||
+          e.code === 'KeyA' ||
+          e.code === 'KeyS' ||
+          e.code === 'KeyD' ||
+          e.code === 'ArrowUp' ||
+          e.code === 'ArrowDown' ||
+          e.code === 'ArrowLeft' ||
+          e.code === 'ArrowRight' ||
+          e.key === 'Escape')
+      ) {
+        onStopAutoTourRef.current?.();
       }
       if (navModeRef.current !== 'walk') return;
       if (e.key === 'Escape') {
@@ -672,6 +910,17 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
     }
+
+    // Register synchronous PNG screenshot capture handler (renders right before toDataURL)
+    onRegisterCaptureRef.current?.(() => {
+      if (disposed) return null;
+      if (composer && !isSoftwareGl) {
+        composer.render();
+      } else {
+        renderer.render(scene, camera);
+      }
+      return renderer.domElement.toDataURL('image/png');
+    });
 
     // Handle Resize
     const handleResize = () => {
@@ -881,10 +1130,24 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         }
         campusArtifacts.lampHeadMaterial.emissiveIntensity =
           currentLighting.lampEmissive;
+        campusArtifacts.stadiumFloodMaterial.emissiveIntensity =
+          currentLighting.lampEmissive * 1.25;
+        campusArtifacts.fountainLedMaterial.emissiveIntensity =
+          0.25 + currentLighting.lampEmissive * 0.95;
 
         rectorateNightLight.intensity = currentLighting.plazaGlow;
         b5NightLight.intensity = currentLighting.plazaGlow;
         steleNightLight.intensity = currentLighting.plazaGlow * 0.75;
+
+        const lampGlow = currentLighting.plazaGlow * 0.55;
+        for (const lt of campusLamppostLights) {
+          lt.intensity = lampGlow;
+        }
+        fountainLedLight.intensity = currentLighting.plazaGlow * 0.42;
+        const floodIntensity = currentLighting.plazaGlow * 1.35;
+        for (const lt of stadiumFloodLights) {
+          lt.intensity = floodIntensity;
+        }
       }
 
       // 2. Camera Navigation: Solid-Collision First-Person Walk OR Orbit Fly-To
@@ -947,6 +1210,64 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         const bob = isMoving ? Math.sin(elapsed * 9.5) * 0.045 : 0;
         camera.position.set(wx, walkFeetY + 1.72 + bob, wz);
         camera.rotation.set(walkPitch, walkYaw, 0, 'YXZ');
+      } else if (autoTourRef.current) {
+        tourElapsed = (tourElapsed + dt) % TOUR_DURATION_SEC;
+        const rawU = tourElapsed / TOUR_DURATION_SEC;
+        // Subtle segment dwell easing so camera glides gently past each stop
+        const segCount = AUTO_TOUR_STOPS.length;
+        const segFloat = rawU * segCount;
+        const segIdx = Math.floor(segFloat) % segCount;
+        const localT = segFloat - Math.floor(segFloat);
+        const easedLocal = localT - 0.08 * Math.sin(localT * Math.PI * 2);
+        const smoothU = (segIdx + easedLocal) / segCount;
+
+        if (segIdx !== lastEmittedStopIdx) {
+          lastEmittedStopIdx = segIdx;
+          onTourStopChangeRef.current?.(segIdx);
+        }
+
+        tourPosCurve.getPointAt((smoothU + 1) % 1, _tourPos);
+        tourLookCurve.getPointAt((smoothU + 1) % 1, _tourLook);
+
+        camera.position.x = THREE.MathUtils.damp(
+          camera.position.x,
+          _tourPos.x,
+          3.4,
+          dt
+        );
+        camera.position.y = THREE.MathUtils.damp(
+          camera.position.y,
+          _tourPos.y,
+          3.4,
+          dt
+        );
+        camera.position.z = THREE.MathUtils.damp(
+          camera.position.z,
+          _tourPos.z,
+          3.4,
+          dt
+        );
+
+        controls.target.x = THREE.MathUtils.damp(
+          controls.target.x,
+          _tourLook.x,
+          3.8,
+          dt
+        );
+        controls.target.y = THREE.MathUtils.damp(
+          controls.target.y,
+          _tourLook.y,
+          3.8,
+          dt
+        );
+        controls.target.z = THREE.MathUtils.damp(
+          controls.target.z,
+          _tourLook.z,
+          3.8,
+          dt
+        );
+
+        controls.update();
       } else {
         if (flyStateRef.current.active) {
           _targetPos.set(...flyStateRef.current.position);
@@ -1104,10 +1425,26 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         car.group.position.x = car.x;
       }
 
-      // 7. Selection Ring Subtle Pulse
+      // 7. Selection Ring & Active 3D Route Animation
       if (selectionRing.visible) {
         const pulse = 1 + Math.sin(elapsed * 3.2) * 0.04;
         selectionRing.scale.set(pulse, 1, pulse);
+      }
+      if (routeCurve && routeBeads.length > 0) {
+        const n = routeBeads.length;
+        for (let i = 0; i < n; i++) {
+          const u = ((elapsed * 0.14 + i / n) % 1 + 1) % 1;
+          routeCurve.getPointAt(u, _beadPos);
+          routeBeads[i].position.copy(_beadPos);
+        }
+        if (routeEndBeacon) {
+          const endPulse = 1 + Math.sin(elapsed * 4.2) * 0.12;
+          routeEndBeacon.scale.set(endPulse, 1, endPulse);
+        }
+        if (routeStartBeacon) {
+          const startPulse = 1 + Math.cos(elapsed * 3.2) * 0.08;
+          routeStartBeacon.scale.set(startPulse, 1, startPulse);
+        }
       }
 
       if (composer && !isSoftwareGl) {
@@ -1194,6 +1531,8 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         'webglcontextrestored',
         handleContextRestored
       );
+      onRegisterCaptureRef.current?.(null);
+      clearActiveRouteMeshes();
       controls.dispose();
       bloomPass?.dispose();
       composer?.dispose();
@@ -1217,26 +1556,30 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       <div ref={mountRef} className="w-full h-full" />
 
       {/* First-Person Walk Mode HUD Bar */}
-      {navigationMode === 'walk' && (
-        <div className="pointer-events-none fixed top-4 left-1/2 -translate-x-1/2 z-20">
+      {navigationMode === 'walk' && !photoMode && (
+        <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-20">
           <div className="pointer-events-auto flex items-center gap-3 rounded-lg border border-amber-400/35 bg-[rgba(15,23,42,0.92)] px-3.5 py-1.5 text-xs text-slate-200 shadow-xl">
-            <span className="font-semibold text-amber-300">Walk Mode</span>
-            <span className="text-slate-400 hidden sm:inline">
-              WASD / Arrows · Shift sprint · Drag look · Enter Main/2nd/5th/Library doors
+            <span className="font-semibold text-amber-300 whitespace-nowrap">
+              {lang === 'ru' ? 'Прогулка' : 'Сайругашт'}
+            </span>
+            <span className="text-slate-300 hidden sm:inline whitespace-nowrap">
+              {lang === 'ru'
+                ? 'WASD / Стрелки · Shift бег · Мышь обзор · Вход в Главный, 2-й, 5-й, Библиотеку, Технопарк и Спортзал'
+                : 'WASD / Тирҳо · Shift давидан · Муш нигоҳ · Воридшавӣ ба биноҳо кушода аст'}
             </span>
             <button
               type="button"
               onClick={() => onExitWalkMode?.()}
-              className="rounded px-2 py-0.5 text-[11px] font-medium bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+              className="rounded px-2 py-0.5 text-[11px] font-medium bg-white/10 hover:bg-white/20 text-white transition-colors whitespace-nowrap cursor-pointer"
             >
-              Exit (Esc)
+              {lang === 'ru' ? 'Выйти (Esc)' : 'Баромад (Esc)'}
             </button>
           </div>
         </div>
       )}
 
       {/* Projected Floating Bilingual Building Labels */}
-      {layers.buildingLabels && (
+      {layers.buildingLabels && !photoMode && (
         <div className="pointer-events-none absolute inset-0 overflow-hidden z-10">
           {labels.map((lbl) =>
             lbl.visible ? (
@@ -1256,14 +1599,14 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold leading-tight whitespace-nowrap">
                   <span className="font-mono-tabular opacity-75">{lbl.code}</span>
                   <span aria-hidden="true">·</span>
-                  <span>{lbl.nameTj}</span>
+                  <span>{lang === 'ru' ? lbl.nameRu : lbl.nameTj}</span>
                 </div>
                 <div
                   className={`text-[10px] leading-tight whitespace-nowrap ${
                     lbl.selected ? 'text-slate-900/85' : 'text-slate-300'
                   }`}
                 >
-                  {lbl.nameRu}
+                  {lang === 'ru' ? lbl.nameTj : lbl.nameRu}
                 </div>
               </button>
             ) : null

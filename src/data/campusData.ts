@@ -1,4 +1,8 @@
-import type { CameraPreset, CampusBuildingMeta } from '../types/campus';
+import type {
+  AutoTourStop,
+  CameraPreset,
+  CampusBuildingMeta,
+} from '../types/campus';
 
 /**
  * Geographic origin of the TSULBP (ДДҲБСТ) campus in Khujand, 17th Microdistrict
@@ -69,14 +73,15 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
     nameTj: 'Бинои асосӣ (Ректорат)',
     nameRu: 'Главный корпус (Ректорат)',
     nameEn: 'Main Academic Building (7 Floors)',
-    category: 'Administration & Faculties',
+    categoryTj: 'Раёсат ва факултетҳо',
+    categoryRu: 'Ректорат и факультеты',
     stories: 7,
     enterable: true,
     departmentsTj: [
       'Раёсати донишгоҳ (Ректорат)',
       'Факултети ҳуқуқшиносӣ',
       'Факултети бизнес ва идоракунӣ',
-      'Толорҳо ва синфхонаҳои ошёнаи якум',
+      'Толори маҷлис, вестибюл ва синфхонаҳои ошёнаи 1-ум',
     ],
     departmentsRu: [
       'Ректорат и администрация (7 этажей)',
@@ -84,6 +89,10 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
       'Факультет бизнеса и управления',
       'Вестибюль, лестница и аудитории 1-го этажа',
     ],
+    descriptionTj:
+      'Бинои 7-ошёнаи марказии донишгоҳ бо сутунҳои меъморӣ, тирезаҳои оинадор, навиштаҷоти бомпӯш, Парчами давлатӣ ва ошёнаи якуми кушода барои воридшавӣ.',
+    descriptionRu:
+      'Семиэтажный главный учебно-административный корпус с вертикальными пилястрами, портиком с колоннами, вывеской на парапете, Государственным флагом и открытым вестибюлем с аудиториями.',
     descriptionEn:
       'Seven-story flagship travertine-beige academic and administrative block with vertical pilasters, recessed reflective windows, rooftop Tajik signage, waving national flag, curved columned portico, and an enterable ground-floor marble lobby with reception, staircase, and furnished auditoriums.',
     ...makeBuildingCoords(-86, 20),
@@ -97,23 +106,30 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
   },
   {
     id: 'northeast_main_hall',
-    code: 'K2',
+    code: 'К2',
     nameTj: 'Бинои таълимии 2-юм',
     nameRu: '2-й учебный корпус',
     nameEn: '2nd Academic Building (4 Floors)',
-    category: 'Faculties & Lecture Halls',
+    categoryTj: 'Факултетҳо ва лексияҳо',
+    categoryRu: 'Факультеты и поточные аудитории',
     stories: 4,
     enterable: true,
     departmentsTj: [
-      'Факултети молия',
+      'Факултети молия (4 ошёна)',
       'Факултети баҳисобгирӣ ва андоз',
       'Факултети сиёсатшиносӣ ва муносибатҳои байналхалқӣ',
+      'Факултети технологияҳои инноватсионӣ ва баҳисобгирӣ',
     ],
     departmentsRu: [
       'Финансовый факультет (4 этажа)',
       'Факультет учёта и налогообложения',
       'Факультет политологии и международных отношений',
+      'Факультет инновационных технологий и бухгалтерии',
     ],
+    descriptionTj:
+      'Маҷмааи таълимии 4-ошёна дар қисмати шимолу шарқӣ бо ротондаи шишагин, зинапояи даромадгоҳ ва толорҳои лексионӣ.',
+    descriptionRu:
+      'Четырёхэтажный учебный комплекс в северо-восточной части кампуса с парадным крыльцом, восточной ротондой и просторными поточными аудиториями.',
     descriptionEn:
       'Four-story travertine-beige academic complex in the northeast sector featuring pitched roof, detailed framed windows, projecting front-right wing, eastern bay, and an enterable ground-floor lobby with corridors and furnished lecture halls.',
     ...makeBuildingCoords(40, -64),
@@ -127,82 +143,167 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
   },
   {
     id: 'building_5_new',
-    code: 'K5',
-    nameTj: 'Бинои 5-ум (Толори варзишӣ)',
-    nameRu: '5-й корпус (Спортивно-учебный зал)',
-    nameEn: '5th Academic & Sports Hall (2 Floors)',
-    category: 'Sports & Academic Complex',
+    code: 'БИБ',
+    nameTj: 'Китобхона',
+    nameRu: 'Библиотека',
+    nameEn: 'TSULBP Scientific Library (2 Floors)',
+    categoryTj: 'Китобхона ва толори хониш',
+    categoryRu: 'Библиотека и читальные залы',
     stories: 2,
     enterable: true,
     departmentsTj: [
-      'Бинои таълимии 5-ум',
-      'Толори варзишии пӯшида',
-      'Кафедраи тарбияи ҷисмонӣ',
+      'Китобхонаи илмӣ ва электронӣ (2 ошёна)',
+      'Толорҳои хониш ва фонди китобҳо',
+      'Ротондаи шишагии хониш',
     ],
     departmentsRu: [
-      '5-й корпус (2 этажа)',
-      'Крытый спортивный зал',
-      'Кафедра физического воспитания',
+      'Научная и электронная библиотека (2 этажа)',
+      'Читальные залы и книгохранилище',
+      'Панорамный читальный зал в ротонде',
     ],
+    descriptionTj:
+      'Бинои дуошёнаи Китобхонаи илмии ДДҲБСТ дар канори шарқии варзишгоҳ бо рафҳои китоб, мизҳои мутолиа, чароғҳои сабз ва лавҳаи номӣ.',
+    descriptionRu:
+      'Двухэтажная научная библиотека ТГУПБП с читальным залом, книжными стеллажами, лампами для чтения, южной стеклянной ротондой и открытым входом.',
     descriptionEn:
-      'Two-story sports and academic hall directly east of the stadium featuring tall arched and rectangular gym windows, standing-seam red metal roof, rounded southern rotunda end, and an enterable indoor sports court and lobby.',
+      'Two-story TSULBP Scientific Library directly east of the stadium featuring tall arched windows, red standing-seam roof, rounded southern reading rotunda, library signage, and enterable reading halls with bookshelves and study tables.',
     ...makeBuildingCoords(44, -12),
     cameraView: {
-      position: siteVecToWorld(82, 30, 32),
+      position: siteVecToWorld(80, 28, 28),
       target: siteVecToWorld(44, 5, -12),
     },
     searchQuery:
-      'TSULBP 5th building sports hall Khujand 5 корпус ДДҲБСТ Толори варзишӣ',
+      'TSULBP Khujand scientific library Китобхонаи ДДҲБСТ Библиотека ТГУПБП reading hall',
     accentColor: '#9E2A22',
   },
   {
     id: 'east_rotunda_hall',
-    code: 'LIB',
-    nameTj: 'Китобхона',
-    nameRu: 'Библиотека',
-    nameEn: 'TSULBP Scientific Library (1 Floor)',
-    category: 'Library & Reading Hall',
+    code: 'ТП',
+    nameTj: 'Парки технологии ДДҲБСТ',
+    nameRu: 'Технопарк ДДҲБСТ',
+    nameEn: 'TSULBP Technopark & Innovation Hub (1 Floor)',
+    categoryTj: 'Инноватсия ва технологияҳои рақамӣ',
+    categoryRu: 'Инновации и IT-лаборатории',
     stories: 1,
     enterable: true,
     departmentsTj: [
-      'Китобхонаи илмӣ ва электронӣ',
-      'Толори хониши равшани панорамӣ',
-      'Фонди китобҳои таълимӣ ва илмӣ',
+      'Парки технологии донишгоҳ',
+      'Синфхонаҳои компютерӣ ва лабораторияи IT',
+      'Инкубатори стартапҳо ва тарроҳии веб',
     ],
     departmentsRu: [
-      'Научная и электронная библиотека (1 этаж)',
-      'Читальный зал с панорамными окнами',
-      'Фонд учебной и научной литературы',
+      'Технологический парк ТГУПБП',
+      'Компьютерные классы и IT-лаборатории',
+      'Стартап-инкубатор и центр веб-разработки',
     ],
+    descriptionTj:
+      'Маркази муосири инноватсионии шишагӣ бо сутунҳои сафед, лавҳаи Технопарк, синфхонаҳои компютерӣ ва толори лоиҳаҳои стартапӣ.',
+    descriptionRu:
+      'Современный павильон Технопарка с панорамным остеклением, технологической вывеской, компьютерными лабораториями и пространством для стартап-проектов.',
     descriptionEn:
-      'Single-story architectural library on the eastern terrace with wide panoramic windows, white colonnade pillars, clean pitched roof, and an enterable reading hall stocked with wooden bookshelves, reading tables, and study lamps.',
+      'Single-story glass innovation pavilion on the eastern terrace featuring modern Technopark signage, white colonnade pillars, and an enterable tech hub with computer lab workstations, collaboration zone, and digital displays.',
     ...makeBuildingCoords(46, 19),
     cameraView: {
       position: siteVecToWorld(74, 22, 54),
       target: siteVecToWorld(46, 3, 19),
     },
     searchQuery:
-      'TSULBP Khujand scientific library Китобхонаи ДДҲБСТ reading hall',
+      'Tajik State University of Law, Business and Politics Technopark Технопарк ДДҲБСТ Парки технологии Khujand',
+    accentColor: '#0284C7',
+  },
+  {
+    id: 'south_stadium_pavilion',
+    code: 'К5',
+    nameTj: 'Бинои 5-ум',
+    nameRu: '5-й корпус',
+    nameEn: '5th Academic Building (2 Floors)',
+    categoryTj: 'Бинои таълимӣ ва кафедраҳо',
+    categoryRu: 'Учебный корпус и кафедры',
+    stories: 2,
+    enterable: true,
+    departmentsTj: [
+      'Синфхонаҳои таълимии ошёнаҳои 1 ва 2',
+      'Утоқҳои омӯзгорон ва кафедраҳо',
+      'Маъмурияти бинои 5-ум',
+    ],
+    departmentsRu: [
+      'Учебные аудитории (2 этажа)',
+      'Кафедры и преподавательские кабинеты',
+      'Учебный центр и семинарские залы',
+    ],
+    descriptionTj:
+      'Бинои таълимии дуошёнаи 5-ум дар қисмати шимолу шарқии кампус бо даромадгоҳи кушода, вестибюл ва синфхонаҳои муҷаҳҳаз.',
+    descriptionRu:
+      'Двухэтажный 5-й учебный корпус в северо-восточном секторе кампуса с академическими аудиториями, кафедральными кабинетами и открытым первым этажом.',
+    descriptionEn:
+      'Two-story 5th Academic Building in the northeast academic zone featuring white pilasters, red pitched roof, and an enterable ground floor with lobby, staircase, and furnished classrooms.',
+    ...makeBuildingCoords(46, -94),
+    cameraView: {
+      position: siteVecToWorld(78, 28, -56),
+      target: siteVecToWorld(46, 5, -94),
+    },
+    searchQuery:
+      'TSULBP 5th academic building Khujand 5-й корпус ДДҲБСТ Бинои 5-ум',
     accentColor: '#C0392B',
   },
   {
+    id: 'sports_gym',
+    code: 'СЗ',
+    nameTj: 'Толори варзишӣ (Спортзал)',
+    nameRu: 'Спортзал',
+    nameEn: 'Sports Hall & Gymnasium (2 Floors)',
+    categoryTj: 'Варзиш ва тарбияи ҷисмонӣ',
+    categoryRu: 'Спорт и физическое воспитание',
+    stories: 2,
+    enterable: true,
+    departmentsTj: [
+      'Майдони баскетбол ва волейболи пӯшида',
+      'Кафедраи тарбияи ҷисмонӣ',
+      'Толори мусобиқаҳои донишҷӯён',
+    ],
+    departmentsRu: [
+      'Крытая площадка для баскетбола и волейбола',
+      'Кафедра физического воспитания',
+      'Зал студенческих соревнований',
+    ],
+    descriptionTj:
+      'Толори варзишии дуошёна дар паҳлуи бинои 5-ум бо тирезаҳои панорамӣ, майдони баскетбол ва волейбол, сабадҳо ва тӯри варзишӣ.',
+    descriptionRu:
+      'Двухэтажный спортивный зал рядом с 5-м корпусом с панорамными окнами, сквозь которые видна игровая площадка для баскетбола и волейбола с разметкой и кольцами.',
+    descriptionEn:
+      'Matching two-story twin gymnasium next to the 5th Academic Building with tall panoramic windows revealing an indoor basketball and volleyball court, hoops, net, and spectator benches.',
+    ...makeBuildingCoords(19, -94),
+    cameraView: {
+      position: siteVecToWorld(28, 26, -54),
+      target: siteVecToWorld(19, 5, -94),
+    },
+    searchQuery:
+      'TSULBP sports hall gymnasium Khujand Спортзал ДДҲБСТ Толори варзишӣ',
+    accentColor: '#B91C1C',
+  },
+  {
     id: 'main_gate',
-    code: 'G1',
+    code: 'Д1',
     nameTj: 'Дарвозаи марказӣ ва фаввора',
     nameRu: 'Главные ворота и фонтан',
     nameEn: 'Monumental Main Gate & Reflecting Pool',
-    category: 'Ceremonial Entrance',
+    categoryTj: 'Даромадгоҳи тантанавӣ',
+    categoryRu: 'Парадный вход и площадь',
     stories: 1,
     departmentsTj: [
       'Даромадгоҳи марказӣ аз хиёбони Тошканд',
       'Майдони фаввораи сеҳавза',
-      'Нишони давлатии Ҷумҳурии Тоҷикистон',
+      'Парчамҳои давлатии Ҷумҳурии Тоҷикистон',
     ],
     departmentsRu: [
       'Центральный парадный вход с просп. Ташкентский',
       'Трёхсекционный голубой фонтан и сад',
       'Трёхарочный портал с кованой оградой',
     ],
+    descriptionTj:
+      'Дарвозаи сетоқаи зардранг дар соҳили хиёбони Тошканд бо панҷараҳои оҳанин, боғҳои сабз ва ҳавзи сеқисматаи фаввора.',
+    descriptionRu:
+      'Монументальный трёхарочный парадный портал вдоль проспекта Ташкентский с кованой оградой, зелёными скверами и трёхсекционным фонтаном.',
     descriptionEn:
       'Monumental yellow-ochre triple-arched portal along Tashkent Avenue with wrought-iron fencing, ceremonial flags, twin landscaped garden blocks, and the three-basin blue reflecting pool.',
     ...makeBuildingCoords(-76, 98),
@@ -216,11 +317,12 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
   },
   {
     id: 'stadium',
-    code: 'ST',
+    code: 'СТ',
     nameTj: 'Варзишгоҳи ДДҲБСТ',
-    nameRu: 'Стадион ТГУ',
+    nameRu: 'Стадион ТГУПБП',
     nameEn: 'TSULBP Sunken Stadium',
-    category: 'Athletics & Recreation',
+    categoryTj: 'Варзишгоҳи марказӣ',
+    categoryRu: 'Спортивный комплекс',
     stories: 1,
     departmentsTj: [
       'Майдони футболи стандартӣ дар ҳавзаи паст',
@@ -232,6 +334,10 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
       'Зелёные откосы и бетонные лестницы',
       'Круговая беговая дорожка',
     ],
+    descriptionTj:
+      'Варзишгоҳи марказии донишгоҳ дар ҳавзаи табиии паст бо майдони сабзи футбол, роҳрави дав ва зинапояҳои сангӣ.',
+    descriptionRu:
+      'Центральный футбольный стадион в углублённой чаше с зелёными откосами, круговой беговой дорожкой и парадной лестницей со стороны аллеи.',
     descriptionEn:
       'Central football stadium recessed inside a sunken bowl surrounded by sloped green embankments, concrete stairs descending from the main campus level, a multi-lane running track, and crisp white regulation pitch markings.',
     ...makeBuildingCoords(2, -10),
@@ -245,11 +351,12 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
   },
   {
     id: 'green_square',
-    code: 'SQ',
+    code: 'СК',
     nameTj: 'Боғи донишгоҳ ва дарвозаи дуюм',
-    nameRu: 'Университетский сквер и малая арка',
+    nameRu: 'Университетский сквер и аллея',
     nameEn: 'Central Promenade & Park Quadrants',
-    category: 'Landscape & Promenade',
+    categoryTj: 'Боғ ва гулгашти марказӣ',
+    categoryRu: 'Парковая зона и аллея',
     stories: 1,
     departmentsTj: [
       'Боғи сабзи марказӣ (чор қисмати санавбарзор)',
@@ -261,6 +368,10 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
       'Центральная пешеходная аллея с брусчаткой',
       'Вторая входная арка к стадиону',
     ],
+    descriptionTj:
+      'Боғи мутаносиби донишгоҳ бо дарахтони санавбару арча, нишастгоҳҳо, чароғакҳо ва гулгашти васеи сӯи варзишгоҳ.',
+    descriptionRu:
+      'Симметричный университетский сквер перед стадионом с хвойными аллеями, скамейками, фонарями и широким бульваром к малой входной арке.',
     descriptionEn:
       'Symmetrical central park below the stadium featuring four conifer-lined green quadrants, wooden benches, classic lampposts, a wide interlocking paving promenade, and the secondary archway leading to the stadium stairs.',
     ...makeBuildingCoords(11, 66),
@@ -272,104 +383,130 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
       'Tajik State University of Law, Business and Politics Khujand campus park Tashkent Avenue',
     accentColor: '#4B8F52',
   },
-  {
-    id: 'south_stadium_pavilion',
-    code: 'TP',
-    nameTj: 'Парки технологии ДДҲБСТ',
-    nameRu: 'Технопарк ДДҲБСТ',
-    nameEn: 'TSULBP Technopark (1 Floor)',
-    category: 'Innovation & Technology',
-    stories: 1,
-    departmentsTj: [
-      'Парки технологии донишгоҳ',
-      'Инкубатори тиҷоратӣ ва стартапҳо',
-      'Лабораторияҳои рақамӣ ва IT',
-    ],
-    departmentsRu: [
-      'Технологический парк ДДҲБСТ (1 этаж)',
-      'Бизнес-инкубатор и стартапы',
-      'Цифровые и IT-лаборатории',
-    ],
-    descriptionEn:
-      'Single-story innovation pavilion and administrative annex in the north academic zone with clean glass doors, framed windows, and standing-seam roof trim.',
-    ...makeBuildingCoords(46, -94),
-    cameraView: {
-      position: siteVecToWorld(78, 26, -54),
-      target: siteVecToWorld(46, 3, -94),
-    },
-    searchQuery:
-      'Tajik State University of Law, Business and Politics Technopark Технопарк ДДҲБСТ Парки технологии Khujand',
-    accentColor: '#C0392B',
-  },
-  {
-    id: 'sports_hall',
-    code: 'AX',
-    nameTj: 'Бинои ёрирасони ғарбӣ',
-    nameRu: 'Западный одноэтажный корпус',
-    nameEn: 'West Single-Story Academic Annex (1 Floor)',
-    category: 'Academic & Support',
-    stories: 1,
-    departmentsTj: [
-      'Синфхонаҳои амалӣ ва озмоишгоҳҳо',
-      'Маркази хизматрасонии донишҷӯён',
-    ],
-    departmentsRu: [
-      'Практические аудитории и лаборатории (1 этаж)',
-      'Центр обслуживания студентов',
-    ],
-    descriptionEn:
-      'Single-story beige building with a standing-seam red pitched roof, crisp doors, framed windows, and stone plinth directly north of the Main Academic Building.',
-    ...makeBuildingCoords(-82, -18),
-    cameraView: {
-      position: siteVecToWorld(-56, 26, 20),
-      target: siteVecToWorld(-82, 3, -18),
-    },
-    searchQuery: 'TSULBP Khujand campus west annex building',
-    accentColor: '#9E2A22',
-  },
 ];
 
 export const CAMERA_PRESETS: CameraPreset[] = [
   {
     id: 'overview',
-    label: 'Overview (Blueprint View)',
-    shortLabel: 'Overview',
+    labelRu: 'Общий обзор кампуса',
+    labelTj: 'Намои умумии донишгоҳ',
+    shortLabelRu: 'Обзор',
+    shortLabelTj: 'Умумӣ',
     position: siteVecToWorld(2, 138, 212),
     target: siteVecToWorld(2, 4, -8),
   },
   {
     id: 'main_gate',
-    label: 'Main Gate & Gardens',
-    shortLabel: 'Main Gate',
+    labelRu: 'Главные ворота и фонтан',
+    labelTj: 'Дарвозаи марказӣ ва фаввора',
+    shortLabelRu: 'Ворота',
+    shortLabelTj: 'Дарвоза',
     position: siteVecToWorld(-66, 26, 152),
     target: siteVecToWorld(-76, 5, 76),
   },
   {
     id: 'rectorate',
-    label: 'Main Building (7 Floors)',
-    shortLabel: 'Main Bldg',
+    labelRu: 'Главный корпус (7 этажей)',
+    labelTj: 'Бинои асосӣ (7 ошёна)',
+    shortLabelRu: 'Главный',
+    shortLabelTj: 'Асосӣ',
     position: siteVecToWorld(-54, 38, 88),
     target: siteVecToWorld(-84, 11, 22),
   },
   {
     id: 'stadium',
-    label: 'Sunken Stadium & Park',
-    shortLabel: 'Stadium',
+    labelRu: 'Стадион и сквер',
+    labelTj: 'Варзишгоҳ ва боғ',
+    shortLabelRu: 'Стадион',
+    shortLabelTj: 'Варзишгоҳ',
     position: siteVecToWorld(8, 52, 64),
     target: siteVecToWorld(4, 0, -8),
   },
   {
     id: 'academic',
-    label: '2nd & 5th Buildings (East)',
-    shortLabel: 'East Complex',
-    position: siteVecToWorld(78, 38, 8),
-    target: siteVecToWorld(42, 7, -46),
+    labelRu: 'Технопарк, Библиотека и корпуса',
+    labelTj: 'Технопарк, Китобхона ва биноҳо',
+    shortLabelRu: 'Корпуса',
+    shortLabelTj: 'Биноҳо',
+    position: siteVecToWorld(82, 40, -14),
+    target: siteVecToWorld(38, 6, -56),
   },
   {
     id: 'topdown',
-    label: 'Top-Down Plan',
-    shortLabel: 'Plan',
+    labelRu: 'План кампуса сверху',
+    labelTj: 'Нақшаи болоии кампус',
+    shortLabelRu: 'План',
+    shortLabelTj: 'Нақша',
     position: siteVecToWorld(0, 285, 16),
     target: siteVecToWorld(0, 0, -4),
+  },
+];
+
+export const AUTO_TOUR_STOPS: AutoTourStop[] = [
+  {
+    id: 'tour_overview',
+    titleRu: 'Панорама кампуса ТГУПБП (ДДҲБСТ)',
+    titleTj: 'Манзараи умумии шаҳраки ДДҲБСТ',
+    subtitleRu:
+      '17-й микрорайон г. Худжанд · проспект Ташкентский на фоне гор Моголтау',
+    subtitleTj:
+      'Маҳаллаи 17-уми ш. Хуҷанд · хиёбони Тошканд дар доманаи кӯҳҳои Мӯғул',
+    position: siteVecToWorld(18, 134, 210),
+    target: siteVecToWorld(0, 6, -12),
+  },
+  {
+    id: 'tour_gate',
+    titleRu: 'Главные ворота и фонтанный ансамбль',
+    titleTj: 'Дарвозаи марказӣ ва майдони фаввора',
+    subtitleRu:
+      'Трёхарочный парадный вход со стороны проспекта Ташкентский и трёхсекционный бассейн',
+    subtitleTj:
+      'Даромадгоҳи тантанавӣ аз хиёбони Тошканд ва ҳавзи сеқисматаи фаввора',
+    position: siteVecToWorld(-62, 22, 132),
+    target: siteVecToWorld(-76, 6, 70),
+  },
+  {
+    id: 'tour_main',
+    titleRu: 'Главный учебный корпус (7 этажей)',
+    titleTj: 'Бинои асосии таълимӣ (7 ошёна)',
+    subtitleRu:
+      'Ректорат, юридический факультет, факультет бизнеса и открытый мраморный вестибюль',
+    subtitleTj:
+      'Раёсати донишгоҳ, факултетҳои ҳуқуқшиносӣ ва бизнес бо вестибюли кушода',
+    position: siteVecToWorld(-52, 28, 72),
+    target: siteVecToWorld(-86, 12, 20),
+  },
+  {
+    id: 'tour_stadium',
+    titleRu: 'Центральный стадион и университетская аллея',
+    titleTj: 'Варзишгоҳи марказӣ ва гулгашти донишгоҳ',
+    subtitleRu:
+      'Углублённая зелёная чаша стадиона с беговой дорожкой и парадной аллеей сквера',
+    subtitleTj:
+      'Майдони футболи ҳавзаи паст, роҳрави дав ва боғи хвойнии донишгоҳ',
+    position: siteVecToWorld(12, 42, 74),
+    target: siteVecToWorld(4, 1, -8),
+  },
+  {
+    id: 'tour_tech_lib',
+    titleRu: 'Технопарк и Научная библиотека',
+    titleTj: 'Парки технологӣ ва Китобхонаи илмӣ',
+    subtitleRu:
+      'Стеклянный IT-павильон Технопарка на террасе и двухэтажная Библиотека с ротондой',
+    subtitleTj:
+      'Маркази инноватсионӣ ва компютерии Технопарк ва бинои дуошёнаи Китобхона',
+    position: siteVecToWorld(78, 22, 34),
+    target: siteVecToWorld(44, 5, 2),
+  },
+  {
+    id: 'tour_north_east',
+    titleRu: '5-й корпус, Спортзал и 2-й учебный корпус',
+    titleTj: 'Бинои 5-ум, Толори варзишӣ ва Бинои 2-юм',
+    subtitleRu:
+      'Северо-восточный академический кластер с крытым баскетбольно-волейбольным залом',
+    subtitleTj:
+      'Маҷмааи таълимии шимолу шарқӣ бо толори варзишии баскетбол ва волейбол',
+    position: siteVecToWorld(72, 32, -48),
+    target: siteVecToWorld(34, 6, -78),
   },
 ];

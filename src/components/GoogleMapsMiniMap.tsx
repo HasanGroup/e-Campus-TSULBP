@@ -8,8 +8,10 @@ import {
 } from '@vis.gl/react-google-maps';
 import { Maximize2, Minimize2, MapPin } from 'lucide-react';
 import { CAMPUS_BUILDINGS, CAMPUS_ORIGIN } from '../data/campusData';
+import type { AppLanguage } from '../types/campus';
 
 interface GoogleMapsMiniMapProps {
+  lang: AppLanguage;
   centerCoords: { lat: number; lng: number };
   selectedBuildingId: string | null;
   onSelectBuilding: (id: string) => void;
@@ -30,6 +32,7 @@ const CameraSyncHelper: React.FC<{
 };
 
 export const GoogleMapsMiniMap: React.FC<GoogleMapsMiniMapProps> = ({
+  lang,
   centerCoords,
   selectedBuildingId,
   onSelectBuilding,
@@ -42,6 +45,7 @@ export const GoogleMapsMiniMap: React.FC<GoogleMapsMiniMapProps> = ({
   const [keyChecked, setKeyChecked] = useState<boolean>(
     () => Boolean(import.meta.env.VITE_GOOGLE_MAPS_API_KEY)
   );
+  const isRu = lang === 'ru';
 
   useEffect(() => {
     if (apiKey) return;
@@ -72,12 +76,20 @@ export const GoogleMapsMiniMap: React.FC<GoogleMapsMiniMapProps> = ({
       <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-white/10 text-[11px] text-slate-200">
         <div className="flex items-center gap-1.5 font-medium whitespace-nowrap">
           <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-          <span>Khujand Satellite Sync</span>
+          <span>{isRu ? 'Карта Худжанда' : 'Харитаи Хуҷанд'}</span>
         </div>
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          title={expanded ? 'Compact mini-map' : 'Expand mini-map'}
+          title={
+            expanded
+              ? isRu
+                ? 'Свернуть карту'
+                : 'Хурд кардани харита'
+              : isRu
+                ? 'Развернуть карту'
+                : 'Калон кардани харита'
+          }
           className="p-1 rounded hover:bg-white/10 text-slate-300 hover:text-white transition-colors cursor-pointer"
         >
           {expanded ? (
@@ -88,7 +100,7 @@ export const GoogleMapsMiniMap: React.FC<GoogleMapsMiniMapProps> = ({
         </button>
       </div>
 
-      {/* Map canvas container with explicit height (CF2) */}
+      {/* Map canvas container with explicit height */}
       <div className={`${heightClass} w-full relative bg-slate-900`}>
         {apiKey ? (
           <APIProvider apiKey={apiKey} libraries={['marker']}>
@@ -113,11 +125,14 @@ export const GoogleMapsMiniMap: React.FC<GoogleMapsMiniMapProps> = ({
               <CameraSyncHelper centerCoords={centerCoords} />
               {CAMPUS_BUILDINGS.map((b) => {
                 const isSelected = b.id === selectedBuildingId;
+                const titleText = isRu
+                  ? `${b.nameRu} / ${b.nameTj}`
+                  : `${b.nameTj} / ${b.nameRu}`;
                 return (
                   <AdvancedMarker
                     key={b.id}
                     position={{ lat: b.lat, lng: b.lng }}
-                    title={`${b.nameTj} / ${b.nameRu}`}
+                    title={titleText}
                     onClick={() => onSelectBuilding(b.id)}
                   >
                     <Pin
@@ -137,8 +152,12 @@ export const GoogleMapsMiniMap: React.FC<GoogleMapsMiniMapProps> = ({
           <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center text-xs text-slate-300">
             <span>
               {keyChecked
-                ? 'Google Maps key not available in environment.'
-                : 'Connecting to Google Maps Platform...'}
+                ? isRu
+                  ? 'Ключ Google Maps недоступен в окружении.'
+                  : 'Калиди Google Maps дар муҳит мавҷуд нест.'
+                : isRu
+                  ? 'Подключение к Google Maps...'
+                  : 'Пайвастшавӣ ба Google Maps...'}
             </span>
           </div>
         )}
@@ -149,7 +168,7 @@ export const GoogleMapsMiniMap: React.FC<GoogleMapsMiniMapProps> = ({
         <span>
           {centerCoords.lat.toFixed(5)}° N, {centerCoords.lng.toFixed(5)}° E
         </span>
-        <span>Click map to fly</span>
+        <span>{isRu ? 'Клик — полёт' : 'Пахш — парвоз'}</span>
       </div>
     </div>
   );

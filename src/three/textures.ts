@@ -411,7 +411,7 @@ export function createStadiumPitchTexture(
     goalBoxH
   );
 
-  // Penalty arcs
+  // Penalty arcs & spots
   ctx.beginPath();
   ctx.arc(canvas.width / 2, pad + 150, 95, 0.22 * Math.PI, 0.78 * Math.PI);
   ctx.stroke();
@@ -424,6 +424,30 @@ export function createStadiumPitchTexture(
     1.22 * Math.PI,
     1.78 * Math.PI
   );
+  ctx.stroke();
+
+  for (const py of [pad + 142, canvas.height - pad - 142]) {
+    ctx.beginPath();
+    ctx.arc(canvas.width / 2, py, 8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Four regulation corner arcs
+  const cornerR = 34;
+  ctx.beginPath();
+  ctx.arc(pad, pad, cornerR, 0, Math.PI * 0.5);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(canvas.width - pad, pad, cornerR, Math.PI * 0.5, Math.PI);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(canvas.width - pad, canvas.height - pad, cornerR, Math.PI, Math.PI * 1.5);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(pad, canvas.height - pad, cornerR, Math.PI * 1.5, Math.PI * 2);
   ctx.stroke();
 
   return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
@@ -973,3 +997,235 @@ export function createAvenueAsphaltTexture(
     repeatY,
   });
 }
+
+export function createBuildingSignTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number,
+  title: string,
+  subtitle: string,
+  bgHex = '#0f172a',
+  titleHex = '#f8fafc',
+  accentHex = '#38bdf8'
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = bgHex;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(0, 0, canvas.width, 10);
+  ctx.fillRect(0, canvas.height - 10, canvas.width, 10);
+
+  ctx.fillStyle = titleHex;
+  ctx.font = '700 56px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(title, canvas.width / 2, 78);
+
+  ctx.fillStyle = accentHex;
+  ctx.font = '600 28px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText(subtitle, canvas.width / 2, 136);
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
+}
+
+export function createTechScreenTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 512, 256);
+  grad.addColorStop(0, '#071426');
+  grad.addColorStop(1, '#0c2748');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 256);
+
+  ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(12, 12, 488, 232);
+
+  // Code / UI / 3D CAD panels
+  ctx.fillStyle = 'rgba(14, 165, 233, 0.22)';
+  ctx.fillRect(24, 24, 200, 140);
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = '700 18px "JetBrains Mono", monospace';
+  ctx.fillText('TSULBP TECHNOPARK', 34, 52);
+  ctx.fillStyle = '#bae6fd';
+  ctx.font = '500 13px "JetBrains Mono", monospace';
+  ctx.fillText('AI + 3D INNOVATION LAB', 34, 78);
+  ctx.fillText('WEB DESIGN & GRAPHICS', 34, 100);
+
+  ctx.strokeStyle = '#22d3ee';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(360, 120, 52, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(312, 120);
+  ctx.lineTo(408, 120);
+  ctx.moveTo(360, 72);
+  ctx.lineTo(360, 168);
+  ctx.stroke();
+
+  ctx.fillStyle = '#f59e0b';
+  for (let i = 0; i < 6; i++) {
+    const h = 22 + ((i * 19) % 44);
+    ctx.fillRect(34 + i * 28, 224 - h, 18, h);
+  }
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
+}
+
+export function createSportsCourtTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  // Polished maple wood parquet planks
+  ctx.fillStyle = '#d49b5a';
+  ctx.fillRect(0, 0, 1024, 512);
+  const plankH = 16;
+  const plankW = 96;
+  for (let r = 0; r < 512 / plankH; r++) {
+    const off = (r % 2) * 48;
+    for (let c = -1; c < 1024 / plankW + 1; c++) {
+      const shade = ((r * 7 + c * 11) % 5) * 4 - 8;
+      ctx.fillStyle =
+        shade >= 0
+          ? `rgba(255,245,220,${shade / 190})`
+          : `rgba(80,40,12,${-shade / 190})`;
+      ctx.fillRect(c * plankW + off + 1, r * plankH + 1, plankW - 2, plankH - 2);
+    }
+  }
+
+  // Painted dark-blue basketball key areas
+  ctx.fillStyle = 'rgba(29, 78, 216, 0.78)';
+  ctx.fillRect(54, 176, 152, 160);
+  ctx.fillRect(1024 - 54 - 152, 176, 152, 160);
+
+  // Outer court boundary + center line + center circle
+  ctx.strokeStyle = '#ffffff';
+  ctx.lineWidth = 7;
+  ctx.strokeRect(54, 42, 1024 - 108, 512 - 84);
+
+  ctx.beginPath();
+  ctx.moveTo(512, 42);
+  ctx.lineTo(512, 512 - 42);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(512, 256, 68, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(185, 28, 28, 0.65)';
+  ctx.fill();
+  ctx.stroke();
+
+  // Basketball 3-point arcs
+  ctx.beginPath();
+  ctx.arc(98, 256, 148, -Math.PI * 0.44, Math.PI * 0.44);
+  ctx.stroke();
+
+  ctx.beginPath();
+  ctx.arc(1024 - 98, 256, 148, Math.PI * 0.56, Math.PI * 1.44);
+  ctx.stroke();
+
+  // Key outlines
+  ctx.strokeRect(54, 176, 152, 160);
+  ctx.strokeRect(1024 - 54 - 152, 176, 152, 160);
+
+  // Crisp yellow inner volleyball court lines
+  ctx.strokeStyle = '#fde047';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(212, 86, 600, 340);
+  ctx.beginPath();
+  ctx.moveTo(412, 86);
+  ctx.lineTo(412, 426);
+  ctx.moveTo(612, 86);
+  ctx.lineTo(612, 426);
+  ctx.stroke();
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
+}
+
+export function createRunningTrackRibbonTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  // Terracotta tartan rubber track base
+  ctx.fillStyle = '#b4533b';
+  ctx.fillRect(0, 0, 512, 512);
+
+  for (let i = 0; i < 2400; i++) {
+    ctx.fillStyle =
+      i % 2 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(55,15,10,0.06)';
+    ctx.fillRect((i * 73) % 512, (i * 137) % 512, 2, 2);
+  }
+
+  // V axis (0..512) maps radially from inner track border to outer track border (5 lanes)
+  const lanes = 5;
+  const laneH = 512 / lanes;
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.fillRect(0, 0, 512, 10); // Inner border line
+  ctx.fillRect(0, 502, 512, 10); // Outer border line
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.78)';
+  for (let i = 1; i < lanes; i++) {
+    ctx.fillRect(0, Math.round(i * laneH) - 3, 512, 6);
+  }
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, {
+    isColor: true,
+    repeatX: 1,
+    repeatY: 1,
+  });
+}
+
+export function createGoalNetTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.clearRect(0, 0, 256, 256);
+  ctx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
+  ctx.lineWidth = 3;
+
+  const step = 24;
+  for (let i = 0; i <= 256; i += step) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i, 256);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(0, i);
+    ctx.lineTo(256, i);
+    ctx.stroke();
+  }
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, {
+    isColor: true,
+    repeatX: 3,
+    repeatY: 2,
+  });
+}
+
+
