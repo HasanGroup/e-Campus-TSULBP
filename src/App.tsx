@@ -5,11 +5,15 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  BatteryCharging,
   Camera,
   Check,
+  CheckCircle2,
   Footprints,
   Info,
   Navigation,
+  Radio,
+  ScanLine,
   Square,
   X,
 } from 'lucide-react';
@@ -17,6 +21,7 @@ import { BuildingInspector } from './components/BuildingInspector';
 import { CampusViewport } from './components/CampusViewport';
 import { ControlDock } from './components/ControlDock';
 import { GoogleMapsMiniMap } from './components/GoogleMapsMiniMap';
+import { LiveScheduleBadge } from './components/LiveScheduleBadge';
 import { QuickBuildingSearch } from './components/QuickBuildingSearch';
 import { SmartNavigatorPanel } from './components/SmartNavigatorPanel';
 import { WelcomeModal } from './components/WelcomeModal';
@@ -28,6 +33,11 @@ import {
   latLonToLocal,
 } from './data/campusData';
 import { findCampusRoute } from './data/campusNavigation';
+import {
+  getCampusScheduleStatus,
+  inferLightingModeFromHour,
+  LIGHTING_MODE_HOURS,
+} from './data/campusSchedule';
 import type {
   AppLanguage,
   CameraPresetId,
@@ -36,23 +46,58 @@ import type {
   LayerVisibility,
   LightingMode,
   NavigationMode,
+  PlayerTelemetry,
+  RouteLiveProgress,
 } from './types/campus';
+
+function playUniversityBellChime(): void {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+    const freqs = [587.33, 739.99, 880.0];
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now + idx * 0.16);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.16);
+      gain.gain.exponentialRampToValueAtTime(0.08, now + idx * 0.16 + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.0005, now + idx * 0.16 + 0.85);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.16);
+      osc.stop(now + idx * 0.16 + 0.9);
+    });
+    window.setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 1500);
+  } catch {
+    // Ignore audio context restrictions
+  }
+}
 
 export default function App() {
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
   const [lang, setLang] = useState<AppLanguage>('ru');
   const [showWelcome, setShowWelcome] = useState(true);
-  const [lightingMode, setLightingMode] = useState<LightingMode>('day');
+  const [timeOfDay, setTimeOfDay] = useState<number>(10.5);
   const [navigationMode, setNavigationMode] = useState<NavigationMode>('orbit');
   const [autoTourActive, setAutoTourActive] = useState(false);
   const [tourStopIndex, setTourStopIndex] = useState(0);
   const [activePreset, setActivePreset] = useState<CameraPresetId>('overview');
   const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [xrayMode, setXrayMode] = useState(false);
+  const [bellRushActive, setBellRushActive] = useState(false);
   const [selectedBuildingId, setSelectedBuildingId] = useState<string | null>(
     null
   );
 
-  // Smart Campus Navigator & 3D Route State
+  // Smart Campus Navigator & Live Turn-by-Turn Route State
   const [navPanelOpen, setNavPanelOpen] = useState(false);
   const [navPanelTab, setNavPanelTab] = useState<'locator' | 'route'>('locator');
   const [selectedLocatorId, setSelectedLocatorId] = useState<string | null>(
@@ -60,11 +105,27 @@ export default function App() {
   );
   const [routeFromId, setRouteFromId] = useState<string>('main_gate');
   const [routeToId, setRouteToId] = useState<string | null>(null);
+  const [routeProgress, setRouteProgress] =
+    useState<RouteLiveProgress | null>(null);
+
+  // Real-time GPS & Drone Telemetry
+  const [telemetry, setTelemetry] = useState<PlayerTelemetry>({
+    siteX: 2,
+    siteZ: -8,
+    altitudeM: 138,
+    headingDeg: 0,
+    speedKmh: 0,
+    zoneRu: 'Территория кампуса',
+    zoneTj: 'Ҳудуди шаҳрак',
+    lat: CAMPUS_ORIGIN.lat,
+    lng: CAMPUS_ORIGIN.lng,
+  });
 
   // Photo / PNG Snapshot Mode
   const [photoMode, setPhotoMode] = useState(false);
   const [photoToast, setPhotoToast] = useState(false);
   const captureFnRef = useRef<(() => string | null) | null>(null);
+  const lastPhaseRef = useRef<string>('pair_2');
 
   const [layers, setLayers] = useState<LayerVisibility>({
     buildingLabels: true,
@@ -85,6 +146,26 @@ export default function App() {
   } | null>(null);
 
   const isRu = lang === 'ru';
+  const lightingMode = useMemo(
+    () => inferLightingModeFromHour(timeOfDay),
+    [timeOfDay]
+  );
+  const scheduleStatus = useMemo(
+    () => getCampusScheduleStatus(timeOfDay),
+    [timeOfDay]
+  );
+
+  // Trigger brief student transition rush when crossing a daytime class/break phase
+  useEffect(() => {
+    if (scheduleStatus.phaseId !== lastPhaseRef.current) {
+      lastPhaseRef.current = scheduleStatus.phaseId;
+      if (scheduleStatus.isBreak && !scheduleStatus.isNight) {
+        setBellRushActive(true);
+        const timer = window.setTimeout(() => setBellRushActive(false), 6500);
+        return () => window.clearTimeout(timer);
+      }
+    }
+  }, [scheduleStatus.isBreak, scheduleStatus.isNight, scheduleStatus.phaseId]);
 
   const activeRoute = useMemo(() => {
     if (!routeToId) return null;
@@ -99,7 +180,7 @@ export default function App() {
       window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
   }, []);
 
-  // Keyboard shortcuts: 'H' toggles HUD dock, 'F' toggles Walk/Orbit mode
+  // Keyboard shortcuts: 'H' toggles HUD dock, 'F' toggles Walk/Orbit mode, 'X' toggles 3D X-Ray Scan
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -115,6 +196,8 @@ export default function App() {
       } else if (key === 'f') {
         setAutoTourActive(false);
         setNavigationMode((prev) => (prev === 'orbit' ? 'walk' : 'orbit'));
+      } else if (key === 'x') {
+        setXrayMode((prev) => !prev);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -173,6 +256,16 @@ export default function App() {
 
   const handleStopAutoTour = useCallback(() => {
     setAutoTourActive(false);
+  }, []);
+
+  const handleSelectLighting = useCallback((mode: LightingMode) => {
+    setTimeOfDay(LIGHTING_MODE_HOURS[mode]);
+  }, []);
+
+  const handleRingBell = useCallback(() => {
+    playUniversityBellChime();
+    setBellRushActive(true);
+    window.setTimeout(() => setBellRushActive(false), 8000);
   }, []);
 
   const handleFlyToBuilding = useCallback((building: CampusBuildingMeta) => {
@@ -284,6 +377,7 @@ export default function App() {
   const handleClearRoute = useCallback(() => {
     setSelectedLocatorId(null);
     setRouteToId(null);
+    setRouteProgress(null);
   }, []);
 
   const handleRegisterCapture = useCallback(
@@ -338,9 +432,11 @@ export default function App() {
       {/* Full-Bleed 3D Digital Twin Viewport */}
       <CampusViewport
         lang={lang}
-        lightingMode={lightingMode}
+        timeOfDay={timeOfDay}
         navigationMode={navigationMode}
         autoTourActive={autoTourActive}
+        xrayMode={xrayMode}
+        bellRushActive={bellRushActive}
         photoMode={photoMode}
         layers={layers}
         selectedBuildingId={selectedBuildingId}
@@ -348,17 +444,18 @@ export default function App() {
         cameraCommand={cameraCommand}
         onSelectBuilding={handleSelectBuildingFromViewport}
         onCameraTargetChange={setMapCenterCoords}
+        onTelemetryChange={setTelemetry}
+        onRouteProgressChange={setRouteProgress}
         onExitWalkMode={() => setNavigationMode('orbit')}
         onStopAutoTour={handleStopAutoTour}
         onTourStopChange={setTourStopIndex}
         onRegisterCapture={handleRegisterCapture}
       />
 
-      {/* Compact Top Bar: Brand Identity + Quick Search + Smart Navigator + Photo + RU/TJ + Info */}
+      {/* Compact Top-Left Bar: Brand Identity + Quick Search + Smart Navigator + Photo + RU/TJ + Info */}
       {!photoMode && (
         <header className="pointer-events-none fixed top-3 left-3 z-30 max-w-[calc(100vw-1.5rem)]">
           <div className="pointer-events-auto inline-flex flex-wrap items-center gap-2 rounded-lg border border-white/15 bg-[rgba(11,18,34,0.92)] px-3 py-1.5 shadow-xl">
-            {/* University Title */}
             <div className="pr-1">
               <h1 className="text-xs md:text-[13px] font-semibold text-white tracking-tight leading-tight whitespace-nowrap">
                 {isRu ? 'ТГУПБП · ДДҲБСТ' : 'ДДҲБСТ · ТГУПБП'}
@@ -370,7 +467,6 @@ export default function App() {
 
             <div className="hidden sm:block h-5 w-px bg-white/15" />
 
-            {/* Quick Building & Department Search */}
             <QuickBuildingSearch
               lang={lang}
               buildings={CAMPUS_BUILDINGS}
@@ -378,7 +474,6 @@ export default function App() {
               onSelectBuilding={handleSelectBuildingFromSearch}
             />
 
-            {/* Smart Campus Navigator Button */}
             <button
               type="button"
               onClick={() => setNavPanelOpen((prev) => !prev)}
@@ -394,7 +489,6 @@ export default function App() {
               </span>
             </button>
 
-            {/* Screenshot / Photo Capture Button */}
             <button
               type="button"
               onClick={handleTakeScreenshot}
@@ -413,7 +507,6 @@ export default function App() {
               <Camera className="w-3.5 h-3.5 shrink-0" />
             </button>
 
-            {/* Language Switcher (RU / TJ) */}
             <div
               role="group"
               aria-label={isRu ? 'Язык интерфейса' : 'Забони интерфейс'}
@@ -435,7 +528,6 @@ export default function App() {
               ))}
             </div>
 
-            {/* Open Welcome / About Modal */}
             <button
               type="button"
               onClick={() => setShowWelcome(true)}
@@ -446,6 +538,94 @@ export default function App() {
             </button>
           </div>
         </header>
+      )}
+
+      {/* Top-Right Live Bell & Class Schedule Widget */}
+      {!photoMode && (
+        <div className="hidden lg:block">
+          <LiveScheduleBadge
+            lang={lang}
+            status={scheduleStatus}
+            bellRinging={bellRushActive}
+            onRingBell={handleRingBell}
+            onJumpToHour={setTimeOfDay}
+          />
+        </div>
+      )}
+
+      {/* FPV Drone Telemetry HUD Overlay */}
+      {navigationMode === 'drone' && !photoMode && (
+        <>
+          {/* Tactical Corner Reticle Brackets */}
+          <div className="pointer-events-none fixed inset-6 z-10">
+            <div className="absolute top-0 left-0 w-7 h-7 border-t-2 border-l-2 border-sky-400/60" />
+            <div className="absolute top-0 right-0 w-7 h-7 border-t-2 border-r-2 border-sky-400/60" />
+            <div className="absolute bottom-0 left-0 w-7 h-7 border-b-2 border-l-2 border-sky-400/60" />
+            <div className="absolute bottom-0 right-0 w-7 h-7 border-b-2 border-r-2 border-sky-400/60" />
+            {/* Center Crosshair */}
+            <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-8 h-8 flex items-center justify-center opacity-60">
+              <div className="w-4 h-px bg-sky-300" />
+              <div className="absolute h-4 w-px bg-sky-300" />
+            </div>
+          </div>
+
+          <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-20 max-w-[94vw]">
+            <div className="pointer-events-auto flex flex-wrap items-center gap-3 rounded-lg border border-sky-400/40 bg-[rgba(11,18,34,0.92)] px-3.5 py-1.5 text-xs text-slate-100 shadow-2xl">
+              <span className="font-semibold text-sky-300 whitespace-nowrap">
+                {isRu ? 'FPV Дрон' : 'Парвози дрон'}
+              </span>
+              <span className="font-mono-tabular text-[11px] text-amber-300 whitespace-nowrap">
+                ALT: {telemetry.altitudeM}m · SPD: {telemetry.speedKmh} km/h · HDG:{' '}
+                {telemetry.headingDeg}°
+              </span>
+              <span className="hidden md:inline-flex items-center gap-2 text-[10.5px] text-emerald-300 font-mono-tabular whitespace-nowrap">
+                <BatteryCharging className="w-3.5 h-3.5" />
+                94%
+                <Radio className="w-3.5 h-3.5 text-sky-400 ml-1" />
+                HD
+              </span>
+              <span className="hidden xl:inline text-[11px] text-slate-300 whitespace-nowrap">
+                {isRu
+                  ? 'WASD полёт · Space/C высота · Q/E или мышь камера'
+                  : 'WASD парвоз · Space/C баландӣ · Муш нигоҳ'}
+              </span>
+              <button
+                type="button"
+                onClick={() => setNavigationMode('orbit')}
+                className="rounded px-2 py-0.5 text-[11px] font-medium bg-white/10 hover:bg-white/20 text-white transition-colors whitespace-nowrap cursor-pointer"
+              >
+                {isRu ? 'Выйти (Esc)' : 'Баромад (Esc)'}
+              </button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {/* Holographic 3D X-Ray Scan Active Banner */}
+      {xrayMode && !photoMode && (
+        <div
+          className={`pointer-events-none fixed ${
+            navigationMode === 'drone' || navigationMode === 'walk'
+              ? 'top-28'
+              : 'top-16'
+          } left-1/2 -translate-x-1/2 z-20`}
+        >
+          <div className="pointer-events-auto inline-flex items-center gap-2.5 rounded-lg border border-cyan-400/50 bg-[rgba(8,22,42,0.92)] px-3 py-1.5 text-xs text-cyan-200 shadow-xl">
+            <ScanLine className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+            <span className="font-semibold whitespace-nowrap">
+              {isRu
+                ? '3D-скан этажей (CAD Рентген)'
+                : 'Сканкунии 3D-ошёнаҳо'}
+            </span>
+            <button
+              type="button"
+              onClick={() => setXrayMode(false)}
+              className="text-[11px] text-slate-300 hover:text-white underline cursor-pointer"
+            >
+              {isRu ? 'Выкл' : 'Хомӯш'}
+            </button>
+          </div>
+        </div>
       )}
 
       {/* Left-Side Smart Campus Navigator Panel */}
@@ -466,30 +646,47 @@ export default function App() {
         />
       )}
 
-      {/* Compact Active Route Summary Badge when panel is closed */}
-      {!photoMode && activeRoute && !navPanelOpen && (
+      {/* Turn-by-Turn Live Navigation Banner & Arrival Notification */}
+      {!photoMode && activeRoute && (
         <div
           className={`fixed ${
-            dockCollapsed ? 'bottom-16' : 'bottom-20'
-          } left-3 z-20 max-w-[calc(100vw-1.5rem)] rounded-lg border border-sky-400/40 bg-[rgba(11,18,34,0.94)] px-3 py-2 shadow-xl flex items-center gap-3 text-xs text-slate-100`}
+            dockCollapsed ? 'bottom-16' : 'bottom-28'
+          } left-3 z-20 max-w-[min(410px,calc(100vw-1.5rem))] rounded-lg border ${
+            routeProgress?.arrived
+              ? 'border-emerald-400/60 bg-[rgba(6,44,34,0.95)]'
+              : 'border-sky-400/45 bg-[rgba(11,18,34,0.94)]'
+          } px-3.5 py-2 shadow-2xl flex items-center gap-3 text-xs text-slate-100`}
         >
-          <Footprints className="w-4 h-4 text-sky-400 shrink-0" />
-          <div className="min-w-0">
+          {routeProgress?.arrived ? (
+            <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          ) : (
+            <Footprints className="w-4 h-4 text-sky-400 shrink-0" />
+          )}
+          <div className="min-w-0 flex-1">
             <div className="font-semibold text-white truncate">
-              {routeFromBuilding?.code} → {routeToBuilding?.code} ·{' '}
-              <span className="text-sky-300 font-mono-tabular">
-                {activeRoute.distanceMeters} м (~{activeRoute.walkMinutes}{' '}
-                {isRu ? 'мин' : 'дақ'})
-              </span>
+              {routeProgress
+                ? isRu
+                  ? routeProgress.instructionRu
+                  : routeProgress.instructionTj
+                : `${routeFromBuilding?.code ?? ''} → ${routeToBuilding?.code ?? ''}`}
+            </div>
+            <div className="text-[11px] text-sky-300 font-mono-tabular truncate">
+              {routeProgress?.arrived
+                ? isRu
+                  ? 'Вы прибыли в пункт назначения'
+                  : 'Шумо ба макони таъиншуда расидед'
+                : `${routeProgress?.remainingMeters ?? activeRoute.distanceMeters} м · ~${routeProgress?.walkMinutes ?? activeRoute.walkMinutes} ${isRu ? 'мин' : 'дақ'}`}
             </div>
           </div>
-          <button
-            type="button"
-            onClick={() => setNavPanelOpen(true)}
-            className="text-[11px] text-amber-300 hover:text-amber-200 underline whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {isRu ? 'Детали' : 'Тафсилот'}
-          </button>
+          {!navPanelOpen && (
+            <button
+              type="button"
+              onClick={() => setNavPanelOpen(true)}
+              className="text-[11px] text-amber-300 hover:text-amber-200 underline whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {isRu ? 'Маршрут' : 'Масир'}
+            </button>
+          )}
           <button
             type="button"
             onClick={handleClearRoute}
@@ -518,7 +715,7 @@ export default function App() {
       {!photoMode && autoTourActive && currentTourStop && (
         <div
           className={`pointer-events-none fixed ${
-            dockCollapsed ? 'bottom-16' : 'bottom-28'
+            dockCollapsed ? 'bottom-16' : 'bottom-32'
           } left-1/2 -translate-x-1/2 z-20 w-[min(620px,calc(100vw-2rem))]`}
         >
           <div className="pointer-events-auto rounded-lg border border-sky-400/35 bg-[rgba(11,18,34,0.94)] px-4 py-2.5 shadow-2xl flex items-center justify-between gap-4">
@@ -554,12 +751,15 @@ export default function App() {
         </div>
       )}
 
-      {/* Bottom-Right Synced Google Maps Satellite Mini-Map */}
+      {/* Bottom-Right Real-Time Live Campus Radar & Synced Google Maps */}
       {!photoMode && layers.miniMap && !dockCollapsed && (
-        <div className="hidden sm:block fixed bottom-20 right-4 z-20">
+        <div className="hidden sm:block fixed bottom-28 right-4 z-20">
           <GoogleMapsMiniMap
             lang={lang}
             centerCoords={mapCenterCoords}
+            telemetry={telemetry}
+            scheduleStatus={scheduleStatus}
+            activeRoute={activeRoute}
             selectedBuildingId={selectedBuildingId}
             onSelectBuilding={handleSelectBuildingFromMiniMap}
             onMapCoordinateClick={handleMiniMapCoordClick}
@@ -579,8 +779,12 @@ export default function App() {
           onChangeNavigationMode={handleChangeNavigationMode}
           autoTourActive={autoTourActive}
           onToggleAutoTour={handleToggleAutoTour}
+          xrayMode={xrayMode}
+          onToggleXrayMode={() => setXrayMode((prev) => !prev)}
           lightingMode={lightingMode}
-          onSelectLighting={setLightingMode}
+          timeOfDay={timeOfDay}
+          onSelectLighting={handleSelectLighting}
+          onChangeTimeOfDay={setTimeOfDay}
           layers={layers}
           onToggleLayer={handleToggleLayer}
         />

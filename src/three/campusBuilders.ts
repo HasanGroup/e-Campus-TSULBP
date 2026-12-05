@@ -83,7 +83,10 @@ export interface CampusBuildArtifacts {
   fountainJets: THREE.Mesh[];
   fountainRipples: THREE.Mesh[];
   pedestrians: PedestrianActor[];
+  seatedStudents: THREE.Group[];
   cars: DrivingCarActor[];
+  xrayGroup: THREE.Group;
+  setXrayMode: (enabled: boolean) => void;
   dispose: () => void;
 }
 
@@ -3518,7 +3521,91 @@ export function buildCampusArchitecture(
       18,
       3
     ),
+    // Entering / Exiting Main Building (Rectorate)
+    buildPedestrian(
+      [
+        [-44, 48],
+        [-65.5, 36],
+        [-75, 29],
+        [-65.5, 36],
+      ],
+      1.38,
+      4,
+      1
+    ),
+    // Entering / Exiting 2nd Academic Building (K2)
+    buildPedestrian(
+      [
+        [24, -40],
+        [40, -50],
+        [40, -61],
+        [40, -50],
+      ],
+      1.42,
+      9,
+      2
+    ),
+    // Entering / Exiting Library & Technopark
+    buildPedestrian(
+      [
+        [56, 26],
+        [55, -4.5],
+        [48, -6],
+        [55, -4.5],
+      ],
+      1.4,
+      14,
+      0
+    ),
   ];
+
+  // Seated Students on Campus Benches (hidden at night)
+  const seatedStudents: THREE.Group[] = [];
+  const seatedSpecs: Array<{ x: number; z: number; rot: number; jacketIdx: number }> = [
+    { x: 5.5, z: 81.4, rot: Math.PI * 0.5, jacketIdx: 0 },
+    { x: 16.5, z: 66.5, rot: -Math.PI * 0.5, jacketIdx: 2 },
+    { x: 5.5, z: 37.6, rot: Math.PI * 0.5, jacketIdx: 4 },
+    { x: -101.6, z: 50.8, rot: 0, jacketIdx: 1 },
+    { x: 24.4, z: -41, rot: 0, jacketIdx: 3 },
+    { x: 39.6, z: -41, rot: 0, jacketIdx: 0 },
+  ];
+  for (const sp of seatedSpecs) {
+    const sg = new THREE.Group();
+    sg.position.set(sp.x, 0.58, sp.z);
+    sg.rotation.y = sp.rot;
+    const jMat = jacketMats[sp.jacketIdx % jacketMats.length];
+
+    const torso = new THREE.Mesh(torsoGeo, jMat);
+    torso.position.set(0, 0.28, -0.05);
+    sg.add(torso);
+
+    const head = new THREE.Mesh(headGeo, pedSkinMat);
+    head.position.set(0, 0.71, -0.04);
+    sg.add(head);
+
+    const hair = new THREE.Mesh(hairGeo, pedHairMat);
+    hair.position.set(0, 0.73, -0.04);
+    sg.add(hair);
+
+    for (const lx of [-0.11, 0.11]) {
+      const thigh = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.14, 0.14, 0.4)),
+        pedPantsMat
+      );
+      thigh.position.set(lx, 0.04, 0.14);
+      sg.add(thigh);
+
+      const calf = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.13, 0.42, 0.14)),
+        pedPantsMat
+      );
+      calf.position.set(lx, -0.18, 0.3);
+      sg.add(calf);
+    }
+
+    campusSiteGroup.add(sg);
+    seatedStudents.push(sg);
+  }
 
   // =========================================================================
   // 16. SOUTHEAST ROUNDABOUT & MONUMENTAL STELE + SLEEK MODERN DRIVING CARS
@@ -3708,6 +3795,223 @@ export function buildCampusArchitecture(
     createSleekCar(-135, 113.8, -1, 14.1, 2),
   ];
 
+  // =========================================================================
+  // 17. HOLOGRAPHIC X-RAY / BLUEPRINT CAD SCAN OVERLAY (Multi-Story Cutaway)
+  // =========================================================================
+  const xrayGroup = new THREE.Group();
+  xrayGroup.name = 'tsulbp-holographic-xray';
+  xrayGroup.visible = false;
+  campusSiteGroup.add(xrayGroup);
+
+  const holoWireMat = trackMat(
+    new THREE.LineBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.85,
+    })
+  );
+  const holoFloorPlateMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+      transparent: true,
+      opacity: 0.22,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  const holoFloorEdgeMat = trackMat(
+    new THREE.LineBasicMaterial({
+      color: 0xfde68a,
+      transparent: true,
+      opacity: 0.8,
+    })
+  );
+  const holoShellMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x0284c7,
+      emissive: new THREE.Color(0x0ea5e9),
+      emissiveIntensity: 0.38,
+      roughness: 0.15,
+      metalness: 0.1,
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+
+  // Build wireframe edges & floor-level cutaway grid slabs for each campus building
+  const xrayFloorSpecs: Array<{
+    buildingId: string;
+    sx: number;
+    sz: number;
+    w: number;
+    d: number;
+    baseY: number;
+    storyH: number;
+    stories: number;
+  }> = [
+    {
+      buildingId: 'rectorate',
+      sx: -86,
+      sz: 20,
+      w: 38.5,
+      d: 18.0,
+      baseY: 0.95,
+      storyH: 3.45,
+      stories: 7,
+    },
+    {
+      buildingId: 'northeast_main_hall',
+      sx: 40,
+      sz: -64,
+      w: 49.0,
+      d: 15.2,
+      baseY: 0.85,
+      storyH: 3.3,
+      stories: 4,
+    },
+    {
+      buildingId: 'building_5_new',
+      sx: 44,
+      sz: -13.5,
+      w: 11.4,
+      d: 28.0,
+      baseY: 0.9,
+      storyH: 3.85,
+      stories: 2,
+    },
+    {
+      buildingId: 'east_rotunda_hall',
+      sx: 46,
+      sz: 19,
+      w: 14.5,
+      d: 14.5,
+      baseY: 0.6,
+      storyH: 4.1,
+      stories: 1,
+    },
+    {
+      buildingId: 'south_stadium_pavilion',
+      sx: 46,
+      sz: -84,
+      w: 22.0,
+      d: 12.2,
+      baseY: 0.9,
+      storyH: 3.85,
+      stories: 2,
+    },
+    {
+      buildingId: 'sports_gym',
+      sx: 19,
+      sz: -84,
+      w: 22.0,
+      d: 12.2,
+      baseY: 0.9,
+      storyH: 3.85,
+      stories: 2,
+    },
+  ];
+
+  for (const spec of xrayFloorSpecs) {
+    for (let fl = 0; fl < spec.stories; fl++) {
+      const fy = spec.baseY + fl * spec.storyH + 0.08;
+      const plateGeo = trackGeo(new THREE.PlaneGeometry(spec.w, spec.d));
+      plateGeo.rotateX(-Math.PI * 0.5);
+      const plate = new THREE.Mesh(plateGeo, holoFloorPlateMat);
+      plate.position.set(spec.sx, fy, spec.sz);
+      xrayGroup.add(plate);
+
+      const edgeGeo = trackGeo(
+        new THREE.EdgesGeometry(new THREE.BoxGeometry(spec.w, 0.06, spec.d))
+      );
+      const edgeLines = new THREE.LineSegments(edgeGeo, holoFloorEdgeMat);
+      edgeLines.position.set(spec.sx, fy, spec.sz);
+      xrayGroup.add(edgeLines);
+    }
+
+    const group = buildingGroups[spec.buildingId];
+    if (group) {
+      group.updateMatrixWorld(true);
+      const edgesBuilt: THREE.LineSegments[] = [];
+      group.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          const mesh = child as THREE.Mesh;
+          const geom = mesh.geometry;
+          if (!geom) return;
+          geom.computeBoundingBox();
+          const bb = geom.boundingBox;
+          if (!bb) return;
+          const sizeX = bb.max.x - bb.min.x;
+          const sizeY = bb.max.y - bb.min.y;
+          const sizeZ = bb.max.z - bb.min.z;
+          if (Math.max(sizeX, sizeY, sizeZ) < 2.4) return;
+          const eGeo = trackGeo(new THREE.EdgesGeometry(geom, 24));
+          const lines = new THREE.LineSegments(eGeo, holoWireMat);
+          lines.position.copy(mesh.position);
+          lines.rotation.copy(mesh.rotation);
+          lines.scale.copy(mesh.scale);
+          edgesBuilt.push(lines);
+        }
+      });
+      if (edgesBuilt.length > 0) {
+        const subGroup = new THREE.Group();
+        subGroup.position.copy(group.position);
+        subGroup.rotation.copy(group.rotation);
+        subGroup.scale.copy(group.scale);
+        for (const ln of edgesBuilt) subGroup.add(ln);
+        xrayGroup.add(subGroup);
+      }
+    }
+  }
+
+  // Track original materials of large building shells for clean X-Ray toggle
+  const originalShellMats = new Map<
+    THREE.Mesh,
+    THREE.Material | THREE.Material[]
+  >();
+  const xrayBuildingIds = [
+    'rectorate',
+    'northeast_main_hall',
+    'building_5_new',
+    'east_rotunda_hall',
+    'south_stadium_pavilion',
+    'sports_gym',
+  ];
+  for (const bId of xrayBuildingIds) {
+    const grp = buildingGroups[bId];
+    if (!grp) continue;
+    grp.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        const mesh = child as THREE.Mesh;
+        const geom = mesh.geometry;
+        if (!geom) return;
+        geom.computeBoundingBox();
+        const bb = geom.boundingBox;
+        if (!bb) return;
+        const maxDim = Math.max(
+          bb.max.x - bb.min.x,
+          bb.max.y - bb.min.y,
+          bb.max.z - bb.min.z
+        );
+        // Swap building exterior walls, slabs, and roofs (>= 2.8m) while keeping furniture solid
+        if (maxDim >= 2.8) {
+          originalShellMats.set(mesh, mesh.material);
+        }
+      }
+    });
+  }
+
+  let currentXray = false;
+  const setXrayMode = (enabled: boolean) => {
+    if (currentXray === enabled) return;
+    currentXray = enabled;
+    xrayGroup.visible = enabled;
+    originalShellMats.forEach((origMat, mesh) => {
+      mesh.material = enabled ? holoShellMat : origMat;
+    });
+  };
+
   void siteToWorld;
 
   return {
@@ -3726,7 +4030,10 @@ export function buildCampusArchitecture(
     fountainJets,
     fountainRipples,
     pedestrians,
+    seatedStudents,
     cars,
+    xrayGroup,
+    setXrayMode,
     dispose: () => {
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();

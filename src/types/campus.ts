@@ -8,13 +8,47 @@ export type CameraPresetId =
   | 'academic'
   | 'topdown';
 
-export type NavigationMode = 'orbit' | 'walk';
+export type NavigationMode = 'orbit' | 'walk' | 'drone';
 
-export type LightingMode = 'day' | 'sunset' | 'night';
+export type LightingMode = 'morning' | 'day' | 'midday' | 'sunset' | 'night';
 
 export interface LayerVisibility {
   buildingLabels: boolean;
   miniMap: boolean;
+}
+
+export interface PlayerTelemetry {
+  siteX: number;
+  siteZ: number;
+  altitudeM: number;
+  headingDeg: number;
+  speedKmh: number;
+  zoneRu: string;
+  zoneTj: string;
+  lat: number;
+  lng: number;
+}
+
+export interface RouteLiveProgress {
+  remainingMeters: number;
+  walkMinutes: number;
+  instructionRu: string;
+  instructionTj: string;
+  arrived: boolean;
+}
+
+export interface CampusScheduleStatus {
+  timeHours: number;
+  formattedTime: string;
+  phaseId: string;
+  labelRu: string;
+  labelTj: string;
+  subLabelRu: string;
+  subLabelTj: string;
+  isCampusOpen: boolean;
+  isNight: boolean;
+  isBreak: boolean;
+  occupancyPct: number;
 }
 
 export interface CampusBuildingMeta {

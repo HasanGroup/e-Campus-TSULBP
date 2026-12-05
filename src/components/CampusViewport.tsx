@@ -16,6 +16,10 @@ import {
   worldToSite,
 } from '../data/campusData';
 import {
+  computeLiveRouteProgress,
+  detectCampusZone,
+} from '../data/campusNavigation';
+import {
   buildCampusArchitecture,
   type CampusBuildArtifacts,
 } from '../three/campusBuilders';
@@ -28,16 +32,19 @@ import type {
   AppLanguage,
   CampusRouteResult,
   LayerVisibility,
-  LightingMode,
   NavigationMode,
+  PlayerTelemetry,
   ProjectedLabel,
+  RouteLiveProgress,
 } from '../types/campus';
 
 interface CampusViewportProps {
   lang: AppLanguage;
-  lightingMode: LightingMode;
+  timeOfDay: number;
   navigationMode: NavigationMode;
   autoTourActive: boolean;
+  xrayMode: boolean;
+  bellRushActive: boolean;
   photoMode: boolean;
   layers: LayerVisibility;
   selectedBuildingId: string | null;
@@ -49,6 +56,8 @@ interface CampusViewportProps {
   } | null;
   onSelectBuilding: (id: string | null) => void;
   onCameraTargetChange: (coords: { lat: number; lng: number }) => void;
+  onTelemetryChange?: (telemetry: PlayerTelemetry) => void;
+  onRouteProgressChange?: (progress: RouteLiveProgress | null) => void;
   onExitWalkMode?: () => void;
   onStopAutoTour?: () => void;
   onTourStopChange?: (stopIndex: number) => void;
@@ -65,17 +74,19 @@ const _fogColor = new THREE.Color();
 const _sunColor = new THREE.Color();
 const _hemiSky = new THREE.Color();
 const _hemiGround = new THREE.Color();
-const _sunFromVec = new THREE.Vector3();
-const _sunToVec = new THREE.Vector3();
 const _sunDirNorm = new THREE.Vector3();
 const _rimColor = new THREE.Color();
 const _walkForward = new THREE.Vector3();
 const _walkRight = new THREE.Vector3();
 const _walkMove = new THREE.Vector3();
+const _droneTargetVel = new THREE.Vector3();
 const _orbitLookDir = new THREE.Vector3();
 const _tourPos = new THREE.Vector3();
 const _tourLook = new THREE.Vector3();
 const _beadPos = new THREE.Vector3();
+const _chevronPos = new THREE.Vector3();
+const _chevronTan = new THREE.Vector3();
+const _chevronLook = new THREE.Vector3();
 
 const OVERVIEW_POS = siteVecToWorld(2, 138, 212);
 const OVERVIEW_TARGET = siteVecToWorld(2, 4, -8);
@@ -124,71 +135,210 @@ interface LightingPresetSpec {
   sunGlow: number;
 }
 
-const LIGHTING_PRESETS: Record<LightingMode, LightingPresetSpec> = {
-  day: {
-    skyHex: 0xc2d8ee,
-    skyTopHex: 0x5c94d4,
-    sunHex: 0xffe4b5,
-    sunIntensity: 2.55,
-    sunPos: [-125, 115, 155],
+interface SolarKeyframe extends LightingPresetSpec {
+  hour: number;
+}
+
+const SOLAR_KEYFRAMES: SolarKeyframe[] = [
+  {
+    hour: 6.0,
+    skyHex: 0xc29fa8,
+    skyTopHex: 0x3b5998,
+    sunHex: 0xffb37a,
+    sunIntensity: 1.18,
+    sunPos: [200, 30, 65],
+    hemiSkyHex: 0x9cb8e8,
+    hemiGroundHex: 0x5c4a3f,
+    hemiIntensity: 0.62,
+    rimHex: 0xfdba74,
+    rimIntensity: 0.34,
+    envIntensity: 0.52,
+    windowEmissive: 0.35,
+    lampEmissive: 1.0,
+    plazaGlow: 45,
+    fogDensity: 0.00088,
+    exposure: 1.04,
+    bloomStrength: 0.14,
+    bloomThreshold: 0.94,
+    sunGlow: 0.45,
+  },
+  {
+    hour: 8.0,
+    skyHex: 0xbfd9f2,
+    skyTopHex: 0x5288cc,
+    sunHex: 0xffddb0,
+    sunIntensity: 1.85,
+    sunPos: [148, 68, 112],
     hemiSkyHex: 0x93c5fd,
-    hemiGroundHex: 0x8a7558,
-    hemiIntensity: 0.96,
+    hemiGroundHex: 0x7d6b52,
+    hemiIntensity: 0.72,
     rimHex: 0x93c5fd,
-    rimIntensity: 0.4,
-    envIntensity: 1.0,
+    rimIntensity: 0.34,
+    envIntensity: 0.75,
+    windowEmissive: 0.0,
+    lampEmissive: 0.08,
+    plazaGlow: 0,
+    fogDensity: 0.0007,
+    exposure: 1.04,
+    bloomStrength: 0.1,
+    bloomThreshold: 0.96,
+    sunGlow: 0.34,
+  },
+  {
+    hour: 10.5,
+    skyHex: 0xc4ddf4,
+    skyTopHex: 0x4b87ce,
+    sunHex: 0xffecd2,
+    sunIntensity: 2.08,
+    sunPos: [62, 140, 128],
+    hemiSkyHex: 0x8fc4fc,
+    hemiGroundHex: 0x7a684e,
+    hemiIntensity: 0.72,
+    rimHex: 0x93c5fd,
+    rimIntensity: 0.34,
+    envIntensity: 0.74,
+    windowEmissive: 0.0,
+    lampEmissive: 0.04,
+    plazaGlow: 0,
+    fogDensity: 0.00068,
+    exposure: 1.04,
+    bloomStrength: 0.08,
+    bloomThreshold: 0.97,
+    sunGlow: 0.28,
+  },
+  {
+    hour: 13.0,
+    skyHex: 0xc7e0f6,
+    skyTopHex: 0x4582cb,
+    sunHex: 0xfff2dc,
+    sunIntensity: 2.18,
+    sunPos: [-48, 178, 86],
+    hemiSkyHex: 0x93c5fd,
+    hemiGroundHex: 0x7f6c52,
+    hemiIntensity: 0.74,
+    rimHex: 0x93c5fd,
+    rimIntensity: 0.32,
+    envIntensity: 0.72,
+    windowEmissive: 0.0,
+    lampEmissive: 0.04,
+    plazaGlow: 0,
+    fogDensity: 0.00065,
+    exposure: 1.03,
+    bloomStrength: 0.06,
+    bloomThreshold: 0.98,
+    sunGlow: 0.24,
+  },
+  {
+    hour: 16.0,
+    skyHex: 0xcbe0f2,
+    skyTopHex: 0x4e84c6,
+    sunHex: 0xffe2b3,
+    sunIntensity: 2.02,
+    sunPos: [-138, 108, 118],
+    hemiSkyHex: 0x93c5fd,
+    hemiGroundHex: 0x77624a,
+    hemiIntensity: 0.7,
+    rimHex: 0xfdba74,
+    rimIntensity: 0.36,
+    envIntensity: 0.72,
     windowEmissive: 0.0,
     lampEmissive: 0.08,
     plazaGlow: 0,
     fogDensity: 0.00072,
-    exposure: 1.06,
-    bloomStrength: 0.16,
-    bloomThreshold: 0.92,
-    sunGlow: 0.32,
+    exposure: 1.04,
+    bloomStrength: 0.1,
+    bloomThreshold: 0.95,
+    sunGlow: 0.34,
   },
-  sunset: {
+  {
+    hour: 18.5,
     skyHex: 0xd98a6c,
-    skyTopHex: 0x3b4d7b,
-    sunHex: 0xff9a52,
-    sunIntensity: 2.15,
-    sunPos: [-190, 58, 120],
+    skyTopHex: 0x354775,
+    sunHex: 0xff944d,
+    sunIntensity: 1.85,
+    sunPos: [-195, 48, 112],
     hemiSkyHex: 0xfdba74,
     hemiGroundHex: 0x3f2e3e,
-    hemiIntensity: 0.8,
+    hemiIntensity: 0.68,
     rimHex: 0xfb923c,
-    rimIntensity: 0.5,
-    envIntensity: 0.68,
-    windowEmissive: 0.65,
-    lampEmissive: 1.65,
-    plazaGlow: 85,
-    fogDensity: 0.00105,
+    rimIntensity: 0.45,
+    envIntensity: 0.58,
+    windowEmissive: 0.72,
+    lampEmissive: 1.7,
+    plazaGlow: 95,
+    fogDensity: 0.001,
     exposure: 1.05,
-    bloomStrength: 0.28,
-    bloomThreshold: 0.84,
-    sunGlow: 0.55,
+    bloomStrength: 0.24,
+    bloomThreshold: 0.86,
+    sunGlow: 0.54,
   },
-  night: {
+  {
+    hour: 20.0,
+    skyHex: 0x16233d,
+    skyTopHex: 0x070d1c,
+    sunHex: 0x93b8e8,
+    sunIntensity: 0.72,
+    sunPos: [-150, 95, -40],
+    hemiSkyHex: 0x26446e,
+    hemiGroundHex: 0x111827,
+    hemiIntensity: 0.5,
+    rimHex: 0x60a5fa,
+    rimIntensity: 0.3,
+    envIntensity: 0.28,
+    windowEmissive: 1.35,
+    lampEmissive: 2.5,
+    plazaGlow: 210,
+    fogDensity: 0.00118,
+    exposure: 1.03,
+    bloomStrength: 0.34,
+    bloomThreshold: 0.78,
+    sunGlow: 0.1,
+  },
+  {
+    hour: 22.0,
     skyHex: 0x0b1528,
     skyTopHex: 0x040814,
     sunHex: 0x8bb4e8,
-    sunIntensity: 0.58,
+    sunIntensity: 0.56,
     sunPos: [-90, 145, -110],
     hemiSkyHex: 0x1e3a5f,
     hemiGroundHex: 0x0f172a,
-    hemiIntensity: 0.55,
+    hemiIntensity: 0.48,
     rimHex: 0x60a5fa,
     rimIntensity: 0.28,
-    envIntensity: 0.24,
-    windowEmissive: 1.45,
-    lampEmissive: 2.8,
-    plazaGlow: 240,
-    fogDensity: 0.00125,
+    envIntensity: 0.22,
+    windowEmissive: 1.48,
+    lampEmissive: 2.85,
+    plazaGlow: 245,
+    fogDensity: 0.00124,
     exposure: 1.02,
-    bloomStrength: 0.42,
+    bloomStrength: 0.38,
     bloomThreshold: 0.76,
     sunGlow: 0.06,
   },
-};
+  {
+    hour: 24.0,
+    skyHex: 0x091122,
+    skyTopHex: 0x030610,
+    sunHex: 0x82ace0,
+    sunIntensity: 0.52,
+    sunPos: [30, 155, -120],
+    hemiSkyHex: 0x1a3355,
+    hemiGroundHex: 0x0c1322,
+    hemiIntensity: 0.46,
+    rimHex: 0x60a5fa,
+    rimIntensity: 0.26,
+    envIntensity: 0.2,
+    windowEmissive: 1.48,
+    lampEmissive: 2.85,
+    plazaGlow: 245,
+    fogDensity: 0.00125,
+    exposure: 1.02,
+    bloomStrength: 0.38,
+    bloomThreshold: 0.76,
+    sunGlow: 0.05,
+  },
+];
 
 function createSnapshotFromPreset(preset: LightingPresetSpec): LightingStateSnapshot {
   return {
@@ -214,33 +364,77 @@ function createSnapshotFromPreset(preset: LightingPresetSpec): LightingStateSnap
   };
 }
 
-function copySnapshot(
-  dst: LightingStateSnapshot,
-  src: LightingStateSnapshot
+function evaluateSolarLighting(
+  hours: number,
+  xrayActive: boolean,
+  out: LightingStateSnapshot
 ): void {
-  dst.skyColor.copy(src.skyColor);
-  dst.skyTopColor.copy(src.skyTopColor);
-  dst.sunColor.copy(src.sunColor);
-  dst.sunIntensity = src.sunIntensity;
-  dst.sunPos.copy(src.sunPos);
-  dst.hemiSky.copy(src.hemiSky);
-  dst.hemiGround.copy(src.hemiGround);
-  dst.hemiIntensity = src.hemiIntensity;
-  dst.rimColor.copy(src.rimColor);
-  dst.rimIntensity = src.rimIntensity;
-  dst.envIntensity = src.envIntensity;
-  dst.windowEmissive = src.windowEmissive;
-  dst.lampEmissive = src.lampEmissive;
-  dst.plazaGlow = src.plazaGlow;
-  dst.fogDensity = src.fogDensity;
-  dst.exposure = src.exposure;
-  dst.bloomStrength = src.bloomStrength;
-  dst.bloomThreshold = src.bloomThreshold;
-  dst.sunGlow = src.sunGlow;
-}
+  const h = Math.max(6, Math.min(24, hours));
+  let a = SOLAR_KEYFRAMES[0];
+  let b = SOLAR_KEYFRAMES[SOLAR_KEYFRAMES.length - 1];
+  for (let i = 0; i < SOLAR_KEYFRAMES.length - 1; i++) {
+    if (h >= SOLAR_KEYFRAMES[i].hour && h <= SOLAR_KEYFRAMES[i + 1].hour) {
+      a = SOLAR_KEYFRAMES[i];
+      b = SOLAR_KEYFRAMES[i + 1];
+      break;
+    }
+  }
+  const span = Math.max(0.001, b.hour - a.hour);
+  const t = Math.max(0, Math.min(1, (h - a.hour) / span));
 
-function easeInOutCubic(t: number): number {
-  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+  _skyColor.setHex(a.skyHex);
+  _skyTopColor.setHex(b.skyHex);
+  out.skyColor.copy(_skyColor).lerp(_skyTopColor, t);
+
+  _skyColor.setHex(a.skyTopHex);
+  _skyTopColor.setHex(b.skyTopHex);
+  out.skyTopColor.copy(_skyColor).lerp(_skyTopColor, t);
+
+  _sunColor.setHex(a.sunHex);
+  _rimColor.setHex(b.sunHex);
+  out.sunColor.copy(_sunColor).lerp(_rimColor, t);
+
+  _hemiSky.setHex(a.hemiSkyHex);
+  _hemiGround.setHex(b.hemiSkyHex);
+  out.hemiSky.copy(_hemiSky).lerp(_hemiGround, t);
+
+  _hemiSky.setHex(a.hemiGroundHex);
+  _hemiGround.setHex(b.hemiGroundHex);
+  out.hemiGround.copy(_hemiSky).lerp(_hemiGround, t);
+
+  _sunColor.setHex(a.rimHex);
+  _rimColor.setHex(b.rimHex);
+  out.rimColor.copy(_sunColor).lerp(_rimColor, t);
+
+  out.sunPos.set(
+    THREE.MathUtils.lerp(a.sunPos[0], b.sunPos[0], t),
+    THREE.MathUtils.lerp(a.sunPos[1], b.sunPos[1], t),
+    THREE.MathUtils.lerp(a.sunPos[2], b.sunPos[2], t)
+  );
+  out.sunIntensity = THREE.MathUtils.lerp(a.sunIntensity, b.sunIntensity, t);
+  out.hemiIntensity = THREE.MathUtils.lerp(a.hemiIntensity, b.hemiIntensity, t);
+  out.rimIntensity = THREE.MathUtils.lerp(a.rimIntensity, b.rimIntensity, t);
+  out.envIntensity = THREE.MathUtils.lerp(a.envIntensity, b.envIntensity, t);
+  out.windowEmissive = THREE.MathUtils.lerp(a.windowEmissive, b.windowEmissive, t);
+  out.lampEmissive = THREE.MathUtils.lerp(a.lampEmissive, b.lampEmissive, t);
+  out.plazaGlow = THREE.MathUtils.lerp(a.plazaGlow, b.plazaGlow, t);
+  out.fogDensity = THREE.MathUtils.lerp(a.fogDensity, b.fogDensity, t);
+  out.exposure = THREE.MathUtils.lerp(a.exposure, b.exposure, t);
+  out.bloomStrength = THREE.MathUtils.lerp(a.bloomStrength, b.bloomStrength, t);
+  out.bloomThreshold = THREE.MathUtils.lerp(a.bloomThreshold, b.bloomThreshold, t);
+  out.sunGlow = THREE.MathUtils.lerp(a.sunGlow, b.sunGlow, t);
+
+  if (xrayActive) {
+    _skyColor.setHex(0x061326);
+    _skyTopColor.setHex(0x020712);
+    out.skyColor.lerp(_skyColor, 0.72);
+    out.skyTopColor.lerp(_skyTopColor, 0.75);
+    out.sunIntensity *= 0.55;
+    out.hemiIntensity *= 0.65;
+    out.envIntensity *= 0.5;
+    out.bloomStrength = Math.max(out.bloomStrength, 0.28);
+    out.bloomThreshold = Math.min(out.bloomThreshold, 0.8);
+  }
 }
 
 function detectSoftwareWebGL(): boolean {
@@ -260,9 +454,11 @@ function detectSoftwareWebGL(): boolean {
 
 export const CampusViewport: React.FC<CampusViewportProps> = ({
   lang,
-  lightingMode,
+  timeOfDay,
   navigationMode,
   autoTourActive,
+  xrayMode,
+  bellRushActive,
   photoMode,
   layers,
   selectedBuildingId,
@@ -270,6 +466,8 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   cameraCommand,
   onSelectBuilding,
   onCameraTargetChange,
+  onTelemetryChange,
+  onRouteProgressChange,
   onExitWalkMode,
   onStopAutoTour,
   onTourStopChange,
@@ -280,27 +478,35 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   const [contextLost, setContextLost] = useState(false);
 
   // Mutable refs so React UI updates never re-initialize the WebGL canvas
-  const lightingRef = useRef<LightingMode>(lightingMode);
+  const timeOfDayRef = useRef<number>(timeOfDay);
   const navModeRef = useRef<NavigationMode>(navigationMode);
   const autoTourRef = useRef<boolean>(autoTourActive);
+  const xrayRef = useRef<boolean>(xrayMode);
+  const bellRushRef = useRef<boolean>(bellRushActive);
   const layersRef = useRef<LayerVisibility>(layers);
   const selectedIdRef = useRef<string | null>(selectedBuildingId);
   const activeRouteRef = useRef<CampusRouteResult | null>(activeRoute);
   const onSelectRef = useRef(onSelectBuilding);
   const onTargetChangeRef = useRef(onCameraTargetChange);
+  const onTelemetryRef = useRef(onTelemetryChange);
+  const onRouteProgressRef = useRef(onRouteProgressChange);
   const onExitWalkRef = useRef(onExitWalkMode);
   const onStopAutoTourRef = useRef(onStopAutoTour);
   const onTourStopChangeRef = useRef(onTourStopChange);
   const onRegisterCaptureRef = useRef(onRegisterCapture);
 
-  lightingRef.current = lightingMode;
+  timeOfDayRef.current = timeOfDay;
   navModeRef.current = navigationMode;
   autoTourRef.current = autoTourActive;
+  xrayRef.current = xrayMode;
+  bellRushRef.current = bellRushActive;
   layersRef.current = layers;
   selectedIdRef.current = selectedBuildingId;
   activeRouteRef.current = activeRoute;
   onSelectRef.current = onSelectBuilding;
   onTargetChangeRef.current = onCameraTargetChange;
+  onTelemetryRef.current = onTelemetryChange;
+  onRouteProgressRef.current = onRouteProgressChange;
   onExitWalkRef.current = onExitWalkMode;
   onStopAutoTourRef.current = onStopAutoTour;
   onTourStopChangeRef.current = onTourStopChange;
@@ -320,6 +526,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   const walkModeSyncRef = useRef<((mode: NavigationMode) => void) | null>(null);
   const tourResetRef = useRef<(() => void) | null>(null);
   const routeSyncRef = useRef<((route: CampusRouteResult | null) => void) | null>(null);
+  const xraySyncRef = useRef<((enabled: boolean) => void) | null>(null);
 
   useEffect(() => {
     if (autoTourActive) {
@@ -346,6 +553,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   }, [activeRoute]);
 
   useEffect(() => {
+    xraySyncRef.current?.(xrayMode);
+  }, [xrayMode]);
+
+  useEffect(() => {
     walkModeSyncRef.current?.(navigationMode);
   }, [navigationMode]);
 
@@ -358,11 +569,16 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     const height = container.clientHeight || window.innerHeight;
 
     const scene = new THREE.Scene();
-    const initialPreset = LIGHTING_PRESETS[lightingRef.current];
-    scene.background = new THREE.Color(initialPreset.skyHex);
+    const initialPreset = SOLAR_KEYFRAMES[2];
+    const currentLighting = createSnapshotFromPreset(initialPreset);
+    const targetLighting = createSnapshotFromPreset(initialPreset);
+    evaluateSolarLighting(timeOfDayRef.current, xrayRef.current, currentLighting);
+    evaluateSolarLighting(timeOfDayRef.current, xrayRef.current, targetLighting);
+
+    scene.background = currentLighting.skyColor.clone();
     scene.fog = new THREE.FogExp2(
-      initialPreset.skyHex,
-      initialPreset.fogDensity
+      currentLighting.skyColor.getHex(),
+      currentLighting.fogDensity
     );
 
     const camera = new THREE.PerspectiveCamera(48, width / height, 0.18, 2200);
@@ -378,7 +594,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = initialPreset.exposure;
+    renderer.toneMappingExposure = currentLighting.exposure;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -401,7 +617,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envMap = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envMap;
-    scene.environmentIntensity = initialPreset.envIntensity;
+    scene.environmentIntensity = currentLighting.envIntensity;
     pmremGenerator.dispose();
 
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
@@ -409,13 +625,13 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
 
     // Procedural Atmospheric Sky Dome
     const skyUniforms = {
-      uTopColor: { value: new THREE.Color(initialPreset.skyTopHex) },
-      uHorizonColor: { value: new THREE.Color(initialPreset.skyHex) },
-      uSunColor: { value: new THREE.Color(initialPreset.sunHex) },
+      uTopColor: { value: currentLighting.skyTopColor.clone() },
+      uHorizonColor: { value: currentLighting.skyColor.clone() },
+      uSunColor: { value: currentLighting.sunColor.clone() },
       uSunDir: {
-        value: new THREE.Vector3(...initialPreset.sunPos).normalize(),
+        value: currentLighting.sunPos.clone().normalize(),
       },
-      uSunGlow: { value: initialPreset.sunGlow },
+      uSunGlow: { value: currentLighting.sunGlow },
     };
     const skyDomeGeo = new THREE.SphereGeometry(1050, 32, 16);
     const skyDomeMat = new THREE.ShaderMaterial({
@@ -454,18 +670,18 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
 
     // Lighting Rig
     const hemiLight = new THREE.HemisphereLight(
-      initialPreset.hemiSkyHex,
-      initialPreset.hemiGroundHex,
-      initialPreset.hemiIntensity
+      currentLighting.hemiSky.getHex(),
+      currentLighting.hemiGround.getHex(),
+      currentLighting.hemiIntensity
     );
     hemiLight.position.set(0, 120, 0);
     scene.add(hemiLight);
 
     const sunLight = new THREE.DirectionalLight(
-      initialPreset.sunHex,
-      initialPreset.sunIntensity
+      currentLighting.sunColor.getHex(),
+      currentLighting.sunIntensity
     );
-    sunLight.position.set(...initialPreset.sunPos);
+    sunLight.position.copy(currentLighting.sunPos);
     sunLight.castShadow = !isSoftwareGl;
     sunLight.shadow.mapSize.set(2048, 2048);
     sunLight.shadow.camera.near = 15;
@@ -480,8 +696,8 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     scene.add(sunLight);
 
     const rimLight = new THREE.DirectionalLight(
-      initialPreset.rimHex,
-      initialPreset.rimIntensity
+      currentLighting.rimColor.getHex(),
+      currentLighting.rimIntensity
     );
     rimLight.position.set(-140, 80, -180);
     scene.add(rimLight);
@@ -541,13 +757,19 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     );
     scene.add(campusArtifacts.campusRoot);
 
-    // Interactive 3D Campus Navigation Path & Glowing Breadcrumb Beads
+    xraySyncRef.current = (enabled: boolean) => {
+      campusArtifacts.setXrayMode(enabled);
+    };
+    campusArtifacts.setXrayMode(xrayRef.current);
+
+    // Interactive 3D Campus Navigation Path, Glowing Chevrons & Breadcrumb Beads
     const routeGroup = new THREE.Group();
     routeGroup.name = 'campus-3d-route';
     scene.add(routeGroup);
 
     let routeCurve: THREE.CatmullRomCurve3 | null = null;
     const routeBeads: THREE.Mesh[] = [];
+    const routeChevrons: THREE.Mesh[] = [];
     let routeStartBeacon: THREE.Mesh | null = null;
     let routeEndBeacon: THREE.Mesh | null = null;
     const routeDisposableGeos: THREE.BufferGeometry[] = [];
@@ -562,6 +784,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       routeDisposableGeos.length = 0;
       routeDisposableMats.length = 0;
       routeBeads.length = 0;
+      routeChevrons.length = 0;
       routeCurve = null;
       routeStartBeacon = null;
       routeEndBeacon = null;
@@ -569,7 +792,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
 
     const rebuildRouteMeshes = (route: CampusRouteResult | null) => {
       clearActiveRouteMeshes();
-      if (!route || route.pointsSite.length < 2) return;
+      if (!route || route.pointsSite.length < 2) {
+        onRouteProgressRef.current?.(null);
+        return;
+      }
 
       const worldPts: THREE.Vector3[] = [];
       for (let i = 0; i < route.pointsSite.length; i++) {
@@ -609,7 +835,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       routeGroup.add(haloMesh);
 
       // Animated glowing breadcrumb spheres traveling along route
-      const beadGeo = new THREE.SphereGeometry(0.42, 12, 12);
+      const beadGeo = new THREE.SphereGeometry(0.4, 12, 12);
       const beadMat = new THREE.MeshStandardMaterial({
         color: 0xfef08a,
         emissive: new THREE.Color(0xf59e0b),
@@ -624,6 +850,36 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         const bead = new THREE.Mesh(beadGeo, beadMat);
         routeGroup.add(bead);
         routeBeads.push(bead);
+      }
+
+      // Directional 3D Ground Chevrons pointing along the route toward destination
+      const chevShape = new THREE.Shape();
+      chevShape.moveTo(0, 0.9);
+      chevShape.lineTo(0.72, -0.35);
+      chevShape.lineTo(0.32, -0.35);
+      chevShape.lineTo(0, 0.25);
+      chevShape.lineTo(-0.32, -0.35);
+      chevShape.lineTo(-0.72, -0.35);
+      chevShape.closePath();
+      const chevGeo = new THREE.ExtrudeGeometry(chevShape, {
+        depth: 0.12,
+        bevelEnabled: false,
+      });
+      chevGeo.rotateX(Math.PI * 0.5);
+      const chevMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: new THREE.Color(0x38bdf8),
+        emissiveIntensity: 2.0,
+        roughness: 0.2,
+      });
+      routeDisposableGeos.push(chevGeo);
+      routeDisposableMats.push(chevMat);
+
+      const chevCount = Math.max(6, Math.min(16, Math.round(route.distanceMeters / 18)));
+      for (let i = 0; i < chevCount; i++) {
+        const chev = new THREE.Mesh(chevGeo, chevMat);
+        routeGroup.add(chev);
+        routeChevrons.push(chev);
       }
 
       // Start (emerald) & Destination (amber) beacons
@@ -703,9 +959,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       renderPass = new RenderPass(scene, camera);
       bloomPass = new UnrealBloomPass(
         new THREE.Vector2(width, height),
-        initialPreset.bloomStrength,
+        currentLighting.bloomStrength,
         0.35,
-        initialPreset.bloomThreshold
+        currentLighting.bloomThreshold
       );
       outputPass = new OutputPass();
       composer.addPass(renderPass);
@@ -752,11 +1008,17 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       onTourStopChangeRef.current?.(0);
     };
 
-    // First-Person Walk Mode State with Real Physics & Collisions
+    // First-Person Walk & FPV Drone Flight Mode State
     const pressedKeys = new Set<string>();
     let walkYaw = CAMPUS_TILT_RAD;
     let walkPitch = -0.04;
     let walkFeetY = 0.24;
+    let droneYaw = CAMPUS_TILT_RAD - 0.35;
+    let dronePitch = -0.22;
+    let droneBank = 0;
+    let droneTiltPitch = 0;
+    const droneVel = new THREE.Vector3();
+    let currentSpeedKmh = 0;
     let isDraggingLook = false;
     let prevPointerX = 0;
     let prevPointerY = 0;
@@ -765,7 +1027,6 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       if (mode === 'walk') {
         flyStateRef.current.active = false;
         controls.enabled = false;
-        // Spawn cleanly outside Main Gate / Central Promenade facing campus
         const spawnSx = -65.5;
         const spawnSz = 42.0;
         walkFeetY = getWalkGroundHeight(campusArtifacts.spatial, spawnSx, spawnSz);
@@ -775,9 +1036,22 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         walkPitch = -0.03;
         camera.rotation.order = 'YXZ';
         camera.rotation.set(walkPitch, walkYaw, 0);
+      } else if (mode === 'drone') {
+        flyStateRef.current.active = false;
+        controls.enabled = false;
+        droneVel.set(0, 0, 0);
+        droneBank = 0;
+        droneTiltPitch = 0;
+        const droneStart = siteVecToWorld(-42, 28, 76);
+        camera.position.set(droneStart[0], droneStart[1], droneStart[2]);
+        droneYaw = CAMPUS_TILT_RAD - 0.38;
+        dronePitch = -0.22;
+        camera.rotation.order = 'YXZ';
+        camera.rotation.set(dronePitch, droneYaw, 0);
       } else {
         pressedKeys.clear();
         isDraggingLook = false;
+        currentSpeedKmh = 0;
         _orbitLookDir.set(0, 0, -1).applyEuler(camera.rotation);
         const lookDist = 22;
         controls.target.set(
@@ -790,14 +1064,15 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       }
     };
     walkModeSyncRef.current = syncWalkMode;
-    if (navModeRef.current === 'walk') {
-      syncWalkMode('walk');
+    if (navModeRef.current !== 'orbit') {
+      syncWalkMode(navModeRef.current);
     }
 
     const handleWalkKeyDown = (e: KeyboardEvent) => {
       if (
         e.target instanceof HTMLInputElement ||
-        e.target instanceof HTMLTextAreaElement
+        e.target instanceof HTMLTextAreaElement ||
+        e.target instanceof HTMLSelectElement
       ) {
         return;
       }
@@ -815,10 +1090,13 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       ) {
         onStopAutoTourRef.current?.();
       }
-      if (navModeRef.current !== 'walk') return;
+      if (navModeRef.current === 'orbit') return;
       if (e.key === 'Escape') {
         onExitWalkRef.current?.();
         return;
+      }
+      if (e.code === 'Space' && navModeRef.current === 'drone') {
+        e.preventDefault();
       }
       pressedKeys.add(e.code);
     };
@@ -830,7 +1108,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     window.addEventListener('keydown', handleWalkKeyDown);
     window.addEventListener('keyup', handleWalkKeyUp);
 
-    // Pointer click raycasting & Walk Mode drag-look
+    // Pointer click raycasting & Walk/Drone Mode drag-look
     const raycaster = new THREE.Raycaster();
     const pointerNdc = new THREE.Vector2();
     let downX = 0;
@@ -841,7 +1119,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       downY = e.clientY;
       prevPointerX = e.clientX;
       prevPointerY = e.clientY;
-      if (navModeRef.current === 'walk') {
+      if (navModeRef.current === 'walk' || navModeRef.current === 'drone') {
         isDraggingLook = true;
         renderer.domElement.style.cursor = 'grabbing';
       }
@@ -851,7 +1129,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       isDraggingLook = false;
       const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
       if (dist > 6) {
-        if (navModeRef.current === 'walk') {
+        if (navModeRef.current === 'walk' || navModeRef.current === 'drone') {
           renderer.domElement.style.cursor = 'grab';
         }
         return;
@@ -877,17 +1155,29 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     };
 
     const handlePointerMove = (e: PointerEvent) => {
-      if (navModeRef.current === 'walk' && isDraggingLook) {
+      if (
+        (navModeRef.current === 'walk' || navModeRef.current === 'drone') &&
+        isDraggingLook
+      ) {
         const dx = e.clientX - prevPointerX;
         const dy = e.clientY - prevPointerY;
         prevPointerX = e.clientX;
         prevPointerY = e.clientY;
-        walkYaw -= dx * 0.0038;
-        walkPitch = THREE.MathUtils.clamp(
-          walkPitch - dy * 0.0032,
-          -Math.PI / 2.6,
-          Math.PI / 2.6
-        );
+        if (navModeRef.current === 'walk') {
+          walkYaw -= dx * 0.0038;
+          walkPitch = THREE.MathUtils.clamp(
+            walkPitch - dy * 0.0032,
+            -Math.PI / 2.6,
+            Math.PI / 2.6
+          );
+        } else {
+          droneYaw -= dx * 0.0036;
+          dronePitch = THREE.MathUtils.clamp(
+            dronePitch - dy * 0.003,
+            -Math.PI / 2.3,
+            Math.PI / 4
+          );
+        }
         return;
       }
 
@@ -940,16 +1230,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     let lastTime = performance.now();
     let labelFrameCounter = 0;
     let targetEmitCounter = 0;
+    let telemetryEmitCounter = 0;
     let lastEmittedLat = 0;
     let lastEmittedLng = 0;
     let disposed = false;
-
-    const CROSSFADE_DURATION = 1.15;
-    let activeLightingMode: LightingMode = lightingRef.current;
-    let crossfadeElapsed = CROSSFADE_DURATION;
-    const fromLighting = createSnapshotFromPreset(initialPreset);
-    const currentLighting = createSnapshotFromPreset(initialPreset);
-    const toLighting = createSnapshotFromPreset(initialPreset);
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -975,182 +1259,89 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       lastTime = now;
       const elapsed = now * 0.001;
 
-      // 1. Detect lighting mode change and cross-fade
-      if (lightingRef.current !== activeLightingMode) {
-        activeLightingMode = lightingRef.current;
-        copySnapshot(fromLighting, currentLighting);
-        const nextSpec = LIGHTING_PRESETS[activeLightingMode];
-        toLighting.skyColor.setHex(nextSpec.skyHex);
-        toLighting.skyTopColor.setHex(nextSpec.skyTopHex);
-        toLighting.sunColor.setHex(nextSpec.sunHex);
-        toLighting.sunIntensity = nextSpec.sunIntensity;
-        toLighting.sunPos.set(...nextSpec.sunPos);
-        toLighting.hemiSky.setHex(nextSpec.hemiSkyHex);
-        toLighting.hemiGround.setHex(nextSpec.hemiGroundHex);
-        toLighting.hemiIntensity = nextSpec.hemiIntensity;
-        toLighting.rimColor.setHex(nextSpec.rimHex);
-        toLighting.rimIntensity = nextSpec.rimIntensity;
-        toLighting.envIntensity = nextSpec.envIntensity;
-        toLighting.windowEmissive = nextSpec.windowEmissive;
-        toLighting.lampEmissive = nextSpec.lampEmissive;
-        toLighting.plazaGlow = nextSpec.plazaGlow;
-        toLighting.fogDensity = nextSpec.fogDensity;
-        toLighting.exposure = nextSpec.exposure;
-        toLighting.bloomStrength = nextSpec.bloomStrength;
-        toLighting.bloomThreshold = nextSpec.bloomThreshold;
-        toLighting.sunGlow = nextSpec.sunGlow;
-        crossfadeElapsed = 0;
+      // 1. Continuous Solar Time-of-Day & X-Ray Lighting Damping
+      const curHour = timeOfDayRef.current;
+      evaluateSolarLighting(curHour, xrayRef.current, targetLighting);
+
+      const dampRate = 6.0;
+      const alpha = 1 - Math.exp(-dampRate * dt);
+      currentLighting.skyColor.lerp(targetLighting.skyColor, alpha);
+      currentLighting.skyTopColor.lerp(targetLighting.skyTopColor, alpha);
+      currentLighting.sunColor.lerp(targetLighting.sunColor, alpha);
+      currentLighting.hemiSky.lerp(targetLighting.hemiSky, alpha);
+      currentLighting.hemiGround.lerp(targetLighting.hemiGround, alpha);
+      currentLighting.rimColor.lerp(targetLighting.rimColor, alpha);
+      currentLighting.sunPos.lerp(targetLighting.sunPos, alpha);
+
+      currentLighting.sunIntensity = THREE.MathUtils.damp(currentLighting.sunIntensity, targetLighting.sunIntensity, dampRate, dt);
+      currentLighting.hemiIntensity = THREE.MathUtils.damp(currentLighting.hemiIntensity, targetLighting.hemiIntensity, dampRate, dt);
+      currentLighting.rimIntensity = THREE.MathUtils.damp(currentLighting.rimIntensity, targetLighting.rimIntensity, dampRate, dt);
+      currentLighting.envIntensity = THREE.MathUtils.damp(currentLighting.envIntensity, targetLighting.envIntensity, dampRate, dt);
+      currentLighting.windowEmissive = THREE.MathUtils.damp(currentLighting.windowEmissive, targetLighting.windowEmissive, dampRate, dt);
+      currentLighting.lampEmissive = THREE.MathUtils.damp(currentLighting.lampEmissive, targetLighting.lampEmissive, dampRate, dt);
+      currentLighting.plazaGlow = THREE.MathUtils.damp(currentLighting.plazaGlow, targetLighting.plazaGlow, dampRate, dt);
+      currentLighting.fogDensity = THREE.MathUtils.damp(currentLighting.fogDensity, targetLighting.fogDensity, dampRate, dt);
+      currentLighting.exposure = THREE.MathUtils.damp(currentLighting.exposure, targetLighting.exposure, dampRate, dt);
+      currentLighting.bloomStrength = THREE.MathUtils.damp(currentLighting.bloomStrength, targetLighting.bloomStrength, dampRate, dt);
+      currentLighting.bloomThreshold = THREE.MathUtils.damp(currentLighting.bloomThreshold, targetLighting.bloomThreshold, dampRate, dt);
+      currentLighting.sunGlow = THREE.MathUtils.damp(currentLighting.sunGlow, targetLighting.sunGlow, dampRate, dt);
+
+      if (scene.background instanceof THREE.Color) {
+        scene.background.copy(currentLighting.skyColor);
+      }
+      if (scene.fog instanceof THREE.FogExp2) {
+        _fogColor.copy(currentLighting.skyColor);
+        scene.fog.color.copy(_fogColor);
+        scene.fog.density = currentLighting.fogDensity;
+      }
+      skyUniforms.uTopColor.value.copy(currentLighting.skyTopColor);
+      skyUniforms.uHorizonColor.value.copy(currentLighting.skyColor);
+      skyUniforms.uSunColor.value.copy(currentLighting.sunColor);
+      _sunDirNorm.copy(currentLighting.sunPos).normalize();
+      skyUniforms.uSunDir.value.copy(_sunDirNorm);
+      skyUniforms.uSunGlow.value = currentLighting.sunGlow;
+
+      scene.environmentIntensity = currentLighting.envIntensity;
+      renderer.toneMappingExposure = currentLighting.exposure;
+
+      if (bloomPass) {
+        bloomPass.strength = currentLighting.bloomStrength;
+        bloomPass.threshold = currentLighting.bloomThreshold;
       }
 
-      if (crossfadeElapsed < CROSSFADE_DURATION) {
-        crossfadeElapsed = Math.min(CROSSFADE_DURATION, crossfadeElapsed + dt);
-        const rawT = crossfadeElapsed / CROSSFADE_DURATION;
-        const t = easeInOutCubic(rawT);
+      sunLight.color.copy(currentLighting.sunColor);
+      sunLight.intensity = currentLighting.sunIntensity;
+      sunLight.position.copy(currentLighting.sunPos);
 
-        _skyColor.copy(fromLighting.skyColor).lerp(toLighting.skyColor, t);
-        _skyTopColor
-          .copy(fromLighting.skyTopColor)
-          .lerp(toLighting.skyTopColor, t);
-        _sunColor.copy(fromLighting.sunColor).lerp(toLighting.sunColor, t);
-        _hemiSky.copy(fromLighting.hemiSky).lerp(toLighting.hemiSky, t);
-        _hemiGround
-          .copy(fromLighting.hemiGround)
-          .lerp(toLighting.hemiGround, t);
-        _rimColor.copy(fromLighting.rimColor).lerp(toLighting.rimColor, t);
+      hemiLight.color.copy(currentLighting.hemiSky);
+      hemiLight.groundColor.copy(currentLighting.hemiGround);
+      hemiLight.intensity = currentLighting.hemiIntensity;
 
-        currentLighting.skyColor.copy(_skyColor);
-        currentLighting.skyTopColor.copy(_skyTopColor);
-        currentLighting.sunColor.copy(_sunColor);
-        currentLighting.hemiSky.copy(_hemiSky);
-        currentLighting.hemiGround.copy(_hemiGround);
-        currentLighting.rimColor.copy(_rimColor);
+      rimLight.color.copy(currentLighting.rimColor);
+      rimLight.intensity = currentLighting.rimIntensity;
 
-        _sunFromVec.copy(fromLighting.sunPos);
-        _sunToVec.copy(toLighting.sunPos);
-        currentLighting.sunPos.lerpVectors(_sunFromVec, _sunToVec, t);
-        currentLighting.sunPos.y += Math.sin(rawT * Math.PI) * 34;
+      for (const mat of campusArtifacts.nightEmissiveMaterials) {
+        mat.emissiveIntensity = currentLighting.windowEmissive;
+      }
+      campusArtifacts.lampHeadMaterial.emissiveIntensity = currentLighting.lampEmissive;
+      campusArtifacts.stadiumFloodMaterial.emissiveIntensity = currentLighting.lampEmissive * 1.25;
+      campusArtifacts.fountainLedMaterial.emissiveIntensity = 0.25 + currentLighting.lampEmissive * 0.95;
 
-        currentLighting.sunIntensity = THREE.MathUtils.lerp(
-          fromLighting.sunIntensity,
-          toLighting.sunIntensity,
-          t
-        );
-        currentLighting.hemiIntensity = THREE.MathUtils.lerp(
-          fromLighting.hemiIntensity,
-          toLighting.hemiIntensity,
-          t
-        );
-        currentLighting.rimIntensity = THREE.MathUtils.lerp(
-          fromLighting.rimIntensity,
-          toLighting.rimIntensity,
-          t
-        );
-        currentLighting.envIntensity = THREE.MathUtils.lerp(
-          fromLighting.envIntensity,
-          toLighting.envIntensity,
-          t
-        );
-        currentLighting.windowEmissive = THREE.MathUtils.lerp(
-          fromLighting.windowEmissive,
-          toLighting.windowEmissive,
-          t
-        );
-        currentLighting.lampEmissive = THREE.MathUtils.lerp(
-          fromLighting.lampEmissive,
-          toLighting.lampEmissive,
-          t
-        );
-        currentLighting.plazaGlow = THREE.MathUtils.lerp(
-          fromLighting.plazaGlow,
-          toLighting.plazaGlow,
-          t
-        );
-        currentLighting.fogDensity = THREE.MathUtils.lerp(
-          fromLighting.fogDensity,
-          toLighting.fogDensity,
-          t
-        );
-        currentLighting.exposure = THREE.MathUtils.lerp(
-          fromLighting.exposure,
-          toLighting.exposure,
-          t
-        );
-        currentLighting.bloomStrength = THREE.MathUtils.lerp(
-          fromLighting.bloomStrength,
-          toLighting.bloomStrength,
-          t
-        );
-        currentLighting.bloomThreshold = THREE.MathUtils.lerp(
-          fromLighting.bloomThreshold,
-          toLighting.bloomThreshold,
-          t
-        );
-        currentLighting.sunGlow = THREE.MathUtils.lerp(
-          fromLighting.sunGlow,
-          toLighting.sunGlow,
-          t
-        );
+      rectorateNightLight.intensity = currentLighting.plazaGlow;
+      b5NightLight.intensity = currentLighting.plazaGlow;
+      steleNightLight.intensity = currentLighting.plazaGlow * 0.75;
 
-        if (scene.background instanceof THREE.Color) {
-          scene.background.copy(currentLighting.skyColor);
-        }
-        if (scene.fog instanceof THREE.FogExp2) {
-          _fogColor.copy(currentLighting.skyColor);
-          scene.fog.color.copy(_fogColor);
-          scene.fog.density = currentLighting.fogDensity;
-        }
-        skyUniforms.uTopColor.value.copy(currentLighting.skyTopColor);
-        skyUniforms.uHorizonColor.value.copy(currentLighting.skyColor);
-        skyUniforms.uSunColor.value.copy(currentLighting.sunColor);
-        _sunDirNorm.copy(currentLighting.sunPos).normalize();
-        skyUniforms.uSunDir.value.copy(_sunDirNorm);
-        skyUniforms.uSunGlow.value = currentLighting.sunGlow;
-
-        scene.environmentIntensity = currentLighting.envIntensity;
-        renderer.toneMappingExposure = currentLighting.exposure;
-
-        if (bloomPass) {
-          bloomPass.strength = currentLighting.bloomStrength;
-          bloomPass.threshold = currentLighting.bloomThreshold;
-        }
-
-        sunLight.color.copy(currentLighting.sunColor);
-        sunLight.intensity = currentLighting.sunIntensity;
-        sunLight.position.copy(currentLighting.sunPos);
-
-        hemiLight.color.copy(currentLighting.hemiSky);
-        hemiLight.groundColor.copy(currentLighting.hemiGround);
-        hemiLight.intensity = currentLighting.hemiIntensity;
-
-        rimLight.color.copy(currentLighting.rimColor);
-        rimLight.intensity = currentLighting.rimIntensity;
-
-        for (const mat of campusArtifacts.nightEmissiveMaterials) {
-          mat.emissiveIntensity = currentLighting.windowEmissive;
-        }
-        campusArtifacts.lampHeadMaterial.emissiveIntensity =
-          currentLighting.lampEmissive;
-        campusArtifacts.stadiumFloodMaterial.emissiveIntensity =
-          currentLighting.lampEmissive * 1.25;
-        campusArtifacts.fountainLedMaterial.emissiveIntensity =
-          0.25 + currentLighting.lampEmissive * 0.95;
-
-        rectorateNightLight.intensity = currentLighting.plazaGlow;
-        b5NightLight.intensity = currentLighting.plazaGlow;
-        steleNightLight.intensity = currentLighting.plazaGlow * 0.75;
-
-        const lampGlow = currentLighting.plazaGlow * 0.55;
-        for (const lt of campusLamppostLights) {
-          lt.intensity = lampGlow;
-        }
-        fountainLedLight.intensity = currentLighting.plazaGlow * 0.42;
-        const floodIntensity = currentLighting.plazaGlow * 1.35;
-        for (const lt of stadiumFloodLights) {
-          lt.intensity = floodIntensity;
-        }
+      const lampGlow = currentLighting.plazaGlow * 0.55;
+      for (const lt of campusLamppostLights) {
+        lt.intensity = lampGlow;
+      }
+      fountainLedLight.intensity = currentLighting.plazaGlow * 0.42;
+      const floodIntensity = currentLighting.plazaGlow * 1.35;
+      for (const lt of stadiumFloodLights) {
+        lt.intensity = floodIntensity;
       }
 
-      // 2. Camera Navigation: Solid-Collision First-Person Walk OR Orbit Fly-To
+      // 2. Camera Navigation: Walk Mode, FPV Drone Flight Mode, Auto-Tour, or Orbit
       const [playerSx, playerSz] = worldToSite(
         camera.position.x,
         camera.position.z
@@ -1183,6 +1374,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
             pressedKeys.has('ShiftLeft') || pressedKeys.has('ShiftRight')
               ? 13.5
               : 6.8;
+          currentSpeedKmh = speed * 3.6;
           _walkMove.normalize().multiplyScalar(speed * dt);
           const [targetSx, targetSz] = worldToSite(
             camera.position.x + _walkMove.x,
@@ -1197,6 +1389,8 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
             walkFeetY,
             0.46
           );
+        } else {
+          currentSpeedKmh = 0;
         }
 
         const targetFeetY = getWalkGroundHeight(
@@ -1210,6 +1404,94 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         const bob = isMoving ? Math.sin(elapsed * 9.5) * 0.045 : 0;
         camera.position.set(wx, walkFeetY + 1.72 + bob, wz);
         camera.rotation.set(walkPitch, walkYaw, 0, 'YXZ');
+      } else if (navModeRef.current === 'drone') {
+        if (pressedKeys.has('KeyQ')) droneYaw += 1.55 * dt;
+        if (pressedKeys.has('KeyE')) droneYaw -= 1.55 * dt;
+
+        _walkForward.set(-Math.sin(droneYaw), 0, -Math.cos(droneYaw));
+        _walkRight.set(Math.cos(droneYaw), 0, -Math.sin(droneYaw));
+        _droneTargetVel.set(0, 0, 0);
+
+        let thrustFwd = 0;
+        let thrustStrafe = 0;
+        if (pressedKeys.has('KeyW') || pressedKeys.has('ArrowUp')) {
+          _droneTargetVel.add(_walkForward);
+          thrustFwd += 1;
+        }
+        if (pressedKeys.has('KeyS') || pressedKeys.has('ArrowDown')) {
+          _droneTargetVel.sub(_walkForward);
+          thrustFwd -= 1;
+        }
+        if (pressedKeys.has('KeyD') || pressedKeys.has('ArrowRight')) {
+          _droneTargetVel.add(_walkRight);
+          thrustStrafe += 1;
+        }
+        if (pressedKeys.has('KeyA') || pressedKeys.has('ArrowLeft')) {
+          _droneTargetVel.sub(_walkRight);
+          thrustStrafe -= 1;
+        }
+
+        const horizLen = Math.hypot(_droneTargetVel.x, _droneTargetVel.z);
+        const maxSpeed =
+          pressedKeys.has('ShiftLeft') || pressedKeys.has('ShiftRight')
+            ? 34
+            : 18;
+        if (horizLen > 0.001) {
+          _droneTargetVel.x = (_droneTargetVel.x / horizLen) * maxSpeed;
+          _droneTargetVel.z = (_droneTargetVel.z / horizLen) * maxSpeed;
+        }
+
+        if (pressedKeys.has('Space')) _droneTargetVel.y += 12;
+        if (pressedKeys.has('KeyC') || pressedKeys.has('ControlLeft')) {
+          _droneTargetVel.y -= 12;
+        }
+
+        droneVel.x = THREE.MathUtils.damp(droneVel.x, _droneTargetVel.x, 4.8, dt);
+        droneVel.y = THREE.MathUtils.damp(droneVel.y, _droneTargetVel.y, 5.6, dt);
+        droneVel.z = THREE.MathUtils.damp(droneVel.z, _droneTargetVel.z, 4.8, dt);
+        currentSpeedKmh = droneVel.length() * 3.6;
+
+        camera.position.x = THREE.MathUtils.clamp(
+          camera.position.x + droneVel.x * dt,
+          -215,
+          215
+        );
+        camera.position.z = THREE.MathUtils.clamp(
+          camera.position.z + droneVel.z * dt,
+          -200,
+          200
+        );
+        const [dSx, dSz] = worldToSite(camera.position.x, camera.position.z);
+        const minGround =
+          getWalkGroundHeight(campusArtifacts.spatial, dSx, dSz) + 2.4;
+        const hoverFloat = Math.sin(elapsed * 2.1) * 0.015;
+        camera.position.y = THREE.MathUtils.clamp(
+          camera.position.y + droneVel.y * dt + hoverFloat,
+          minGround,
+          135
+        );
+
+        const targetBank =
+          -thrustStrafe * 0.13 +
+          (pressedKeys.has('KeyQ') ? 0.09 : pressedKeys.has('KeyE') ? -0.09 : 0);
+        const targetForwardTilt = -thrustFwd * 0.075;
+        droneBank = THREE.MathUtils.damp(droneBank, targetBank, 6.5, dt);
+        droneTiltPitch = THREE.MathUtils.damp(
+          droneTiltPitch,
+          targetForwardTilt,
+          6.5,
+          dt
+        );
+        camera.rotation.set(
+          THREE.MathUtils.clamp(
+            dronePitch + droneTiltPitch,
+            -Math.PI / 2.2,
+            Math.PI / 4
+          ),
+          droneYaw,
+          droneBank,
+          'YXZ'
+        );
       } else if (autoTourRef.current) {
         tourElapsed = (tourElapsed + dt) % TOUR_DURATION_SEC;
         const rawU = tourElapsed / TOUR_DURATION_SEC;
@@ -1360,9 +1642,30 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         ripple.scale.set(sc, sc, 1);
       }
 
-      // 5. Articulated Student Pedestrians (Leg/Arm Swing + Player Avoidance)
-      for (const ped of campusArtifacts.pedestrians) {
-        ped.distance = (ped.distance + ped.speed * dt) % ped.totalLength;
+      // 5. Smart Day/Night Campus Life (Students by day, 0 pedestrians at night)
+      const isNightEmpty = curHour >= 20.0 || curHour < 7.0;
+      const isTwilightThin = curHour >= 19.0 && curHour < 20.0;
+      const isBreakTime =
+        (curHour >= 9.33 && curHour < 9.58) ||
+        (curHour >= 10.91 && curHour < 11.17) ||
+        (curHour >= 12.5 && curHour < 13.5) ||
+        (curHour >= 14.83 && curHour < 15.08);
+      const pedSpeedMult =
+        bellRushRef.current || isBreakTime ? 1.48 : 1.0;
+
+      for (let sIdx = 0; sIdx < campusArtifacts.seatedStudents.length; sIdx++) {
+        campusArtifacts.seatedStudents[sIdx].visible =
+          !isNightEmpty && !isTwilightThin;
+      }
+
+      for (let pIdx = 0; pIdx < campusArtifacts.pedestrians.length; pIdx++) {
+        const ped = campusArtifacts.pedestrians[pIdx];
+        const showPed = !isNightEmpty && (!isTwilightThin || pIdx < 2);
+        ped.group.visible = showPed;
+        if (!showPed) continue;
+
+        const effSpeed = ped.speed * pedSpeedMult;
+        ped.distance = (ped.distance + effSpeed * dt) % ped.totalLength;
         let rem = ped.distance;
         let segIdx = 0;
         while (
@@ -1406,7 +1709,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         ped.group.position.set(px, pedY, pz);
         ped.group.rotation.y = ped.currentYaw;
 
-        ped.walkPhase += ped.speed * dt * 4.2;
+        ped.walkPhase += effSpeed * dt * 4.2;
         const swing = Math.sin(ped.walkPhase) * 0.52;
         ped.leftLeg.rotation.x = swing;
         ped.rightLeg.rotation.x = -swing;
@@ -1414,8 +1717,12 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         ped.rightArm.rotation.x = swing * 0.8;
       }
 
-      // 6. Sleek Modern Cars Driving Smoothly on Tashkent Avenue
-      for (const car of campusArtifacts.cars) {
+      // 6. Sleek Modern Cars on Tashkent Avenue (lighter traffic at night)
+      for (let cIdx = 0; cIdx < campusArtifacts.cars.length; cIdx++) {
+        const car = campusArtifacts.cars[cIdx];
+        const showCar = !isNightEmpty || cIdx % 3 === 0;
+        car.group.visible = showCar;
+        if (!showCar) continue;
         car.x += car.direction * car.speed * dt;
         if (car.direction === 1 && car.x > car.maxX) {
           car.x = car.minX;
@@ -1425,7 +1732,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         car.group.position.x = car.x;
       }
 
-      // 7. Selection Ring & Active 3D Route Animation
+      // 7. Selection Ring & Active 3D Route Animation (Beads + Directional Chevrons)
       if (selectionRing.visible) {
         const pulse = 1 + Math.sin(elapsed * 3.2) * 0.04;
         selectionRing.scale.set(pulse, 1, pulse);
@@ -1436,6 +1743,15 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           const u = ((elapsed * 0.14 + i / n) % 1 + 1) % 1;
           routeCurve.getPointAt(u, _beadPos);
           routeBeads[i].position.copy(_beadPos);
+        }
+        const cn = routeChevrons.length;
+        for (let i = 0; i < cn; i++) {
+          const u = ((elapsed * 0.1 + i / cn) % 1 + 1) % 1;
+          routeCurve.getPointAt(u, _chevronPos);
+          routeCurve.getTangentAt(u, _chevronTan);
+          routeChevrons[i].position.set(_chevronPos.x, _chevronPos.y + 0.2, _chevronPos.z);
+          _chevronLook.copy(_chevronPos).add(_chevronTan);
+          routeChevrons[i].lookAt(_chevronLook.x, _chevronPos.y + 0.2, _chevronLook.z);
         }
         if (routeEndBeacon) {
           const endPulse = 1 + Math.sin(elapsed * 4.2) * 0.12;
@@ -1482,18 +1798,57 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         setLabels(nextLabels);
       }
 
-      // 9. Throttled Mini-Map Sync
+      // 9. Throttled Real-Time GPS Telemetry, Live Route Progress & Mini-Map Sync
       targetEmitCounter++;
+      telemetryEmitCounter++;
+      const refWorldX =
+        navModeRef.current === 'orbit' ? controls.target.x : camera.position.x;
+      const refWorldZ =
+        navModeRef.current === 'orbit' ? controls.target.z : camera.position.z;
+
+      if (telemetryEmitCounter % 8 === 0) {
+        const [tSx, tSz] = worldToSite(refWorldX, refWorldZ);
+        const geo = localToLatLon(refWorldX, refWorldZ);
+        _orbitLookDir.set(0, 0, -1).applyQuaternion(camera.quaternion);
+        const siteHeadingRad =
+          Math.atan2(_orbitLookDir.x, -_orbitLookDir.z) + CAMPUS_TILT_RAD;
+        const headingDeg =
+          ((THREE.MathUtils.radToDeg(siteHeadingRad) % 360) + 360) % 360;
+        const zone = detectCampusZone(tSx, tSz);
+        const groundH = getWalkGroundHeight(campusArtifacts.spatial, tSx, tSz);
+        const altM =
+          navModeRef.current === 'walk'
+            ? 1.7
+            : Math.max(0, Math.round(camera.position.y - groundH));
+
+        onTelemetryRef.current?.({
+          siteX: tSx,
+          siteZ: tSz,
+          altitudeM: altM,
+          headingDeg: Math.round(headingDeg),
+          speedKmh: Math.round(currentSpeedKmh),
+          zoneRu: zone.zoneRu,
+          zoneTj: zone.zoneTj,
+          lat: geo.lat,
+          lng: geo.lng,
+        });
+
+        const curRoute = activeRouteRef.current;
+        if (curRoute && onRouteProgressRef.current) {
+          const destMeta = CAMPUS_BUILDINGS.find((b) => b.id === curRoute.toId);
+          const progress = computeLiveRouteProgress(
+            curRoute,
+            tSx,
+            tSz,
+            destMeta?.nameRu ?? curRoute.toId,
+            destMeta?.nameTj ?? curRoute.toId
+          );
+          onRouteProgressRef.current(progress);
+        }
+      }
+
       if (targetEmitCounter % 15 === 0) {
-        const refX =
-          navModeRef.current === 'walk'
-            ? camera.position.x
-            : controls.target.x;
-        const refZ =
-          navModeRef.current === 'walk'
-            ? camera.position.z
-            : controls.target.z;
-        const geo = localToLatLon(refX, refZ);
+        const geo = localToLatLon(refWorldX, refWorldZ);
         if (
           Math.abs(geo.lat - lastEmittedLat) > 0.00004 ||
           Math.abs(geo.lng - lastEmittedLng) > 0.00004

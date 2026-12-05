@@ -315,3 +315,244 @@ export const CAMPUS_LOCATOR_ITEMS: CampusLocatorItem[] = [
     kind: 'facility',
   },
 ];
+
+/**
+ * Identify the user's current campus zone or building interior from site-local [sx, sz].
+ */
+export function detectCampusZone(
+  sx: number,
+  sz: number
+): { zoneRu: string; zoneTj: string } {
+  if (sx >= -108 && sx <= -68 && sz >= 8 && sz <= 34) {
+    return {
+      zoneRu: 'Главный корпус (внутри)',
+      zoneTj: 'Бинои асосӣ (дохил)',
+    };
+  }
+  if (sx >= 14 && sx <= 66 && sz >= -73 && sz <= -55) {
+    return {
+      zoneRu: '2-й корпус (внутри)',
+      zoneTj: 'Бинои 2-юм (дохил)',
+    };
+  }
+  if (sx >= 37 && sx <= 51 && sz >= -27 && sz <= 2) {
+    return {
+      zoneRu: 'Библиотека (внутри)',
+      zoneTj: 'Китобхона (дохил)',
+    };
+  }
+  if (sx >= 37 && sx <= 55 && sz >= 11 && sz <= 27) {
+    return {
+      zoneRu: 'Технопарк ДДҲБСТ',
+      zoneTj: 'Парки технологии ДДҲБСТ',
+    };
+  }
+  if (sx >= 34 && sx <= 58 && sz >= -92 && sz <= -76) {
+    return {
+      zoneRu: '5-й учебный корпус',
+      zoneTj: 'Бинои таълимии 5-ум',
+    };
+  }
+  if (sx >= 7 && sx <= 31 && sz >= -92 && sz <= -76) {
+    return {
+      zoneRu: 'Спортзал ДДҲБСТ',
+      zoneTj: 'Толори варзишӣ',
+    };
+  }
+  if (sx >= -24 && sx <= 28 && sz >= -34 && sz <= 14) {
+    return {
+      zoneRu: 'Стадион кампуса',
+      zoneTj: 'Варзишгоҳи шаҳрак',
+    };
+  }
+  if (sx >= -116 && sx <= -64 && sz >= 36 && sz <= 56) {
+    return {
+      zoneRu: 'Площадь и фонтан Ректората',
+      zoneTj: 'Майдон ва фаввораи Раёсат',
+    };
+  }
+  if (sx >= -92 && sx <= -60 && sz >= 86 && sz <= 108) {
+    return {
+      zoneRu: 'Главные ворота кампуса',
+      zoneTj: 'Дарвозаи асосии шаҳрак',
+    };
+  }
+  if (sx >= 2 && sx <= 20 && sz >= 22 && sz <= 104) {
+    return {
+      zoneRu: 'Центральная парковая аллея',
+      zoneTj: 'Хиёбони марказии боғ',
+    };
+  }
+  if (sx >= 28 && sx <= 68 && sz >= -38 && sz <= 38) {
+    return {
+      zoneRu: 'Восточная площадь',
+      zoneTj: 'Майдони шарқӣ',
+    };
+  }
+  if (sx >= -150 && sx <= 140 && sz >= 108 && sz <= 132) {
+    return {
+      zoneRu: 'Проспект Ташкентский',
+      zoneTj: 'Хиёбони Тошканд',
+    };
+  }
+  if (sx >= 134 && sx <= 190 && sz >= 90 && sz <= 145) {
+    return {
+      zoneRu: 'Кольцевая стела',
+      zoneTj: 'Давраи стелаи хуҷандӣ',
+    };
+  }
+  if (sx >= -138 && sx <= 130 && sz >= -108 && sz <= 108) {
+    return {
+      zoneRu: 'Территория кампуса',
+      zoneTj: 'Ҳудуди шаҳрак',
+    };
+  }
+  return {
+    zoneRu: '17-й мкр., Худжанд',
+    zoneTj: 'Маҳаллаи 17, Хуҷанд',
+  };
+}
+
+/**
+ * Compute real-time remaining distance, turn-by-turn guidance, and arrival state
+ * from user's current site-local [sx, sz] and camera heading to the active route.
+ */
+export function computeLiveRouteProgress(
+  route: CampusRouteResult,
+  userSx: number,
+  userSz: number,
+  destNameRu: string,
+  destNameTj: string
+): {
+  remainingMeters: number;
+  walkMinutes: number;
+  instructionRu: string;
+  instructionTj: string;
+  arrived: boolean;
+} {
+  const pts = route.pointsSite;
+  if (pts.length === 0) {
+    return {
+      remainingMeters: 0,
+      walkMinutes: 0,
+      instructionRu: '',
+      instructionTj: '',
+      arrived: false,
+    };
+  }
+
+  const endPt = pts[pts.length - 1];
+  const distToEnd = Math.hypot(endPt[0] - userSx, endPt[1] - userSz);
+
+  if (distToEnd <= 7.2) {
+    return {
+      remainingMeters: 0,
+      walkMinutes: 0,
+      instructionRu: `Вы прибыли: ${destNameRu}`,
+      instructionTj: `Шумо расидед: ${destNameTj}`,
+      arrived: true,
+    };
+  }
+
+  if (pts.length === 1) {
+    const meters = Math.round(distToEnd);
+    return {
+      remainingMeters: meters,
+      walkMinutes: Math.max(1, Math.round(meters / 75)),
+      instructionRu: `Направляйтесь к ${destNameRu}`,
+      instructionTj: `Ба сӯи ${destNameTj} равед`,
+      arrived: false,
+    };
+  }
+
+  // Find nearest segment along the route polyline
+  let bestSegIdx = 0;
+  let bestProjX = pts[0][0];
+  let bestProjZ = pts[0][1];
+  let bestDistSq = Infinity;
+
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [ax, az] = pts[i];
+    const [bx, bz] = pts[i + 1];
+    const abx = bx - ax;
+    const abz = bz - az;
+    const lenSq = abx * abx + abz * abz;
+    const t =
+      lenSq > 0.0001
+        ? Math.max(
+            0,
+            Math.min(1, ((userSx - ax) * abx + (userSz - az) * abz) / lenSq)
+          )
+        : 0;
+    const px = ax + abx * t;
+    const pz = az + abz * t;
+    const dSq = (userSx - px) * (userSx - px) + (userSz - pz) * (userSz - pz);
+    if (dSq < bestDistSq) {
+      bestDistSq = dSq;
+      bestSegIdx = i;
+      bestProjX = px;
+      bestProjZ = pz;
+    }
+  }
+
+  // Sum remaining polyline length from projection to destination
+  let remaining = Math.hypot(
+    pts[bestSegIdx + 1][0] - bestProjX,
+    pts[bestSegIdx + 1][1] - bestProjZ
+  );
+  for (let i = bestSegIdx + 1; i < pts.length - 1; i++) {
+    remaining += Math.hypot(
+      pts[i + 1][0] - pts[i][0],
+      pts[i + 1][1] - pts[i][1]
+    );
+  }
+  const offRouteDist = Math.sqrt(bestDistSq);
+  if (offRouteDist > 12) {
+    remaining += offRouteDist;
+  }
+
+  const remainingMeters = Math.max(1, Math.round(remaining));
+  const walkMinutes = Math.max(1, Math.round(remainingMeters / 75));
+
+  // Turn hint based on next corner angle
+  let instructionRu = `Прямо по маршруту к ${destNameRu}`;
+  let instructionTj = `Рост бо масир ба сӯи ${destNameTj}`;
+
+  if (offRouteDist > 18) {
+    instructionRu = `Вернитесь на подсвеченную тропу к ${destNameRu}`;
+    instructionTj = `Ба хатти равшан ба сӯи ${destNameTj} баргардед`;
+  } else if (bestSegIdx + 2 < pts.length) {
+    const p0 = pts[bestSegIdx];
+    const p1 = pts[bestSegIdx + 1];
+    const p2 = pts[bestSegIdx + 2];
+    const distToCorner = Math.hypot(p1[0] - userSx, p1[1] - userSz);
+    if (distToCorner < 16) {
+      const v1x = p1[0] - p0[0];
+      const v1z = p1[1] - p0[1];
+      const v2x = p2[0] - p1[0];
+      const v2z = p2[1] - p1[1];
+      const cross = v1x * v2z - v1z * v2x;
+      const dot = v1x * v2x + v1z * v2z;
+      const angle = Math.atan2(cross, dot);
+      if (angle > 0.45) {
+        instructionRu = `Через ${Math.round(distToCorner)} м поверните направо`;
+        instructionTj = `Пас аз ${Math.round(distToCorner)} м ба рост гардед`;
+      } else if (angle < -0.45) {
+        instructionRu = `Через ${Math.round(distToCorner)} м поверните налево`;
+        instructionTj = `Пас аз ${Math.round(distToCorner)} м ба чап гардед`;
+      }
+    }
+  } else if (remainingMeters < 22) {
+    instructionRu = `Вход в ${destNameRu} впереди (${remainingMeters} м)`;
+    instructionTj = `Даромадгоҳи ${destNameTj} дар пеш (${remainingMeters} м)`;
+  }
+
+  return {
+    remainingMeters,
+    walkMinutes,
+    instructionRu,
+    instructionTj,
+    arrived: false,
+  };
+}
+
