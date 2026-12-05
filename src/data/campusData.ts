@@ -66,6 +66,53 @@ function makeBuildingCoords(sx: number, sz: number) {
   return { localPos, lat: geo.lat, lng: geo.lng };
 }
 
+export const BUILDING_SHARE_SLUGS: Record<string, string> = {
+  rectorate: 'main',
+  northeast_main_hall: 'building2',
+  building_5_new: 'library',
+  east_rotunda_hall: 'technopark',
+  south_stadium_pavilion: 'building5',
+  sports_gym: 'sports',
+  main_gate: 'gate',
+  stadium: 'stadium',
+  green_square: 'park',
+};
+
+const SLUG_TO_BUILDING_ID: Record<string, string> = {
+  main: 'rectorate',
+  rectorate: 'rectorate',
+  b1: 'rectorate',
+  building2: 'northeast_main_hall',
+  k2: 'northeast_main_hall',
+  northeast_main_hall: 'northeast_main_hall',
+  library: 'building_5_new',
+  bib: 'building_5_new',
+  building_5_new: 'building_5_new',
+  technopark: 'east_rotunda_hall',
+  tp: 'east_rotunda_hall',
+  east_rotunda_hall: 'east_rotunda_hall',
+  building5: 'south_stadium_pavilion',
+  k5: 'south_stadium_pavilion',
+  south_stadium_pavilion: 'south_stadium_pavilion',
+  sports: 'sports_gym',
+  sport: 'sports_gym',
+  sports_gym: 'sports_gym',
+  gate: 'main_gate',
+  main_gate: 'main_gate',
+  stadium: 'stadium',
+  park: 'green_square',
+  green_square: 'green_square',
+};
+
+export function getBuildingShareSlug(buildingId: string): string {
+  return BUILDING_SHARE_SLUGS[buildingId] ?? buildingId;
+}
+
+export function resolveBuildingIdFromSlug(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  return SLUG_TO_BUILDING_ID[raw.trim().toLowerCase()] ?? null;
+}
+
 export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
   {
     id: 'rectorate',

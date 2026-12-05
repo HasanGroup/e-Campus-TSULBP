@@ -14,7 +14,17 @@ export type LightingMode = 'morning' | 'day' | 'midday' | 'sunset' | 'night';
 
 export interface LayerVisibility {
   buildingLabels: boolean;
-  miniMap: boolean;
+  radar: boolean;
+}
+
+export interface VirtualInputState {
+  moveX: number;
+  moveY: number;
+  vertical: number;
+  sprint: boolean;
+  lookDx: number;
+  lookDy: number;
+  jumpQueue: number;
 }
 
 export interface PlayerTelemetry {

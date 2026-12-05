@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Check,
   Compass,
   ExternalLink,
   Globe,
+  Link2,
   Loader2,
   Route,
   X,
 } from 'lucide-react';
+import { getBuildingShareSlug } from '../data/campusData';
 import type {
   AppLanguage,
   CampusBuildingMeta,
@@ -33,6 +36,7 @@ export const BuildingInspector: React.FC<BuildingInspectorProps> = ({
     null
   );
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
   const isRu = lang === 'ru';
 
   // Reset search state when switching buildings
@@ -40,7 +44,28 @@ export const BuildingInspector: React.FC<BuildingInspectorProps> = ({
     setSearching(false);
     setSearchResult(null);
     setSearchError(null);
+    setCopied(false);
   }, [building.id]);
+
+  const handleCopyBuildingLink = async () => {
+    const slug = getBuildingShareSlug(building.id);
+    const shareUrl = `${window.location.origin}${window.location.pathname}#building=${slug}`;
+    window.history.replaceState(null, '', `#building=${slug}`);
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = shareUrl;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopied(true);
+    window.setTimeout(() => setCopied(false), 2000);
+  };
 
   const handleLiveSearch = async () => {
     setSearching(true);
@@ -99,7 +124,7 @@ export const BuildingInspector: React.FC<BuildingInspectorProps> = ({
   return (
     <aside
       aria-label={isRu ? 'Карточка объекта' : 'Маълумоти бино'}
-      className="w-[340px] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-175px)] flex flex-col rounded-lg border border-white/15 bg-[rgba(15,23,42,0.94)] text-slate-100 shadow-2xl overflow-hidden"
+      className="w-[340px] max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-165px)] flex flex-col rounded-lg border border-white/15 bg-[rgba(15,23,42,0.94)] text-slate-100 shadow-2xl overflow-hidden"
     >
       {/* Card Header */}
       <div className="px-4 pt-3.5 pb-3 border-b border-white/10 flex items-start justify-between gap-3">
@@ -194,20 +219,44 @@ export const BuildingInspector: React.FC<BuildingInspectorProps> = ({
               </span>
             </button>
           </div>
-          {onRouteToBuilding && building.id !== 'main_gate' && (
+          <div className="flex flex-wrap items-center gap-2">
+            {onRouteToBuilding && building.id !== 'main_gate' && (
+              <button
+                type="button"
+                onClick={() => onRouteToBuilding(building)}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-200 font-medium text-xs transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Route className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+                <span>
+                  {isRu ? 'Маршрут' : 'Масир'}
+                </span>
+              </button>
+            )}
             <button
               type="button"
-              onClick={() => onRouteToBuilding(building)}
-              className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 text-sky-200 font-medium text-xs transition-colors whitespace-nowrap cursor-pointer"
+              onClick={handleCopyBuildingLink}
+              className={`flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-md border font-medium text-xs transition-colors whitespace-nowrap cursor-pointer ${
+                copied
+                  ? 'bg-emerald-500/20 border-emerald-400/50 text-emerald-200'
+                  : 'bg-slate-900 hover:bg-slate-800 border-white/15 text-slate-200'
+              }`}
             >
-              <Route className="w-3.5 h-3.5 text-sky-400 shrink-0" />
+              {copied ? (
+                <Check className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+              ) : (
+                <Link2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              )}
               <span>
-                {isRu
-                  ? 'Проложить маршрут от Главных ворот'
-                  : 'Сохтани масир аз Дарвозаи асосӣ'}
+                {copied
+                  ? isRu
+                    ? 'Ссылка скопирована'
+                    : 'Пайванд нусха шуд'
+                  : isRu
+                    ? 'Скопировать ссылку'
+                    : 'Нусхаи пайванд'}
               </span>
             </button>
-          )}
+          </div>
         </div>
 
         {/* Live Google Search Grounded Results */}

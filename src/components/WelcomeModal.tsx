@@ -5,6 +5,7 @@ import {
   Compass,
   ExternalLink,
   GraduationCap,
+  ShieldCheck,
   Sparkles,
   UserCheck,
   X,
@@ -15,6 +16,7 @@ interface WelcomeModalProps {
   isOpen: boolean;
   lang: AppLanguage;
   onChangeLang: (lang: AppLanguage) => void;
+  onOpenLegal?: () => void;
   onClose: () => void;
 }
 
@@ -22,6 +24,7 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
   isOpen,
   lang,
   onChangeLang,
+  onOpenLegal,
   onClose,
 }) => {
   useEffect(() => {
@@ -46,7 +49,7 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
       aria-labelledby="welcome-modal-title"
       className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80"
     >
-      <div className="relative w-full max-w-2xl max-h-[90vh] flex flex-col rounded-xl border border-white/15 bg-[rgba(11,18,34,0.97)] text-slate-100 shadow-2xl overflow-hidden">
+      <div className="relative w-full max-w-2xl max-h-[90dvh] flex flex-col rounded-xl border border-white/15 bg-[rgba(11,18,34,0.97)] text-slate-100 shadow-2xl overflow-hidden">
         {/* Top Accent Strip */}
         <div className="h-1 w-full bg-gradient-to-r from-amber-500 via-sky-400 to-emerald-400 shrink-0" />
 
@@ -225,16 +228,32 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
         </div>
 
         {/* Footer CTA */}
-        <div className="px-5 py-3.5 border-t border-white/10 bg-slate-950/70 flex items-center justify-between gap-3 shrink-0">
-          <span className="text-[11px] text-slate-400 font-mono-tabular">
-            {isRu
-              ? 'Нажмите на любой корпус в 3D для информации'
-              : 'Барои маълумот ба дилхоҳ бино дар 3D пахш кунед'}
-          </span>
+        <div className="px-5 py-3.5 border-t border-white/10 bg-slate-950/70 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          {onOpenLegal ? (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                onOpenLegal();
+              }}
+              className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 hover:text-amber-300 underline cursor-pointer"
+            >
+              <ShieldCheck className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span>
+                {isRu
+                  ? 'Правовая информация и обратная связь'
+                  : 'Маълумоти ҳуқуқӣ ва робита'}
+              </span>
+            </button>
+          ) : (
+            <span className="text-[11px] text-slate-400 font-mono-tabular">
+              © 2026 Hasan Group
+            </span>
+          )}
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer ml-auto"
           >
             <span>{isRu ? 'Войти в кампус' : 'Ворид шудан ба донишгоҳ'}</span>
             <ArrowRight className="w-3.5 h-3.5" />

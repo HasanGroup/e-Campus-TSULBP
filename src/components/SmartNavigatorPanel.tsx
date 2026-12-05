@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from 'react';
 import {
   ArrowLeftRight,
+  Check,
   Clock,
   Footprints,
+  Link2,
   MapPin,
   Navigation,
   Route,
@@ -10,7 +12,7 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import { CAMPUS_BUILDINGS } from '../data/campusData';
+import { CAMPUS_BUILDINGS, getBuildingShareSlug } from '../data/campusData';
 import {
   CAMPUS_LOCATOR_ITEMS,
   WALKWAY_NODES,
@@ -58,7 +60,29 @@ export const SmartNavigatorPanel: React.FC<SmartNavigatorPanelProps> = ({
   onClose,
 }) => {
   const [query, setQuery] = useState('');
+  const [copiedLocator, setCopiedLocator] = useState(false);
   const isRu = lang === 'ru';
+
+  const handleCopyLocatorLink = async (buildingId: string, locatorId: string) => {
+    const slug = getBuildingShareSlug(buildingId);
+    const hash = `#building=${slug}&locator=${locatorId}`;
+    const url = `${window.location.origin}${window.location.pathname}${hash}`;
+    window.history.replaceState(null, '', hash);
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      const ta = document.createElement('textarea');
+      ta.value = url;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+    }
+    setCopiedLocator(true);
+    window.setTimeout(() => setCopiedLocator(false), 1800);
+  };
 
   const routableBuildings = useMemo(() => {
     const validIds = new Set(
@@ -135,7 +159,7 @@ export const SmartNavigatorPanel: React.FC<SmartNavigatorPanelProps> = ({
   return (
     <aside
       aria-label={isRu ? 'Умный навигатор кампуса' : 'Навигатори оқилонаи шаҳрак'}
-      className="fixed top-16 left-3 z-20 w-[348px] max-w-[calc(100vw-1.5rem)] max-h-[calc(100vh-175px)] flex flex-col rounded-lg border border-white/15 bg-[rgba(11,18,34,0.94)] text-slate-100 shadow-2xl overflow-hidden"
+      className="fixed top-16 left-3 z-20 w-[348px] max-w-[calc(100vw-1.5rem)] max-h-[calc(100dvh-160px)] flex flex-col rounded-lg border border-white/15 bg-[rgba(11,18,34,0.95)] text-slate-100 shadow-2xl overflow-hidden"
     >
       {/* Header + Tabs */}
       <div className="px-3.5 pt-3 pb-2.5 border-b border-white/10 space-y-2.5">
@@ -260,10 +284,37 @@ export const SmartNavigatorPanel: React.FC<SmartNavigatorPanelProps> = ({
                 </span>
               </div>
               {activeRoute && (
-                <div className="text-[10.5px] text-sky-300 font-mono-tabular pt-0.5 border-t border-white/10">
-                  {isRu
-                    ? `Путь от Главных ворот: ~${activeRoute.distanceMeters} м · ${activeRoute.walkMinutes} мин`
-                    : `Масир аз Дарвозаи асосӣ: ~${activeRoute.distanceMeters} м · ${activeRoute.walkMinutes} дақ`}
+                <div className="flex items-center justify-between gap-2 text-[10.5px] text-sky-300 font-mono-tabular pt-1.5 border-t border-white/10">
+                  <span className="truncate">
+                    {isRu
+                      ? `~${activeRoute.distanceMeters} м · ${activeRoute.walkMinutes} мин`
+                      : `~${activeRoute.distanceMeters} м · ${activeRoute.walkMinutes} дақ`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleCopyLocatorLink(
+                        selectedLocator.buildingId,
+                        selectedLocator.id
+                      )
+                    }
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-white/15 text-slate-200 shrink-0 cursor-pointer"
+                  >
+                    {copiedLocator ? (
+                      <Check className="w-3 h-3 text-emerald-400" />
+                    ) : (
+                      <Link2 className="w-3 h-3 text-amber-400" />
+                    )}
+                    <span>
+                      {copiedLocator
+                        ? isRu
+                          ? 'Скопировано'
+                          : 'Нусха шуд'
+                        : isRu
+                          ? 'Скопировать ссылку'
+                          : 'Нусхаи пайванд'}
+                    </span>
+                  </button>
                 </div>
               )}
             </div>

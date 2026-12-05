@@ -28,6 +28,7 @@ import {
   resolveWalkCollision,
 } from '../three/campusCollision';
 import { TextureRegistry } from '../three/textures';
+import { campusAudio } from '../services/campusAudio';
 import type {
   AppLanguage,
   CampusRouteResult,
@@ -36,6 +37,7 @@ import type {
   PlayerTelemetry,
   ProjectedLabel,
   RouteLiveProgress,
+  VirtualInputState,
 } from '../types/campus';
 
 interface CampusViewportProps {
@@ -54,6 +56,7 @@ interface CampusViewportProps {
     target: [number, number, number];
     nonce: number;
   } | null;
+  virtualInputRef?: React.MutableRefObject<VirtualInputState>;
   onSelectBuilding: (id: string | null) => void;
   onCameraTargetChange: (coords: { lat: number; lng: number }) => void;
   onTelemetryChange?: (telemetry: PlayerTelemetry) => void;
@@ -464,6 +467,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   selectedBuildingId,
   activeRoute,
   cameraCommand,
+  virtualInputRef,
   onSelectBuilding,
   onCameraTargetChange,
   onTelemetryChange,
@@ -565,6 +569,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareWebGL();
+    const isMobileDevice =
+      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+      window.innerWidth < 768 ||
+      window.matchMedia('(pointer: coarse)').matches;
+    const usePostProcessing = !isSoftwareGl && !isMobileDevice;
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
@@ -590,13 +599,14 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     });
     renderer.setSize(width, height);
     renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2)
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.5 : 2)
     );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = currentLighting.exposure;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.domElement.style.touchAction = 'none';
 
     container.appendChild(renderer.domElement);
 
@@ -683,7 +693,8 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     );
     sunLight.position.copy(currentLighting.sunPos);
     sunLight.castShadow = !isSoftwareGl;
-    sunLight.shadow.mapSize.set(2048, 2048);
+    const shadowSize = isMobileDevice ? 1024 : 2048;
+    sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     sunLight.shadow.camera.near = 15;
     sunLight.shadow.camera.far = 650;
     sunLight.shadow.camera.left = -230;
@@ -949,12 +960,12 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     visibilitySyncRef.current = syncVisibilityAndSelection;
     syncVisibilityAndSelection();
 
-    // Post-processing Composer with Subtle Bloom on GPU (bypassed on software WebGL)
+    // Post-processing Composer with Subtle Bloom on Desktop GPU (bypassed on software WebGL & mobile for smooth 60 FPS)
     let composer: EffectComposer | null = null;
     let renderPass: RenderPass | null = null;
     let bloomPass: UnrealBloomPass | null = null;
     let outputPass: OutputPass | null = null;
-    if (!isSoftwareGl) {
+    if (usePostProcessing) {
       composer = new EffectComposer(renderer);
       renderPass = new RenderPass(scene, camera);
       bloomPass = new UnrealBloomPass(
@@ -1013,6 +1024,8 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     let walkYaw = CAMPUS_TILT_RAD;
     let walkPitch = -0.04;
     let walkFeetY = 0.24;
+    let walkVelY = 0;
+    let walkHeightOffset = 0;
     let droneYaw = CAMPUS_TILT_RAD - 0.35;
     let dronePitch = -0.22;
     let droneBank = 0;
@@ -1030,6 +1043,8 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         const spawnSx = -65.5;
         const spawnSz = 42.0;
         walkFeetY = getWalkGroundHeight(campusArtifacts.spatial, spawnSx, spawnSz);
+        walkVelY = 0;
+        walkHeightOffset = 0;
         const startPos = siteVecToWorld(spawnSx, walkFeetY + 1.72, spawnSz);
         camera.position.set(startPos[0], startPos[1], startPos[2]);
         walkYaw = CAMPUS_TILT_RAD;
@@ -1217,6 +1232,13 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       if (!container) return;
       const w = container.clientWidth || window.innerWidth;
       const h = container.clientHeight || window.innerHeight;
+      const mobileNow =
+        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
+        w < 768 ||
+        window.matchMedia('(pointer: coarse)').matches;
+      renderer.setPixelRatio(
+        isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, mobileNow ? 1.5 : 2)
+      );
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -1346,8 +1368,24 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         camera.position.x,
         camera.position.z
       );
+      const distFountain = Math.hypot(playerSx - -94, playerSz - 44);
+      const fountainProximity = Math.max(0, 1 - distFountain / 45);
+      campusAudio.updateEnvironment(curHour, fountainProximity);
+
+      const vInput = virtualInputRef?.current;
 
       if (navModeRef.current === 'walk') {
+        if (vInput && (vInput.lookDx !== 0 || vInput.lookDy !== 0)) {
+          walkYaw -= vInput.lookDx * 0.0052;
+          walkPitch = THREE.MathUtils.clamp(
+            walkPitch - vInput.lookDy * 0.0044,
+            -Math.PI / 2.6,
+            Math.PI / 2.6
+          );
+          vInput.lookDx = 0;
+          vInput.lookDy = 0;
+        }
+
         _walkForward.set(-Math.sin(walkYaw), 0, -Math.cos(walkYaw));
         _walkRight.set(Math.cos(walkYaw), 0, -Math.sin(walkYaw));
         _walkMove.set(0, 0, 0);
@@ -1365,15 +1403,43 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           _walkMove.sub(_walkRight);
         }
 
-        const isMoving = _walkMove.lengthSq() > 0.001;
+        if (vInput) {
+          if (Math.abs(vInput.moveY) > 0.08) {
+            _walkMove.addScaledVector(_walkForward, vInput.moveY);
+          }
+          if (Math.abs(vInput.moveX) > 0.08) {
+            _walkMove.addScaledVector(_walkRight, vInput.moveX);
+          }
+        }
+
+        const wantJump =
+          pressedKeys.has('Space') || (vInput !== undefined && vInput.jumpQueue > 0);
+        if (wantJump && walkHeightOffset <= 0.02) {
+          walkVelY = 6.2;
+        }
+        if (vInput) {
+          vInput.jumpQueue = 0;
+        }
+        if (walkHeightOffset > 0 || walkVelY > 0) {
+          walkVelY -= 17.5 * dt;
+          walkHeightOffset += walkVelY * dt;
+          if (walkHeightOffset < 0) {
+            walkHeightOffset = 0;
+            walkVelY = 0;
+          }
+        }
+
+        const isMoving = _walkMove.lengthSq() > 0.004;
+        const isSprinting =
+          pressedKeys.has('ShiftLeft') ||
+          pressedKeys.has('ShiftRight') ||
+          Boolean(vInput?.sprint);
         let finalSx = playerSx;
         let finalSz = playerSz;
 
         if (isMoving) {
-          const speed =
-            pressedKeys.has('ShiftLeft') || pressedKeys.has('ShiftRight')
-              ? 13.5
-              : 6.8;
+          const mag = Math.min(1, _walkMove.length());
+          const speed = (isSprinting ? 13.5 : 6.8) * mag;
           currentSpeedKmh = speed * 3.6;
           _walkMove.normalize().multiplyScalar(speed * dt);
           const [targetSx, targetSz] = worldToSite(
@@ -1389,6 +1455,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
             walkFeetY,
             0.46
           );
+          if (walkHeightOffset <= 0.02 && mag > 0.2) {
+            campusAudio.triggerFootstep(isSprinting);
+          }
         } else {
           currentSpeedKmh = 0;
         }
@@ -1401,10 +1470,22 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         walkFeetY = THREE.MathUtils.damp(walkFeetY, targetFeetY, 14.0, dt);
 
         const [wx, wz] = siteToWorld(finalSx, finalSz);
-        const bob = isMoving ? Math.sin(elapsed * 9.5) * 0.045 : 0;
-        camera.position.set(wx, walkFeetY + 1.72 + bob, wz);
+        const bob =
+          isMoving && walkHeightOffset <= 0.02 ? Math.sin(elapsed * 9.5) * 0.045 : 0;
+        camera.position.set(wx, walkFeetY + walkHeightOffset + 1.72 + bob, wz);
         camera.rotation.set(walkPitch, walkYaw, 0, 'YXZ');
       } else if (navModeRef.current === 'drone') {
+        if (vInput && (vInput.lookDx !== 0 || vInput.lookDy !== 0)) {
+          droneYaw -= vInput.lookDx * 0.0048;
+          dronePitch = THREE.MathUtils.clamp(
+            dronePitch - vInput.lookDy * 0.0042,
+            -Math.PI / 2.3,
+            Math.PI / 4
+          );
+          vInput.lookDx = 0;
+          vInput.lookDy = 0;
+        }
+
         if (pressedKeys.has('KeyQ')) droneYaw += 1.55 * dt;
         if (pressedKeys.has('KeyE')) droneYaw -= 1.55 * dt;
 
@@ -1431,18 +1512,38 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           thrustStrafe -= 1;
         }
 
+        if (vInput) {
+          if (Math.abs(vInput.moveY) > 0.08) {
+            _droneTargetVel.addScaledVector(_walkForward, vInput.moveY);
+            thrustFwd += vInput.moveY;
+          }
+          if (Math.abs(vInput.moveX) > 0.08) {
+            _droneTargetVel.addScaledVector(_walkRight, vInput.moveX);
+            thrustStrafe += vInput.moveX;
+          }
+        }
+
         const horizLen = Math.hypot(_droneTargetVel.x, _droneTargetVel.z);
         const maxSpeed =
-          pressedKeys.has('ShiftLeft') || pressedKeys.has('ShiftRight')
+          pressedKeys.has('ShiftLeft') ||
+          pressedKeys.has('ShiftRight') ||
+          Boolean(vInput?.sprint)
             ? 34
             : 18;
         if (horizLen > 0.001) {
-          _droneTargetVel.x = (_droneTargetVel.x / horizLen) * maxSpeed;
-          _droneTargetVel.z = (_droneTargetVel.z / horizLen) * maxSpeed;
+          const scale = Math.min(1, horizLen);
+          _droneTargetVel.x = (_droneTargetVel.x / horizLen) * maxSpeed * scale;
+          _droneTargetVel.z = (_droneTargetVel.z / horizLen) * maxSpeed * scale;
         }
 
-        if (pressedKeys.has('Space')) _droneTargetVel.y += 12;
-        if (pressedKeys.has('KeyC') || pressedKeys.has('ControlLeft')) {
+        if (pressedKeys.has('Space') || (vInput && vInput.vertical > 0.1)) {
+          _droneTargetVel.y += 12;
+        }
+        if (
+          pressedKeys.has('KeyC') ||
+          pressedKeys.has('ControlLeft') ||
+          (vInput && vInput.vertical < -0.1)
+        ) {
           _droneTargetVel.y -= 12;
         }
 
@@ -1472,9 +1573,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         );
 
         const targetBank =
-          -thrustStrafe * 0.13 +
+          -THREE.MathUtils.clamp(thrustStrafe, -1, 1) * 0.13 +
           (pressedKeys.has('KeyQ') ? 0.09 : pressedKeys.has('KeyE') ? -0.09 : 0);
-        const targetForwardTilt = -thrustFwd * 0.075;
+        const targetForwardTilt = -THREE.MathUtils.clamp(thrustFwd, -1, 1) * 0.075;
         droneBank = THREE.MathUtils.damp(droneBank, targetBank, 6.5, dt);
         droneTiltPitch = THREE.MathUtils.damp(
           droneTiltPitch,
@@ -1763,7 +1864,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         }
       }
 
-      if (composer && !isSoftwareGl) {
+      if (composer && usePostProcessing) {
         composer.render();
       } else {
         renderer.render(scene, camera);
@@ -1906,21 +2007,21 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   }, []);
 
   return (
-    <div className="relative w-full h-full overflow-hidden">
+    <div className="relative w-full h-full overflow-hidden touch-none">
       {/* Isolated WebGL mount container */}
-      <div ref={mountRef} className="w-full h-full" />
+      <div ref={mountRef} className="w-full h-full touch-none" />
 
       {/* First-Person Walk Mode HUD Bar */}
       {navigationMode === 'walk' && !photoMode && (
-        <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-20">
-          <div className="pointer-events-auto flex items-center gap-3 rounded-lg border border-amber-400/35 bg-[rgba(15,23,42,0.92)] px-3.5 py-1.5 text-xs text-slate-200 shadow-xl">
+        <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-20 max-w-[94vw]">
+          <div className="pointer-events-auto flex items-center gap-2.5 sm:gap-3 rounded-lg border border-amber-400/35 bg-[rgba(15,23,42,0.92)] px-3 py-1.5 text-xs text-slate-200 shadow-xl">
             <span className="font-semibold text-amber-300 whitespace-nowrap">
               {lang === 'ru' ? 'Прогулка' : 'Сайругашт'}
             </span>
-            <span className="text-slate-300 hidden sm:inline whitespace-nowrap">
+            <span className="text-slate-300 hidden md:inline whitespace-nowrap">
               {lang === 'ru'
-                ? 'WASD / Стрелки · Shift бег · Мышь обзор · Вход в Главный, 2-й, 5-й, Библиотеку, Технопарк и Спортзал'
-                : 'WASD / Тирҳо · Shift давидан · Муш нигоҳ · Воридшавӣ ба биноҳо кушода аст'}
+                ? 'WASD · Space прыжок · Shift бег · Мышь обзор · Открытые входы в корпуса'
+                : 'WASD · Space ҷаҳиш · Shift давидан · Муш нигоҳ'}
             </span>
             <button
               type="button"

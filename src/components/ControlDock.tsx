@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   Camera,
   ChevronDown,
@@ -6,11 +6,12 @@ import {
   Compass,
   Footprints,
   Layers,
-  Map as MapIcon,
   Moon,
   Navigation2,
   Play,
+  Radar,
   ScanLine,
+  SlidersHorizontal,
   Square,
   Sun,
   Sunrise,
@@ -66,6 +67,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
   layers,
   onToggleLayer,
 }) => {
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const isRu = lang === 'ru';
 
   const lightingPresets: Array<{
@@ -82,13 +84,204 @@ export const ControlDock: React.FC<ControlDockProps> = ({
   ];
 
   return (
-    <div className="pointer-events-none fixed bottom-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center max-w-[min(1180px,97vw)]">
-      {/* Collapse / Expand Handle */}
+    <div
+      style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
+      className="pointer-events-none fixed bottom-2 sm:bottom-3 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center w-[calc(100vw-1rem)] sm:w-auto max-w-[min(1180px,97vw)]"
+    >
+      {/* Mobile Expandable Drawer (Camera Presets + Solar Lighting & Slider) */}
+      {mobileDrawerOpen && (
+        <div className="md:hidden pointer-events-auto mb-1.5 w-full rounded-lg border border-white/15 bg-[rgba(15,23,42,0.96)] p-2.5 shadow-2xl space-y-2.5">
+          {/* Presets row */}
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar pb-0.5">
+            <Camera className="w-3.5 h-3.5 text-slate-400 shrink-0 mr-1" />
+            {CAMERA_PRESETS.map((preset) => {
+              const active =
+                navigationMode === 'orbit' &&
+                !autoTourActive &&
+                activePreset === preset.id;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectPreset(preset.id);
+                    setMobileDrawerOpen(false);
+                  }}
+                  className={`px-2.5 py-1.5 rounded text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'bg-amber-500 text-slate-950 font-semibold'
+                      : 'bg-slate-900/90 border border-white/10 text-slate-200'
+                  }`}
+                >
+                  {isRu ? preset.shortLabelRu : preset.shortLabelTj}
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Lighting quick presets */}
+          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+            {lightingPresets.map(({ id, labelRu, labelTj, icon: Icon }) => {
+              const active = lightingMode === id;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => onSelectLighting(id)}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+                    active
+                      ? 'bg-sky-500 text-slate-950 font-semibold'
+                      : 'bg-slate-900/90 border border-white/10 text-slate-300'
+                  }`}
+                >
+                  <Icon className="w-3 h-3 shrink-0" />
+                  <span>{isRu ? labelRu : labelTj}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Time-of-day slider */}
+          <div className="flex items-center gap-2">
+            <span className="text-[10.5px] text-slate-400 font-mono-tabular">
+              06:00
+            </span>
+            <input
+              type="range"
+              min={6}
+              max={24}
+              step={0.1}
+              value={timeOfDay}
+              aria-label={
+                isRu ? 'Время суток (06:00 – 24:00)' : 'Вақти рӯз (06:00 – 24:00)'
+              }
+              onChange={(e) => onChangeTimeOfDay(parseFloat(e.target.value))}
+              className="flex-1 h-2 accent-amber-400 bg-slate-800 rounded-lg cursor-pointer"
+            />
+            <span className="px-2 py-0.5 rounded bg-slate-950 border border-white/15 text-[11px] font-semibold text-amber-300 font-mono-tabular">
+              {formatTimeHours(timeOfDay)}
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Compact Horizontal Scrollable Control Strip (< md) */}
+      <div className="md:hidden pointer-events-auto w-full rounded-lg border border-white/15 bg-[rgba(15,23,42,0.95)] px-2 py-1.5 shadow-2xl flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        <button
+          type="button"
+          onClick={() => onChangeNavigationMode('orbit')}
+          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+            navigationMode === 'orbit' && !autoTourActive
+              ? 'bg-amber-500 text-slate-950'
+              : 'bg-slate-900/90 border border-white/10 text-slate-200'
+          }`}
+        >
+          <Compass className="w-3.5 h-3.5 shrink-0" />
+          <span>{isRu ? 'Обзор' : 'Намоиш'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onChangeNavigationMode('walk')}
+          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+            navigationMode === 'walk'
+              ? 'bg-emerald-500 text-slate-950'
+              : 'bg-slate-900/90 border border-white/10 text-slate-200'
+          }`}
+        >
+          <Footprints className="w-3.5 h-3.5 shrink-0" />
+          <span>{isRu ? 'Прогулка' : 'Сайругашт'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onChangeNavigationMode('drone')}
+          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+            navigationMode === 'drone'
+              ? 'bg-sky-400 text-slate-950'
+              : 'bg-slate-900/90 border border-white/10 text-slate-200'
+          }`}
+        >
+          <Navigation2 className="w-3.5 h-3.5 shrink-0" />
+          <span>{isRu ? 'Дрон' : 'Дрон'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleXrayMode}
+          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+            xrayMode
+              ? 'bg-cyan-400 text-slate-950'
+              : 'bg-slate-900/90 border border-cyan-400/35 text-cyan-200'
+          }`}
+        >
+          <ScanLine className="w-3.5 h-3.5 shrink-0" />
+          <span>{isRu ? '3D-скан' : 'Скан'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleAutoTour}
+          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+            autoTourActive
+              ? 'bg-rose-500 text-white'
+              : 'bg-sky-500/15 border border-sky-400/40 text-sky-200'
+          }`}
+        >
+          {autoTourActive ? (
+            <Square className="w-3 h-3 fill-current shrink-0" />
+          ) : (
+            <Play className="w-3 h-3 fill-current shrink-0" />
+          )}
+          <span>{autoTourActive ? (isRu ? 'Стоп' : 'Ист') : isRu ? 'Тур' : 'Тур'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onToggleLayer('radar')}
+          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+            layers.radar
+              ? 'bg-slate-800 border border-amber-400/50 text-amber-200'
+              : 'bg-slate-900/80 border border-white/10 text-slate-400'
+          }`}
+        >
+          <Radar className="w-3.5 h-3.5 shrink-0" />
+          <span>{isRu ? 'Радар' : 'Радар'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onToggleLayer('buildingLabels')}
+          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-[11px] font-medium whitespace-nowrap shrink-0 cursor-pointer ${
+            layers.buildingLabels
+              ? 'bg-slate-800 border border-amber-400/50 text-amber-200'
+              : 'bg-slate-900/80 border border-white/10 text-slate-400'
+          }`}
+        >
+          <Tag className="w-3.5 h-3.5 shrink-0" />
+          <span>{isRu ? 'Метки' : 'Номҳо'}</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setMobileDrawerOpen((v) => !v)}
+          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded border text-[11px] font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+            mobileDrawerOpen
+              ? 'bg-amber-500 border-amber-400 text-slate-950'
+              : 'bg-slate-900 border-white/20 text-slate-100'
+          }`}
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5 shrink-0" />
+          <span>{formatTimeHours(timeOfDay)}</span>
+        </button>
+      </div>
+
+      {/* Desktop Collapse / Expand Handle (md+) */}
       <button
         type="button"
         onClick={onToggleCollapse}
         title={isRu ? 'Скрыть/показать панель (H)' : 'Пинҳон/нишон додани панел (H)'}
-        className="pointer-events-auto mb-1.5 inline-flex items-center gap-1.5 px-3 py-1 rounded-md border border-white/15 bg-[rgba(15,23,42,0.92)] text-[11px] font-medium text-slate-200 hover:text-white hover:border-white/30 transition-colors shadow-lg whitespace-nowrap cursor-pointer"
+        className="hidden md:inline-flex pointer-events-auto mb-1.5 items-center gap-1.5 px-3 py-1 rounded-md border border-white/15 bg-[rgba(15,23,42,0.92)] text-[11px] font-medium text-slate-200 hover:text-white hover:border-white/30 transition-colors shadow-lg whitespace-nowrap cursor-pointer"
       >
         {collapsed ? (
           <>
@@ -103,9 +296,9 @@ export const ControlDock: React.FC<ControlDockProps> = ({
         )}
       </button>
 
-      {/* Main Unified Bottom Dock */}
+      {/* Desktop Main Unified Bottom Dock (md+) */}
       {!collapsed && (
-        <div className="pointer-events-auto w-full rounded-lg border border-white/15 bg-[rgba(15,23,42,0.95)] px-3 py-2 shadow-2xl flex flex-col gap-2">
+        <div className="hidden md:flex pointer-events-auto w-full rounded-lg border border-white/15 bg-[rgba(15,23,42,0.95)] px-3 py-2 shadow-2xl flex-col gap-2">
           {/* Row 1: Camera Presets + Modes (Orbit / Walk / Drone / Tour) + X-Ray Scan + Layers */}
           <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1.5">
             {/* Camera Presets */}
@@ -142,7 +335,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
               </div>
             </div>
 
-            <div className="hidden md:block h-5 w-px bg-white/15" />
+            <div className="h-5 w-px bg-white/15" />
 
             {/* Navigation Mode: Orbit / Walk / FPV Drone + Auto-Tour */}
             <div className="flex items-center gap-1.5">
@@ -182,8 +375,8 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                   onClick={() => onChangeNavigationMode('drone')}
                   title={
                     isRu
-                      ? 'Режим полёта FPV-дрона над кампусом'
-                      : 'Режими парвози дрон дар шаҳрак'
+                      ? 'Режим полёта FPV-дрона (V)'
+                      : 'Режими парвози дрон (V)'
                   }
                   className={`inline-flex items-center gap-1 px-2 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                     navigationMode === 'drone'
@@ -225,7 +418,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
               </button>
             </div>
 
-            <div className="hidden md:block h-5 w-px bg-white/15" />
+            <div className="h-5 w-px bg-white/15" />
 
             {/* Holographic X-Ray / Blueprint Scan + Layer Toggles */}
             <div className="flex items-center gap-1">
@@ -234,8 +427,8 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                 onClick={onToggleXrayMode}
                 title={
                   isRu
-                    ? 'Голографический 3D-скан / рентген этажей'
-                    : 'Сканкунии 3D-голографӣ / рентгени ошёнаҳо'
+                    ? 'Голографический 3D-скан / рентген этажей (X)'
+                    : 'Сканкунии 3D-голографӣ / рентгени ошёнаҳо (X)'
                 }
                 className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md border text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                   xrayMode
@@ -247,7 +440,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                 <span>{isRu ? '3D-скан' : 'Скан 3D'}</span>
               </button>
 
-              <span className="hidden sm:inline-flex items-center text-[11px] text-slate-400 mx-0.5">
+              <span className="inline-flex items-center text-[11px] text-slate-400 mx-0.5">
                 <Layers className="w-3.5 h-3.5" />
               </span>
               {(
@@ -259,10 +452,10 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                     icon: Tag,
                   },
                   {
-                    key: 'miniMap',
+                    key: 'radar',
                     labelRu: 'Радар',
                     labelTj: 'Радар',
-                    icon: MapIcon,
+                    icon: Radar,
                   },
                 ] as const
               ).map(({ key, labelRu, labelTj, icon: Icon }) => {
