@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { CAMPUS_ORIGIN, latLonToLocal } from '../data/campusData';
 
 export class TextureRegistry {
   private textures: THREE.Texture[] = [];
@@ -755,115 +754,222 @@ export function createStuccoWallTexture(
   });
 }
 
-function lonToTileX(lon: number, zoom: number): number {
-  return Math.floor(((lon + 180) / 360) * Math.pow(2, zoom));
-}
-
-function latToTileY(lat: number, zoom: number): number {
-  const rad = (lat * Math.PI) / 180;
-  return Math.floor(
-    ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) *
-      Math.pow(2, zoom)
-  );
-}
-
-function tileXToLon(x: number, zoom: number): number {
-  return (x / Math.pow(2, zoom)) * 360 - 180;
-}
-
-function tileYToLat(y: number, zoom: number): number {
-  const n = Math.PI - (2 * Math.PI * y) / Math.pow(2, zoom);
-  return (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
-}
-
-export interface SatelliteTileOverlay {
-  texture: THREE.CanvasTexture;
-  centerX: number;
-  centerZ: number;
-  widthMeters: number;
-  depthMeters: number;
-}
-
-/**
- * Fetches a 3x3 ESRI World Imagery tile grid centered on [40.3125, 69.6225] at zoom 17
- * and computes its exact meter footprint in Three.js local coordinates.
- */
-export async function loadAlignedSatelliteOverlay(
+export function createMarbleFloorTexture(
   registry: TextureRegistry,
-  maxAnisotropy: number
-): Promise<SatelliteTileOverlay> {
-  const zoom = 17;
-  const centerTx = lonToTileX(CAMPUS_ORIGIN.lng, zoom);
-  const centerTy = latToTileY(CAMPUS_ORIGIN.lat, zoom);
-
-  const radius = 1; // 3x3 tiles (~720m x 720m at zoom 17)
-  const gridCols = radius * 2 + 1;
-  const tileSize = 256;
-
+  maxAnisotropy: number,
+  repeatX = 10,
+  repeatY = 4
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = gridCols * tileSize;
-  canvas.height = gridCols * tileSize;
+  canvas.width = 512;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
 
-  // Warm Khujand satellite base tone if tiles are unavailable offline
-  ctx.fillStyle = '#8b8a7a';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = '#f3efe6';
+  ctx.fillRect(0, 0, 512, 512);
 
-  const westLon = tileXToLon(centerTx - radius, zoom);
-  const eastLon = tileXToLon(centerTx + radius + 1, zoom);
-  const northLat = tileYToLat(centerTy - radius, zoom);
-  const southLat = tileYToLat(centerTy + radius + 1, zoom);
-
-  const [westX, northZ] = latLonToLocal(northLat, westLon);
-  const [eastX, southZ] = latLonToLocal(southLat, eastLon);
-
-  const widthMeters = Math.abs(eastX - westX);
-  const depthMeters = Math.abs(southZ - northZ);
-  const centerX = (westX + eastX) * 0.5;
-  const centerZ = (northZ + southZ) * 0.5;
-
-  const loadTile = (dx: number, dy: number) =>
-    new Promise<void>((resolve) => {
-      const tx = centerTx + dx;
-      const ty = centerTy + dy;
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      const timeout = window.setTimeout(() => resolve(), 4500);
-      img.onload = () => {
-        window.clearTimeout(timeout);
-        ctx.drawImage(
-          img,
-          (dx + radius) * tileSize,
-          (dy + radius) * tileSize,
-          tileSize,
-          tileSize
-        );
-        resolve();
-      };
-      img.onerror = () => {
-        window.clearTimeout(timeout);
-        resolve();
-      };
-      img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${ty}/${tx}`;
-    });
-
-  const tasks: Array<Promise<void>> = [];
-  for (let dy = -radius; dy <= radius; dy++) {
-    for (let dx = -radius; dx <= radius; dx++) {
-      tasks.push(loadTile(dx, dy));
+  const tiles = 4;
+  const sz = 512 / tiles;
+  for (let r = 0; r < tiles; r++) {
+    for (let c = 0; c < tiles; c++) {
+      const shade = ((r * 3 + c * 5) % 4) * 4;
+      ctx.fillStyle = `rgb(${242 - shade}, ${236 - shade}, ${225 - shade})`;
+      ctx.fillRect(c * sz + 2, r * sz + 2, sz - 4, sz - 4);
     }
   }
-  await Promise.all(tasks);
 
-  const texture = finalizeTexture(canvas, registry, maxAnisotropy, {
+  // Subtle golden-grey marble veins
+  ctx.strokeStyle = 'rgba(180, 155, 115, 0.22)';
+  ctx.lineWidth = 1.6;
+  for (let i = 0; i < 18; i++) {
+    ctx.beginPath();
+    const sx = (i * 97) % 512;
+    const sy = (i * 53) % 512;
+    ctx.moveTo(sx, sy);
+    ctx.bezierCurveTo(
+      sx + 35,
+      sy + 20,
+      sx + 70,
+      sy - 15,
+      sx + 115,
+      sy + 28
+    );
+    ctx.stroke();
+  }
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, {
     isColor: true,
+    repeatX,
+    repeatY,
   });
+}
 
-  return {
-    texture,
-    centerX,
-    centerZ,
-    widthMeters,
-    depthMeters,
-  };
+export function createWoodFloorTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number,
+  baseHex = '#c88d55',
+  repeatX = 6,
+  repeatY = 6
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, 512, 512);
+
+  const plankH = 32;
+  const plankW = 128;
+  for (let r = 0; r < 512 / plankH; r++) {
+    const off = (r % 2) * (plankW * 0.5);
+    for (let c = -1; c < 512 / plankW + 1; c++) {
+      const shade = ((r * 7 + c * 11) % 5) * 4 - 8;
+      ctx.fillStyle =
+        shade >= 0
+          ? `rgba(255,245,220,${shade / 200})`
+          : `rgba(60,30,10,${-shade / 200})`;
+      ctx.fillRect(c * plankW + off + 1, r * plankH + 1, plankW - 2, plankH - 2);
+      ctx.strokeStyle = 'rgba(55, 30, 12, 0.28)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(c * plankW + off, r * plankH, plankW, plankH);
+    }
+  }
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, {
+    isColor: true,
+    repeatX,
+    repeatY,
+  });
+}
+
+export function createWhiteboardTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 512, 256);
+
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 504, 248);
+
+  ctx.fillStyle = '#1e3a8a';
+  ctx.font = '700 22px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText('ДДҲБСТ · ЛЕКСИЯ / LECTURE', 34, 52);
+
+  ctx.strokeStyle = '#0284c7';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(34, 68);
+  ctx.lineTo(440, 68);
+  ctx.stroke();
+
+  // Diagram boxes
+  ctx.strokeStyle = '#0f766e';
+  ctx.strokeRect(42, 92, 120, 54);
+  ctx.strokeRect(202, 92, 120, 54);
+  ctx.strokeRect(362, 92, 110, 54);
+  ctx.beginPath();
+  ctx.moveTo(162, 119);
+  ctx.lineTo(202, 119);
+  ctx.moveTo(322, 119);
+  ctx.lineTo(362, 119);
+  ctx.stroke();
+
+  ctx.fillStyle = '#475569';
+  for (let i = 0; i < 3; i++) {
+    ctx.fillRect(42, 174 + i * 20, 290 - i * 45, 7);
+  }
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
+}
+
+export function createBookshelfTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#4a2e1b';
+  ctx.fillRect(0, 0, 512, 512);
+
+  const palette = [
+    '#991b1b',
+    '#1e3a8a',
+    '#065f46',
+    '#b45309',
+    '#581c87',
+    '#0f766e',
+    '#334155',
+    '#be123c',
+  ];
+
+  const rows = 5;
+  const rowH = 512 / rows;
+  for (let r = 0; r < rows; r++) {
+    const baseY = (r + 1) * rowH - 10;
+    let x = 14;
+    let idx = r * 7;
+    while (x < 492) {
+      const bw = 12 + ((idx * 13) % 12);
+      const bh = 58 + ((idx * 17) % 24);
+      ctx.fillStyle = palette[idx % palette.length];
+      ctx.fillRect(x, baseY - bh, bw, bh);
+      ctx.fillStyle = 'rgba(255,255,255,0.22)';
+      ctx.fillRect(x + 2, baseY - bh + 8, bw - 4, 4);
+      x += bw + 2;
+      idx++;
+    }
+    // Shelf plank
+    ctx.fillStyle = '#7c4d2b';
+    ctx.fillRect(0, baseY, 512, 10);
+  }
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
+}
+
+export function createAvenueAsphaltTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number,
+  repeatX = 12,
+  repeatY = 1
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#2d3748';
+  ctx.fillRect(0, 0, 512, 256);
+
+  for (let i = 0; i < 4200; i++) {
+    ctx.fillStyle =
+      i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(15,23,42,0.08)';
+    ctx.fillRect((i * 89) % 512, (i * 149) % 256, 2, 2);
+  }
+
+  // Outer shoulder solid white lines & dashed center line
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.72)';
+  ctx.fillRect(0, 12, 512, 5);
+  ctx.fillRect(0, 239, 512, 5);
+
+  ctx.fillStyle = 'rgba(251, 191, 36, 0.85)';
+  for (let x = 24; x < 512; x += 96) {
+    ctx.fillRect(x, 125, 52, 6);
+  }
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, {
+    isColor: true,
+    repeatX,
+    repeatY,
+  });
 }

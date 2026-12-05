@@ -11,8 +11,6 @@ export type NavigationMode = 'orbit' | 'walk';
 export type LightingMode = 'day' | 'sunset' | 'night';
 
 export interface LayerVisibility {
-  satelliteGround: boolean;
-  osmContext: boolean;
   buildingLabels: boolean;
   miniMap: boolean;
 }
@@ -25,6 +23,7 @@ export interface CampusBuildingMeta {
   nameEn: string;
   category: string;
   stories: number;
+  enterable?: boolean;
   departmentsTj: string[];
   departmentsRu: string[];
   descriptionEn: string;
@@ -48,22 +47,6 @@ export interface CameraPreset {
   shortLabel: string;
   position: [number, number, number];
   target: [number, number, number];
-}
-
-export interface OsmPolygon {
-  id: string;
-  kind: 'building' | 'road' | 'pitch';
-  name?: string;
-  points: Array<[number, number]>; // [x, z] in local meters
-  height?: number;
-  width?: number;
-}
-
-export interface OsmDataset {
-  source: 'overpass' | 'fallback';
-  buildings: OsmPolygon[];
-  roads: OsmPolygon[];
-  fetchedAt: number;
 }
 
 export interface ProjectedLabel {

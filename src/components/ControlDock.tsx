@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Building2,
   Camera,
   ChevronDown,
   ChevronUp,
@@ -9,7 +8,6 @@ import {
   Layers,
   Map as MapIcon,
   Moon,
-  Satellite,
   Sun,
   Sunrise,
   Tag,
@@ -171,16 +169,6 @@ export const ControlDock: React.FC<ControlDockProps> = ({
             </span>
             {(
               [
-                {
-                  key: 'satelliteGround',
-                  label: 'Satellite',
-                  icon: Satellite,
-                },
-                {
-                  key: 'osmContext',
-                  label: 'OSM City',
-                  icon: Building2,
-                },
                 {
                   key: 'buildingLabels',
                   label: 'Labels',

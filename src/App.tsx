@@ -12,17 +12,14 @@ import {
   CAMERA_PRESETS,
   CAMPUS_BUILDINGS,
   CAMPUS_ORIGIN,
-  getFallbackOsmDataset,
   latLonToLocal,
 } from './data/campusData';
-import { fetchCampusOsmData } from './services/overpassService';
 import type {
   CameraPresetId,
   CampusBuildingMeta,
   LayerVisibility,
   LightingMode,
   NavigationMode,
-  OsmDataset,
 } from './types/campus';
 
 export default function App() {
@@ -35,15 +32,9 @@ export default function App() {
     null
   );
   const [layers, setLayers] = useState<LayerVisibility>({
-    satelliteGround: true,
-    osmContext: true,
     buildingLabels: true,
     miniMap: true,
   });
-
-  const [osmData, setOsmData] = useState<OsmDataset>(() =>
-    getFallbackOsmDataset()
-  );
   const [mapCenterCoords, setMapCenterCoords] = useState<{
     lat: number;
     lng: number;
@@ -66,16 +57,6 @@ export default function App() {
       window.removeEventListener('gmp-quota-exceeded', onQuotaExceeded);
   }, []);
 
-  // Fetch real OSM footprints around [40.3125, 69.6225] asynchronously
-  useEffect(() => {
-    let active = true;
-    fetchCampusOsmData().then((data) => {
-      if (active) setOsmData(data);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   // Keyboard shortcuts: 'H' toggles HUD dock, 'F' toggles Walk/Orbit mode
   useEffect(() => {
@@ -183,7 +164,6 @@ export default function App() {
         layers={layers}
         selectedBuildingId={selectedBuildingId}
         cameraCommand={cameraCommand}
-        osmData={osmData}
         onSelectBuilding={setSelectedBuildingId}
         onCameraTargetChange={setMapCenterCoords}
         onExitWalkMode={() => setNavigationMode('orbit')}
@@ -200,11 +180,7 @@ export default function App() {
             <span aria-hidden="true">·</span>
             <span>17th Microdistrict</span>
             <span aria-hidden="true">·</span>
-            <span>
-              {osmData.source === 'overpass'
-                ? 'OSM Live Footprints'
-                : 'Calibrated Campus Plan'}
-            </span>
+            <span>Tashkent Ave · Khujand</span>
           </div>
         </div>
       </header>

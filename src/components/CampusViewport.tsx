@@ -10,23 +10,23 @@ import {
   CAMPUS_BUILDINGS,
   CAMPUS_TILT_RAD,
   localToLatLon,
+  siteToWorld,
   siteVecToWorld,
+  worldToSite,
 } from '../data/campusData';
 import {
   buildCampusArchitecture,
-  buildOsmContextGroup,
   type CampusBuildArtifacts,
 } from '../three/campusBuilders';
 import {
-  TextureRegistry,
-  createArchitecturalBaseTexture,
-  loadAlignedSatelliteOverlay,
-} from '../three/textures';
+  getWalkGroundHeight,
+  resolveWalkCollision,
+} from '../three/campusCollision';
+import { TextureRegistry } from '../three/textures';
 import type {
   LayerVisibility,
   LightingMode,
   NavigationMode,
-  OsmDataset,
   ProjectedLabel,
 } from '../types/campus';
 
@@ -40,7 +40,6 @@ interface CampusViewportProps {
     target: [number, number, number];
     nonce: number;
   } | null;
-  osmData: OsmDataset;
   onSelectBuilding: (id: string | null) => void;
   onCameraTargetChange: (coords: { lat: number; lng: number }) => void;
   onExitWalkMode?: () => void;
@@ -64,9 +63,8 @@ const _walkForward = new THREE.Vector3();
 const _walkRight = new THREE.Vector3();
 const _walkMove = new THREE.Vector3();
 const _orbitLookDir = new THREE.Vector3();
-const _walkerDummy = new THREE.Object3D();
 
-const OVERVIEW_POS = siteVecToWorld(2, 136, 208);
+const OVERVIEW_POS = siteVecToWorld(2, 138, 212);
 const OVERVIEW_TARGET = siteVecToWorld(2, 4, -8);
 
 interface LightingStateSnapshot {
@@ -253,7 +251,6 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   layers,
   selectedBuildingId,
   cameraCommand,
-  osmData,
   onSelectBuilding,
   onCameraTargetChange,
   onExitWalkMode,
@@ -289,7 +286,6 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     target: OVERVIEW_TARGET,
   });
 
-  const osmLayerUpdaterRef = useRef<((data: OsmDataset) => void) | null>(null);
   const visibilitySyncRef = useRef<(() => void) | null>(null);
   const walkModeSyncRef = useRef<((mode: NavigationMode) => void) | null>(null);
 
@@ -301,10 +297,6 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       target: cameraCommand.target,
     };
   }, [cameraCommand]);
-
-  useEffect(() => {
-    osmLayerUpdaterRef.current?.(osmData);
-  }, [osmData]);
 
   useEffect(() => {
     visibilitySyncRef.current?.();
@@ -330,7 +322,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       initialPreset.fogDensity
     );
 
-    const camera = new THREE.PerspectiveCamera(46, width / height, 0.4, 2000);
+    const camera = new THREE.PerspectiveCamera(48, width / height, 0.18, 2200);
     camera.position.set(...OVERVIEW_POS);
 
     const renderer = new THREE.WebGLRenderer({
@@ -382,7 +374,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       },
       uSunGlow: { value: initialPreset.sunGlow },
     };
-    const skyDomeGeo = new THREE.SphereGeometry(950, 32, 16);
+    const skyDomeGeo = new THREE.SphereGeometry(1050, 32, 16);
     const skyDomeMat = new THREE.ShaderMaterial({
       uniforms: skyUniforms,
       side: THREE.BackSide,
@@ -417,7 +409,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     skyDomeMesh.frustumCulled = false;
     scene.add(skyDomeMesh);
 
-    // Lighting Rig (Golden-hour warm key + hemisphere + cool rim)
+    // Lighting Rig
     const hemiLight = new THREE.HemisphereLight(
       initialPreset.hemiSkyHex,
       initialPreset.hemiGroundHex,
@@ -434,11 +426,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     sunLight.castShadow = !isSoftwareGl;
     sunLight.shadow.mapSize.set(2048, 2048);
     sunLight.shadow.camera.near = 15;
-    sunLight.shadow.camera.far = 620;
-    sunLight.shadow.camera.left = -220;
-    sunLight.shadow.camera.right = 220;
-    sunLight.shadow.camera.top = 220;
-    sunLight.shadow.camera.bottom = -220;
+    sunLight.shadow.camera.far = 650;
+    sunLight.shadow.camera.left = -230;
+    sunLight.shadow.camera.right = 230;
+    sunLight.shadow.camera.top = 230;
+    sunLight.shadow.camera.bottom = -230;
     sunLight.shadow.radius = 2.6;
     sunLight.shadow.bias = -0.0004;
     sunLight.shadow.normalBias = 0.02;
@@ -451,7 +443,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     rimLight.position.set(-140, 80, -180);
     scene.add(rimLight);
 
-    // Nighttime plaza & stele accent point lights (site-aligned coordinates)
+    // Nighttime plaza & stele accent point lights (no shadows to respect <= 3 shadow casters)
     const rectorateNightLight = new THREE.PointLight(0xffb74d, 0, 105, 1.6);
     rectorateNightLight.position.set(...siteVecToWorld(-74, 18, 48));
     scene.add(rectorateNightLight);
@@ -461,53 +453,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     scene.add(b5NightLight);
 
     const steleNightLight = new THREE.PointLight(0xffd27d, 0, 85, 1.6);
-    steleNightLight.position.set(...siteVecToWorld(162, 14, 104));
+    steleNightLight.position.set(...siteVecToWorld(162, 14, 117.5));
     scene.add(steleNightLight);
 
-    // Ground Terrain Base Plane (Architectural Base)
-    const baseTerrainGeo = new THREE.PlaneGeometry(1400, 1400);
-    const baseTerrainMat = new THREE.MeshStandardMaterial({
-      map: createArchitecturalBaseTexture(textureRegistry, maxAnisotropy),
-      roughness: 0.94,
-      metalness: 0.02,
-    });
-    const baseTerrainMesh = new THREE.Mesh(baseTerrainGeo, baseTerrainMat);
-    baseTerrainMesh.rotation.x = -Math.PI * 0.5;
-    baseTerrainMesh.position.y = 0;
-    baseTerrainMesh.receiveShadow = true;
-    scene.add(baseTerrainMesh);
-
-    // Satellite Tile Ground Overlay Mesh (async ESRI World Imagery alignment)
-    let satOverlayMesh: THREE.Mesh | null = null;
-    let satOverlayGeo: THREE.PlaneGeometry | null = null;
-    let satOverlayMat: THREE.MeshStandardMaterial | null = null;
-    let disposed = false;
-
-    loadAlignedSatelliteOverlay(textureRegistry, maxAnisotropy).then(
-      (overlay) => {
-        if (disposed) return;
-        satOverlayGeo = new THREE.PlaneGeometry(
-          overlay.widthMeters,
-          overlay.depthMeters
-        );
-        satOverlayMat = new THREE.MeshStandardMaterial({
-          map: overlay.texture,
-          roughness: 0.95,
-          metalness: 0.02,
-          polygonOffset: true,
-          polygonOffsetFactor: -1,
-          polygonOffsetUnits: -1,
-        });
-        satOverlayMesh = new THREE.Mesh(satOverlayGeo, satOverlayMat);
-        satOverlayMesh.rotation.x = -Math.PI * 0.5;
-        satOverlayMesh.position.set(overlay.centerX, 0.03, overlay.centerZ);
-        satOverlayMesh.receiveShadow = true;
-        satOverlayMesh.visible = layersRef.current.satelliteGround;
-        scene.add(satOverlayMesh);
-      }
-    );
-
-    // Hero Campus Architectural Reconstruction
+    // Hero Campus + 17th Microdistrict Architectural Reconstruction
     const campusArtifacts: CampusBuildArtifacts = buildCampusArchitecture(
       textureRegistry,
       maxAnisotropy,
@@ -530,31 +479,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     selectionRing.visible = false;
     scene.add(selectionRing);
 
-    // Surrounding OSM Context Group
-    let currentOsmContext: ReturnType<typeof buildOsmContextGroup> | null = null;
-    const rebuildOsmContext = (dataset: OsmDataset) => {
-      if (currentOsmContext) {
-        scene.remove(currentOsmContext.group);
-        currentOsmContext.dispose();
-      }
-      currentOsmContext = buildOsmContextGroup(
-        dataset,
-        textureRegistry,
-        maxAnisotropy
-      );
-      currentOsmContext.group.visible = layersRef.current.osmContext;
-      scene.add(currentOsmContext.group);
-    };
-    osmLayerUpdaterRef.current = rebuildOsmContext;
-    rebuildOsmContext(osmData);
-
     const syncVisibilityAndSelection = () => {
-      if (satOverlayMesh) {
-        satOverlayMesh.visible = layersRef.current.satelliteGround;
-      }
-      if (currentOsmContext) {
-        currentOsmContext.group.visible = layersRef.current.osmContext;
-      }
       const selId = selectedIdRef.current;
       if (selId) {
         const meta = CAMPUS_BUILDINGS.find((b) => b.id === selId);
@@ -595,18 +520,19 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.06;
     controls.maxPolarAngle = Math.PI / 2.04;
-    controls.minDistance = 14;
-    controls.maxDistance = 460;
+    controls.minDistance = 12;
+    controls.maxDistance = 480;
     controls.update();
 
     controls.addEventListener('start', () => {
       flyStateRef.current.active = false;
     });
 
-    // First-Person Walk Mode State
+    // First-Person Walk Mode State with Real Physics & Collisions
     const pressedKeys = new Set<string>();
     let walkYaw = CAMPUS_TILT_RAD;
     let walkPitch = -0.04;
+    let walkFeetY = 0.24;
     let isDraggingLook = false;
     let prevPointerX = 0;
     let prevPointerY = 0;
@@ -615,10 +541,14 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       if (mode === 'walk') {
         flyStateRef.current.active = false;
         controls.enabled = false;
-        const startPos = siteVecToWorld(11, 1.75, 86);
+        // Spawn cleanly outside Main Gate / Central Promenade facing campus
+        const spawnSx = -65.5;
+        const spawnSz = 42.0;
+        walkFeetY = getWalkGroundHeight(campusArtifacts.spatial, spawnSx, spawnSz);
+        const startPos = siteVecToWorld(spawnSx, walkFeetY + 1.72, spawnSz);
         camera.position.set(startPos[0], startPos[1], startPos[2]);
         walkYaw = CAMPUS_TILT_RAD;
-        walkPitch = -0.04;
+        walkPitch = -0.03;
         camera.rotation.order = 'YXZ';
         camera.rotation.set(walkPitch, walkYaw, 0);
       } else {
@@ -763,17 +693,14 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     let targetEmitCounter = 0;
     let lastEmittedLat = 0;
     let lastEmittedLng = 0;
+    let disposed = false;
 
-    // Cross-fade lighting state (1.15s smooth ease-in-out cubic transition)
     const CROSSFADE_DURATION = 1.15;
     let activeLightingMode: LightingMode = lightingRef.current;
     let crossfadeElapsed = CROSSFADE_DURATION;
     const fromLighting = createSnapshotFromPreset(initialPreset);
     const currentLighting = createSnapshotFromPreset(initialPreset);
     const toLighting = createSnapshotFromPreset(initialPreset);
-
-    const cosTilt = Math.cos(CAMPUS_TILT_RAD);
-    const sinTilt = Math.sin(CAMPUS_TILT_RAD);
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -799,7 +726,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       lastTime = now;
       const elapsed = now * 0.001;
 
-      // 1. Detect lighting mode change and start smooth cross-fade from live state
+      // 1. Detect lighting mode change and cross-fade
       if (lightingRef.current !== activeLightingMode) {
         activeLightingMode = lightingRef.current;
         copySnapshot(fromLighting, currentLighting);
@@ -960,7 +887,12 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         steleNightLight.intensity = currentLighting.plazaGlow * 0.75;
       }
 
-      // 2. Camera Navigation: First-Person Walk Mode OR Damped Orbit Fly-To
+      // 2. Camera Navigation: Solid-Collision First-Person Walk OR Orbit Fly-To
+      const [playerSx, playerSz] = worldToSite(
+        camera.position.x,
+        camera.position.z
+      );
+
       if (navModeRef.current === 'walk') {
         _walkForward.set(-Math.sin(walkYaw), 0, -Math.cos(walkYaw));
         _walkRight.set(Math.cos(walkYaw), 0, -Math.sin(walkYaw));
@@ -980,32 +912,40 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         }
 
         const isMoving = _walkMove.lengthSq() > 0.001;
+        let finalSx = playerSx;
+        let finalSz = playerSz;
+
         if (isMoving) {
           const speed =
             pressedKeys.has('ShiftLeft') || pressedKeys.has('ShiftRight')
-              ? 22
-              : 11;
+              ? 13.5
+              : 6.8;
           _walkMove.normalize().multiplyScalar(speed * dt);
-          const nx = camera.position.x + _walkMove.x;
-          const nz = camera.position.z + _walkMove.z;
-
-          // Clamp inside site-local campus perimeter
-          const sx = THREE.MathUtils.clamp(
-            nx * cosTilt - nz * sinTilt,
-            -136,
-            175
+          const [targetSx, targetSz] = worldToSite(
+            camera.position.x + _walkMove.x,
+            camera.position.z + _walkMove.z
           );
-          const sz = THREE.MathUtils.clamp(
-            nx * sinTilt + nz * cosTilt,
-            -110,
-            124
+          [finalSx, finalSz] = resolveWalkCollision(
+            campusArtifacts.spatial,
+            playerSx,
+            playerSz,
+            targetSx,
+            targetSz,
+            walkFeetY,
+            0.46
           );
-          camera.position.x = sx * cosTilt + sz * sinTilt;
-          camera.position.z = -sx * sinTilt + sz * cosTilt;
         }
 
-        camera.position.y =
-          1.75 + (isMoving ? Math.sin(elapsed * 9.5) * 0.065 : 0);
+        const targetFeetY = getWalkGroundHeight(
+          campusArtifacts.spatial,
+          finalSx,
+          finalSz
+        );
+        walkFeetY = THREE.MathUtils.damp(walkFeetY, targetFeetY, 14.0, dt);
+
+        const [wx, wz] = siteToWorld(finalSx, finalSz);
+        const bob = isMoving ? Math.sin(elapsed * 9.5) * 0.045 : 0;
+        camera.position.set(wx, walkFeetY + 1.72 + bob, wz);
         camera.rotation.set(walkPitch, walkYaw, 0, 'YXZ');
       } else {
         if (flyStateRef.current.active) {
@@ -1060,10 +1000,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         controls.update();
       }
 
-      // Keep sky dome centered on camera
       skyDomeMesh.position.copy(camera.position);
 
-      // 3. Waving Flags Animation (Rectorate + Ceremonial Main Gate Flags)
+      // 3. Waving Flags Animation
       for (const flagEntry of campusArtifacts.flagMeshes) {
         const posAttr = flagEntry.mesh.geometry.attributes
           .position as THREE.BufferAttribute;
@@ -1082,7 +1021,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         posAttr.needsUpdate = true;
       }
 
-      // 4. 3-Basin Reflecting Pool Water Ripple, Fountain Jets & Ripple Rings
+      // 4. Fountain Water Ripple, Jets & Ripples
       campusArtifacts.waterMesh.position.y =
         0.73 + Math.sin(elapsed * 2.4) * 0.02;
 
@@ -1100,34 +1039,72 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         ripple.scale.set(sc, sc, 1);
       }
 
-      // 5. Animated Student & Faculty Walkers Along Pathways (Zero GC)
-      const walkers = campusArtifacts.walkers;
-      for (let i = 0; i < walkers.length; i++) {
-        const w = walkers[i];
-        const cycle = (elapsed * w.speed + w.phase) % 2;
-        const forward = cycle <= 1;
-        const prog = forward ? cycle : 2 - cycle;
-        const wx = THREE.MathUtils.lerp(w.startX, w.endX, prog);
-        const wz = THREE.MathUtils.lerp(w.startZ, w.endZ, prog);
-        const dx = forward ? w.endX - w.startX : w.startX - w.endX;
-        const dz = forward ? w.endZ - w.startZ : w.startZ - w.endZ;
-        const yaw = Math.atan2(dx, dz);
-        const bob = Math.abs(Math.sin(elapsed * 7.5 + i)) * 0.08;
+      // 5. Articulated Student Pedestrians (Leg/Arm Swing + Player Avoidance)
+      for (const ped of campusArtifacts.pedestrians) {
+        ped.distance = (ped.distance + ped.speed * dt) % ped.totalLength;
+        let rem = ped.distance;
+        let segIdx = 0;
+        while (
+          segIdx < ped.segLengths.length - 1 &&
+          rem > ped.segLengths[segIdx]
+        ) {
+          rem -= ped.segLengths[segIdx];
+          segIdx++;
+        }
+        const a = ped.waypoints[segIdx];
+        const b = ped.waypoints[(segIdx + 1) % ped.waypoints.length];
+        const segLen = Math.max(0.01, ped.segLengths[segIdx]);
+        const frac = rem / segLen;
+        let px = a[0] + (b[0] - a[0]) * frac;
+        let pz = a[1] + (b[1] - a[1]) * frac;
 
-        _walkerDummy.position.set(wx, 0.72 + bob, wz);
-        _walkerDummy.rotation.set(0, yaw, 0);
-        _walkerDummy.scale.setScalar(1);
-        _walkerDummy.updateMatrix();
-        campusArtifacts.walkerBodies.setMatrixAt(i, _walkerDummy.matrix);
+        // Gentle steering around the player when in Walk mode
+        if (navModeRef.current === 'walk') {
+          const dxP = px - playerSx;
+          const dzP = pz - playerSz;
+          const distSq = dxP * dxP + dzP * dzP;
+          if (distSq > 0.001 && distSq < 5.0) {
+            const d = Math.sqrt(distSq);
+            const push = (2.25 - d) * 0.65;
+            px += (dxP / d) * push;
+            pz += (dzP / d) * push;
+          }
+        }
 
-        _walkerDummy.position.set(wx, 1.62 + bob, wz);
-        _walkerDummy.updateMatrix();
-        campusArtifacts.walkerHeads.setMatrixAt(i, _walkerDummy.matrix);
+        const dx = b[0] - a[0];
+        const dz = b[1] - a[1];
+        const targetYaw = Math.atan2(dx, dz);
+        let diff = targetYaw - ped.currentYaw;
+        while (diff > Math.PI) diff -= Math.PI * 2;
+        while (diff < -Math.PI) diff += Math.PI * 2;
+        ped.currentYaw += diff * Math.min(1, dt * 8);
+
+        const pedY = getWalkGroundHeight(campusArtifacts.spatial, px, pz);
+        ped.currentX = px;
+        ped.currentZ = pz;
+        ped.group.position.set(px, pedY, pz);
+        ped.group.rotation.y = ped.currentYaw;
+
+        ped.walkPhase += ped.speed * dt * 4.2;
+        const swing = Math.sin(ped.walkPhase) * 0.52;
+        ped.leftLeg.rotation.x = swing;
+        ped.rightLeg.rotation.x = -swing;
+        ped.leftArm.rotation.x = -swing * 0.8;
+        ped.rightArm.rotation.x = swing * 0.8;
       }
-      campusArtifacts.walkerBodies.instanceMatrix.needsUpdate = true;
-      campusArtifacts.walkerHeads.instanceMatrix.needsUpdate = true;
 
-      // 6. Selection Ring Subtle Pulse
+      // 6. Sleek Modern Cars Driving Smoothly on Tashkent Avenue
+      for (const car of campusArtifacts.cars) {
+        car.x += car.direction * car.speed * dt;
+        if (car.direction === 1 && car.x > car.maxX) {
+          car.x = car.minX;
+        } else if (car.direction === -1 && car.x < car.minX) {
+          car.x = car.maxX;
+        }
+        car.group.position.x = car.x;
+      }
+
+      // 7. Selection Ring Subtle Pulse
       if (selectionRing.visible) {
         const pulse = 1 + Math.sin(elapsed * 3.2) * 0.04;
         selectionRing.scale.set(pulse, 1, pulse);
@@ -1139,7 +1116,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         renderer.render(scene, camera);
       }
 
-      // 7. Throttled Screen-Projected Bilingual Building Labels
+      // 8. Throttled Screen-Projected Bilingual Building Labels
       labelFrameCounter++;
       if (layersRef.current.buildingLabels && labelFrameCounter % 3 === 0) {
         const vw = renderer.domElement.clientWidth;
@@ -1168,7 +1145,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         setLabels(nextLabels);
       }
 
-      // 8. Throttled Mini-Map Sync
+      // 9. Throttled Mini-Map Sync
       targetEmitCounter++;
       if (targetEmitCounter % 15 === 0) {
         const refX =
@@ -1223,11 +1200,6 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       skyDomeGeo.dispose();
       skyDomeMat.dispose();
       campusArtifacts.dispose();
-      if (currentOsmContext) currentOsmContext.dispose();
-      baseTerrainGeo.dispose();
-      baseTerrainMat.dispose();
-      if (satOverlayGeo) satOverlayGeo.dispose();
-      if (satOverlayMat) satOverlayMat.dispose();
       ringGeo.dispose();
       ringMat.dispose();
       envMap.dispose();
@@ -1250,7 +1222,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           <div className="pointer-events-auto flex items-center gap-3 rounded-lg border border-amber-400/35 bg-[rgba(15,23,42,0.92)] px-3.5 py-1.5 text-xs text-slate-200 shadow-xl">
             <span className="font-semibold text-amber-300">Walk Mode</span>
             <span className="text-slate-400 hidden sm:inline">
-              WASD / Arrows to walk · Shift to sprint · Drag to look
+              WASD / Arrows · Shift sprint · Drag look · Enter Main/2nd/5th/Library doors
             </span>
             <button
               type="button"
