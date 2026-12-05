@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { CAMPUS_TILT_RAD } from '../data/campusData';
+import { CAMPUS_TILT_RAD, siteToWorld } from '../data/campusData';
 import type { OsmDataset } from '../types/campus';
 import {
   TextureRegistry,
@@ -8,6 +8,7 @@ import {
   createCrosswalkTexture,
   createFacadeTextures,
   createGateOrnamentTexture,
+  createNoticeboardTexture,
   createPavingTileTexture,
   createPoolMosaicTexture,
   createRectorateSignTexture,
@@ -16,17 +17,34 @@ import {
   createStadiumPitchTexture,
   createStuccoWallTexture,
   createTajikistanFlagTexture,
+  createTurfTexture,
 } from './textures';
+
+export interface WalkerAgent {
+  startX: number;
+  startZ: number;
+  endX: number;
+  endZ: number;
+  speed: number;
+  phase: number;
+  shirtHex: number;
+}
 
 export interface CampusBuildArtifacts {
   campusRoot: THREE.Group;
+  campusSiteGroup: THREE.Group;
   buildingGroups: Record<string, THREE.Group>;
   clickableMeshes: THREE.Object3D[];
   nightEmissiveMaterials: THREE.MeshStandardMaterial[];
+  glassReflectiveMaterials: THREE.MeshPhysicalMaterial[];
   lampHeadMaterial: THREE.MeshStandardMaterial;
-  flagMesh: THREE.Mesh;
-  flagBasePositions: Float32Array;
+  flagMeshes: Array<{ mesh: THREE.Mesh; basePositions: Float32Array; width: number }>;
   waterMesh: THREE.Mesh;
+  fountainJets: THREE.Mesh[];
+  fountainRipples: THREE.Mesh[];
+  walkers: WalkerAgent[];
+  walkerBodies: THREE.InstancedMesh;
+  walkerHeads: THREE.InstancedMesh;
   dispose: () => void;
 }
 
@@ -55,7 +73,6 @@ function createPitchedRoofGeometry(
   const hd = depth * 0.5;
   const ridgeHalf = Math.max(0.5, hw - hd * 0.72);
 
-  // Hipped pitched roof geometry with world-scaled planar UVs for standing-seam tiles
   const vertices = new Float32Array([
     // Front slope
     -hw, 0, hd,
@@ -83,8 +100,8 @@ function createPitchedRoofGeometry(
 
   const uvs = new Float32Array((vertices.length / 3) * 2);
   for (let i = 0, u = 0; i < vertices.length; i += 3, u += 2) {
-    uvs[u] = (vertices[i] + hw) / 8;
-    uvs[u + 1] = (vertices[i + 2] + hd) / 8;
+    uvs[u] = (vertices[i] + hw) / 7;
+    uvs[u + 1] = (vertices[i + 2] + hd) / 7;
   }
 
   const geom = new THREE.BufferGeometry();
@@ -125,17 +142,6 @@ function createArchSpanGeometry(
   return geo;
 }
 
-function campusLocalToWorld(
-  ox: number,
-  oz: number,
-  lx: number,
-  lz: number
-): [number, number] {
-  const cos = Math.cos(CAMPUS_TILT_RAD);
-  const sin = Math.sin(CAMPUS_TILT_RAD);
-  return [ox + lx * cos + lz * sin, oz - lx * sin + lz * cos];
-}
-
 export function buildCampusArchitecture(
   registry: TextureRegistry,
   maxAnisotropy: number,
@@ -144,9 +150,21 @@ export function buildCampusArchitecture(
   const campusRoot = new THREE.Group();
   campusRoot.name = 'tsulbp-campus-root';
 
+  // Unified orthogonal blueprint site group aligned to Khujand satellite imagery
+  const campusSiteGroup = new THREE.Group();
+  campusSiteGroup.name = 'tsulbp-blueprint-site';
+  campusSiteGroup.rotation.y = CAMPUS_TILT_RAD;
+  campusRoot.add(campusSiteGroup);
+
   const buildingGroups: Record<string, THREE.Group> = {};
   const clickableMeshes: THREE.Object3D[] = [];
   const nightEmissiveMaterials: THREE.MeshStandardMaterial[] = [];
+  const glassReflectiveMaterials: THREE.MeshPhysicalMaterial[] = [];
+  const flagMeshes: Array<{
+    mesh: THREE.Mesh;
+    basePositions: Float32Array;
+    width: number;
+  }> = [];
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
 
@@ -159,24 +177,40 @@ export function buildCampusArchitecture(
     return m;
   };
 
-  // Shared PBR architectural materials (varied roughness/metalness for realism)
+  // =========================================================================
+  // SHARED PBR ARCHITECTURAL MATERIALS
+  // =========================================================================
   const stoneWhiteMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xf1f5f9,
+      color: 0xf4f3ef,
       roughness: 0.72,
       metalness: 0.05,
     })
   );
-  const concretePlinthMat = trackMat(
+  const travertinePlinthMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xcbd5e1,
-      roughness: 0.88,
+      roughness: 0.86,
       metalness: 0.04,
+    })
+  );
+  const concreteWallMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x64748b,
+      roughness: 0.88,
+      metalness: 0.06,
     })
   );
   const redRoofMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: createRoofTileTexture(registry, maxAnisotropy),
+      map: createRoofTileTexture(registry, maxAnisotropy, '#9e2a22'),
+      roughness: 0.38,
+      metalness: 0.34,
+    })
+  );
+  const brownRoofMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: createRoofTileTexture(registry, maxAnisotropy, '#7c4a2d'),
       roughness: 0.42,
       metalness: 0.28,
     })
@@ -184,13 +218,13 @@ export function buildCampusArchitecture(
   const redPlinthMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0x8d2d26,
-      roughness: 0.84,
-      metalness: 0.05,
+      roughness: 0.82,
+      metalness: 0.06,
     })
   );
-  const ochreStuccoMat = trackMat(
+  const travertineBeigeMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: createStuccoWallTexture(registry, maxAnisotropy, '#e4bd6b'),
+      map: createStuccoWallTexture(registry, maxAnisotropy, '#e8ce8e'),
       roughness: 0.78,
       metalness: 0.03,
     })
@@ -205,30 +239,44 @@ export function buildCampusArchitecture(
   const goldAccentMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xeab308,
-      roughness: 0.24,
-      metalness: 0.88,
+      roughness: 0.22,
+      metalness: 0.9,
     })
   );
   const glassCyanMat = trackMat(
     new THREE.MeshPhysicalMaterial({
       color: 0x3b82b6,
       roughness: 0.08,
-      metalness: 0.22,
+      metalness: 0.24,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
-      reflectivity: 0.95,
+      clearcoatRoughness: 0.05,
+      reflectivity: 0.96,
+      emissive: new THREE.Color(0x93c5fd),
+      emissiveIntensity: 0.08,
       transparent: true,
       opacity: isSoftwareGl ? 0.78 : 0.86,
     })
   );
-  const pavedWalkwayMat = trackMat(
+  glassReflectiveMaterials.push(glassCyanMat);
+
+  const bruschatkaMainMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: createPavingTileTexture(registry, maxAnisotropy),
+      map: createPavingTileTexture(registry, maxAnisotropy, 34, 28),
       roughness: 0.88,
       metalness: 0.02,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
+    })
+  );
+  const bruschatkaWalkMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: createPavingTileTexture(registry, maxAnisotropy, 10, 10),
+      roughness: 0.85,
+      metalness: 0.02,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     })
   );
   const asphaltMat = trackMat(
@@ -243,38 +291,220 @@ export function buildCampusArchitecture(
   );
   const turfGreenMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0x4b8f48,
-      roughness: 0.93,
+      map: createTurfTexture(registry, maxAnisotropy),
+      roughness: 0.92,
       metalness: 0.0,
     })
   );
   const rectRoofSlabMat = trackMat(
     new THREE.MeshStandardMaterial({
-      color: 0xd8c392,
-      roughness: 0.85,
+      color: 0xded0a8,
+      roughness: 0.84,
       metalness: 0.04,
     })
   );
 
+  // Helper: Curbed Green Lawn Block (supports optional 2x2 internal cross paths)
+  const addLawnBlock = (
+    cx: number,
+    cz: number,
+    w: number,
+    d: number,
+    options?: { crossPath?: boolean; elevation?: number; rotY?: number }
+  ) => {
+    const elev = options?.elevation ?? 0.34;
+    const grp = new THREE.Group();
+    grp.position.set(cx, 0, cz);
+    if (options?.rotY) grp.rotation.y = options.rotY;
+
+    const curb = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(w + 0.7, elev, d + 0.7)),
+      travertinePlinthMat
+    );
+    curb.position.y = elev * 0.5 + 0.04;
+    curb.receiveShadow = true;
+    grp.add(curb);
+
+    const turf = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(w, elev + 0.05, d)),
+      turfGreenMat
+    );
+    turf.position.y = (elev + 0.05) * 0.5 + 0.04;
+    turf.receiveShadow = true;
+    grp.add(turf);
+
+    if (options?.crossPath) {
+      const pathW = 1.9;
+      const hPath = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(w + 0.72, 0.06, pathW)),
+        bruschatkaWalkMat
+      );
+      hPath.position.y = elev + 0.08;
+      hPath.receiveShadow = true;
+      grp.add(hPath);
+
+      const vPath = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(pathW, 0.06, d + 0.72)),
+        bruschatkaWalkMat
+      );
+      vPath.position.y = elev + 0.08;
+      vPath.receiveShadow = true;
+      grp.add(vPath);
+    }
+
+    campusSiteGroup.add(grp);
+  };
+
+  // Helper: Polygon/Trapezoid Green Lawn Block for blueprint diagonal edges
+  const addPolygonLawn = (
+    points: Array<[number, number]>,
+    elev = 0.34
+  ) => {
+    const shape = new THREE.Shape();
+    shape.moveTo(points[0][0], -points[0][1]);
+    for (let i = 1; i < points.length; i++) {
+      shape.lineTo(points[i][0], -points[i][1]);
+    }
+    shape.closePath();
+
+    const geo = trackGeo(
+      new THREE.ExtrudeGeometry(shape, {
+        depth: elev,
+        bevelEnabled: true,
+        bevelThickness: 0.05,
+        bevelSize: 0.15,
+        bevelSegments: 1,
+      })
+    );
+    geo.rotateX(-Math.PI * 0.5);
+    const mesh = new THREE.Mesh(geo, turfGreenMat);
+    mesh.position.y = 0.05;
+    mesh.receiveShadow = true;
+    campusSiteGroup.add(mesh);
+  };
+
   // =========================================================================
-  // 1. MAIN RECTORATE BUILDING (Southwest block along Tashkent Avenue)
+  // 0. CAMPUS INTERLOCKING PAVED FLOOR (БРУСЧАТКА) + GREEN LAWN ZONES (1:1 BLUEPRINT)
+  // =========================================================================
+  const campusPavedDeck = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(274, 0.08, 224)),
+    bruschatkaMainMat
+  );
+  campusPavedDeck.position.set(0, 0.04, 2);
+  campusPavedDeck.receiveShadow = true;
+  campusSiteGroup.add(campusPavedDeck);
+
+  // Diagonal walkway curb framing between Left Garden & Right Garden (blueprint left-lower)
+  const diagWalk = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(4.4, 0.1, 40)),
+    bruschatkaWalkMat
+  );
+  diagWalk.position.set(-70, 0.09, 68);
+  diagWalk.rotation.y = -0.44;
+  campusSiteGroup.add(diagWalk);
+
+  // --- Bottom Gate Decorative Lawn Strips (2 outside front, 2 inside back) ---
+  addLawnBlock(-105, 105, 32, 5.2, { elevation: 0.24 });
+  addLawnBlock(-48, 105, 28, 5.2, { elevation: 0.24 });
+  addLawnBlock(-105, 91, 32, 5.2, { elevation: 0.24 });
+  addLawnBlock(-48, 91, 28, 5.2, { elevation: 0.24 });
+  // Small outer SW corner bed outside gate left post
+  addLawnBlock(-132, 102, 7, 7, { elevation: 0.24 });
+
+  // --- Left Zone Garden Blocks behind Main Gate ---
+  // Left 2x2 cross-divided square garden block
+  addLawnBlock(-96, 68, 28, 24, { crossPath: true, elevation: 0.32 });
+  // Small triangular lawn wedge between diagonal path and left square garden
+  addPolygonLawn(
+    [
+      [-76, 80],
+      [-65, 56],
+      [-76, 56],
+    ],
+    0.26
+  );
+  // Right garden block next to diagonal path
+  addLawnBlock(-50, 66, 22, 28, { elevation: 0.32 });
+  // Small lawn wedge & noticeboard courtyard right of Main Building steps
+  addLawnBlock(-44, 30, 12, 8.5, { elevation: 0.28 });
+
+  // --- Vertical Lawn Strip Separating Auxiliary Red Roofs from Stadium ---
+  addLawnBlock(-31, -12, 5.5, 30, { elevation: 0.34 });
+
+  // --- Top-Left Open Green Lawn Blocks (separated by paved walkways) ---
+  addLawnBlock(-78, -88, 38, 24, { elevation: 0.34 });
+  addLawnBlock(-32, -88, 42, 24, { elevation: 0.34 });
+  // Trapezoidal green lawn block left of L-pavilion
+  addPolygonLawn(
+    [
+      [-100, -40],
+      [-74, -40],
+      [-70, -70],
+      [-92, -70],
+    ],
+    0.32
+  );
+  // Twin conifer beds directly in front of L-shaped brown-roofed building
+  addLawnBlock(-38, -44, 26, 9, { elevation: 0.32 });
+  addLawnBlock(-10, -44, 15, 9, { elevation: 0.32 });
+
+  // --- Central Zone: Four Park Quadrants Flanking Wide Promenade ---
+  addLawnBlock(-26, 70, 5.5, 28, { elevation: 0.32 }); // Narrow west border strip
+  addLawnBlock(-9, 70, 22, 28, { crossPath: true, elevation: 0.32 }); // Lower-left 2x2 quadrant
+  addLawnBlock(34, 70, 28, 28, { crossPath: true, elevation: 0.32 }); // Lower-right 2x2 quadrant
+  addLawnBlock(-10, 34, 24, 12.5, { elevation: 0.32 }); // Upper-left conifer quadrant
+  addLawnBlock(32, 34, 22, 12.5, { elevation: 0.32 }); // Upper-right conifer quadrant
+
+  // --- Right Zone: Dense Tree Bed beside Library & Large Eastern Lawns ---
+  addLawnBlock(29, -12, 11, 28, { elevation: 0.34 }); // Dense conifer bed left of Library
+  addLawnBlock(34, -49, 36, 11, { elevation: 0.34 }); // Conifer bed in front of NE complex
+  // Top-right small divided lawn beds
+  addLawnBlock(79, -92, 11, 16, { elevation: 0.3 });
+  addLawnBlock(95, -92, 11, 16, { elevation: 0.3 });
+  // Far-right rectangular lawn zones separated by clean walkways
+  addLawnBlock(88, -62, 30, 26, { elevation: 0.32 });
+  addLawnBlock(90, -24, 34, 18, { elevation: 0.32 });
+  addLawnBlock(90, 2, 34, 18, { elevation: 0.32 });
+  addLawnBlock(92, 62, 42, 56, { elevation: 0.32 });
+  // Far-right continuous green border strip along eastern avenue
+  addLawnBlock(125, -4, 11, 198, { elevation: 0.32 });
+
+  // Right-side elevated paved plaza (брусчатка) around Library + southern steps
+  const eastPlaza = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(44, 0.55, 56)),
+    bruschatkaWalkMat
+  );
+  eastPlaza.position.set(46, 0.28, -4);
+  eastPlaza.receiveShadow = true;
+  campusSiteGroup.add(eastPlaza);
+
+  for (let s = 0; s < 3; s++) {
+    const step = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(20, 0.2, 0.8 + s * 0.5)),
+      travertinePlinthMat
+    );
+    step.position.set(57, 0.1 + (2 - s) * 0.16, 24.4 + s * 0.5);
+    campusSiteGroup.add(step);
+  }
+
+  // =========================================================================
+  // 1. MAIN RECTORATE BUILDING (Left-Center Multi-Story Beige Complex)
   // =========================================================================
   const rectorateGroup = new THREE.Group();
-  rectorateGroup.position.set(-82, 0, 62);
-  rectorateGroup.rotation.y = CAMPUS_TILT_RAD;
+  rectorateGroup.position.set(-86, 0, 20);
 
   const rectTex = createFacadeTextures(registry, maxAnisotropy, {
-    wallHex: '#e4bd6b',
+    wallHex: '#ead092',
     corniceHex: '#f8fafc',
     plinthHex: '#cbd5e1',
     windowHex: '#255585',
     stories: 6,
-    bays: 14,
+    bays: 12,
     pilasters: true,
     seed: 101,
   });
   const rectSideTex = createFacadeTextures(registry, maxAnisotropy, {
-    wallHex: '#e4bd6b',
+    wallHex: '#ead092',
     corniceHex: '#f8fafc',
     plinthHex: '#cbd5e1',
     windowHex: '#255585',
@@ -290,7 +520,7 @@ export function buildCampusArchitecture(
       emissiveMap: rectTex.emissiveMap,
       emissive: new THREE.Color(0xffd27a),
       emissiveIntensity: 0,
-      roughness: 0.74,
+      roughness: 0.72,
       metalness: 0.04,
     })
   );
@@ -300,69 +530,68 @@ export function buildCampusArchitecture(
       emissiveMap: rectSideTex.emissiveMap,
       emissive: new THREE.Color(0xffd27a),
       emissiveIntensity: 0,
-      roughness: 0.76,
+      roughness: 0.74,
       metalness: 0.04,
     })
   );
   nightEmissiveMaterials.push(rectFrontMat, rectSideMat);
 
-  // Main 6-story rectangular mass
-  const rectBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(68, 22, 18)), [
-    rectSideMat,
-    rectSideMat,
-    rectRoofSlabMat,
-    concretePlinthMat,
-    rectFrontMat,
-    rectFrontMat,
-  ]);
-  rectBody.position.set(0, 11.4, 0);
-  rectBody.castShadow = true;
-  rectorateGroup.add(rectBody);
-
-  // Base terrace plinth
+  // Contact shadow grounding skirt + travertine plinth
   const rectBase = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(70.5, 0.9, 20.5)),
-    concretePlinthMat
+    trackGeo(new THREE.BoxGeometry(54.5, 0.9, 20.5)),
+    travertinePlinthMat
   );
   rectBase.position.set(0, 0.45, 0);
   rectorateGroup.add(rectBase);
 
-  // Protruding white inter-floor cornice ledges & rooftop cornice
+  const rectBody = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(52, 21.5, 18)), [
+    rectSideMat,
+    rectSideMat,
+    rectRoofSlabMat,
+    travertinePlinthMat,
+    rectFrontMat,
+    rectFrontMat,
+  ]);
+  rectBody.position.set(0, 11.65, 0);
+  rectBody.castShadow = true;
+  rectorateGroup.add(rectBody);
+
+  // Protruding white inter-floor cornice ledges
   for (let i = 1; i <= 6; i++) {
     const ledge = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(68.8, 0.38, 18.7)),
+      trackGeo(new THREE.BoxGeometry(52.8, 0.36, 18.7)),
       stoneWhiteMat
     );
-    ledge.position.set(0, 0.8 + i * 3.58, 0);
+    ledge.position.set(0, 0.9 + i * 3.56, 0);
     rectorateGroup.add(ledge);
   }
 
-  // Vertical 3D white pilasters across front & back bays
-  for (let px = -30; px <= 30; px += 10) {
+  // Physical 3D pilasters across front & back facades
+  for (let px = -22; px <= 22; px += 8.8) {
     for (const pz of [9.18, -9.18]) {
       const pilaster = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.82, 22, 0.55)),
+        trackGeo(new THREE.BoxGeometry(0.76, 21.5, 0.52)),
         stoneWhiteMat
       );
-      pilaster.position.set(px, 11.4, pz);
+      pilaster.position.set(px, 11.65, pz);
       rectorateGroup.add(pilaster);
     }
   }
 
   // Raised rooftop parapet + red Tajik signage board
   const parapet = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(66.5, 2.3, 1.2)),
+    trackGeo(new THREE.BoxGeometry(50.5, 2.2, 1.1)),
     stoneWhiteMat
   );
-  parapet.position.set(0, 23.5, 8.2);
+  parapet.position.set(0, 23.4, 8.2);
   parapet.castShadow = true;
   rectorateGroup.add(parapet);
 
   const backParapet = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(66.5, 1.1, 0.7)),
+    trackGeo(new THREE.BoxGeometry(50.5, 1.1, 0.7)),
     stoneWhiteMat
   );
-  backParapet.position.set(0, 22.9, -8.4);
+  backParapet.position.set(0, 22.8, -8.4);
   rectorateGroup.add(backParapet);
 
   const signMat = trackMat(
@@ -373,13 +602,13 @@ export function buildCampusArchitecture(
     })
   );
   const signMesh = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(58, 1.9)),
+    trackGeo(new THREE.PlaneGeometry(46, 1.85)),
     signMat
   );
-  signMesh.position.set(0, 23.55, 8.83);
+  signMesh.position.set(0, 23.45, 8.78);
   rectorateGroup.add(signMesh);
 
-  // Large blue banner on upper-right facade
+  // Blue vertical facade banner & recessed vertical glass atrium bays
   const bannerMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: createBlueBannerTexture(registry, maxAnisotropy),
@@ -388,26 +617,26 @@ export function buildCampusArchitecture(
     })
   );
   const bannerMesh = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(8.5, 9.2, 0.3)),
+    trackGeo(new THREE.BoxGeometry(7.2, 8.8, 0.32)),
     bannerMat
   );
-  bannerMesh.position.set(24.5, 16.2, 9.28);
+  bannerMesh.position.set(19.5, 16.2, 9.28);
   rectorateGroup.add(bannerMesh);
 
-  // Entrance recessed glass portal + semicircular white canopy + steps
+  // Semicircular front-right columned canopy + recessed glass doors + wide tiered steps
   const rectDoorGlass = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(6.8, 3.6, 0.4)),
+    trackGeo(new THREE.BoxGeometry(6.8, 3.8, 0.4)),
     glassCyanMat
   );
-  rectDoorGlass.position.set(27, 2.5, 9.15);
+  rectDoorGlass.position.set(20.5, 2.7, 9.16);
   rectorateGroup.add(rectDoorGlass);
 
   const canopyDeck = new THREE.Mesh(
     trackGeo(
       new THREE.CylinderGeometry(
-        6.0,
-        6.0,
-        0.75,
+        5.8,
+        5.8,
+        0.72,
         24,
         1,
         false,
@@ -418,190 +647,262 @@ export function buildCampusArchitecture(
     stoneWhiteMat
   );
   canopyDeck.rotation.y = Math.PI * 0.5;
-  canopyDeck.position.set(27, 4.45, 9.2);
+  canopyDeck.position.set(20.5, 4.65, 9.2);
   canopyDeck.castShadow = true;
   rectorateGroup.add(canopyDeck);
 
-  for (let col = -4.0; col <= 4.0; col += 4.0) {
+  for (let col = -3.8; col <= 3.8; col += 3.8) {
     const pillar = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.32, 0.38, 4.2, 12)),
+      trackGeo(new THREE.CylinderGeometry(0.3, 0.36, 4.3, 12)),
       stoneWhiteMat
     );
-    pillar.position.set(27 + col, 2.2, 12.7);
+    pillar.position.set(20.5 + col, 2.35, 12.6);
     pillar.castShadow = true;
     rectorateGroup.add(pillar);
   }
 
   for (let s = 0; s < 5; s++) {
     const step = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(11.8, 0.24, 0.9 + s * 0.65)),
-      concretePlinthMat
+      trackGeo(new THREE.BoxGeometry(11.4, 0.24, 0.9 + s * 0.62)),
+      travertinePlinthMat
     );
-    step.position.set(27, 0.12 + (4 - s) * 0.18, 12.5 + s * 0.65);
+    step.position.set(20.5, 0.12 + (4 - s) * 0.18, 12.4 + s * 0.62);
     rectorateGroup.add(step);
   }
 
-  // Staircase side cheek walls
-  for (const cw of [-6.0, 6.0]) {
-    const cheek = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.45, 0.95, 4.2)),
+  // Rooftop flagpole & waving Tajikistan flag
+  const createFlagAssembly = (
+    parent: THREE.Group,
+    px: number,
+    baseY: number,
+    pz: number,
+    poleH: number,
+    flagW: number,
+    flagH: number
+  ) => {
+    const pole = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.08, 0.14, poleH, 10)),
       stoneWhiteMat
     );
-    cheek.position.set(27 + cw, 0.48, 13.8);
-    rectorateGroup.add(cheek);
-  }
+    pole.position.set(px, baseY + poleH * 0.5, pz);
+    parent.add(pole);
 
-  // Rooftop flagpole & waving Tajikistan flag
-  const flagpole = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.1, 0.16, 11.5, 10)),
-    stoneWhiteMat
-  );
-  flagpole.position.set(0, 28.5, 8.2);
-  rectorateGroup.add(flagpole);
+    const finial = new THREE.Mesh(
+      trackGeo(new THREE.SphereGeometry(0.24, 12, 12)),
+      goldAccentMat
+    );
+    finial.position.set(px, baseY + poleH + 0.18, pz);
+    parent.add(finial);
 
-  const flagFinial = new THREE.Mesh(
-    trackGeo(new THREE.SphereGeometry(0.28, 12, 12)),
-    goldAccentMat
-  );
-  flagFinial.position.set(0, 34.35, 8.2);
-  rectorateGroup.add(flagFinial);
+    const fGeo = trackGeo(new THREE.PlaneGeometry(flagW, flagH, 18, 8));
+    fGeo.translate(flagW * 0.5, 0, 0);
+    const basePos = Float32Array.from(fGeo.attributes.position.array as Float32Array);
+    const fMat = trackMat(
+      new THREE.MeshStandardMaterial({
+        map: createTajikistanFlagTexture(registry, maxAnisotropy),
+        roughness: 0.58,
+        metalness: 0.04,
+        side: THREE.DoubleSide,
+      })
+    );
+    const fMesh = new THREE.Mesh(fGeo, fMat);
+    fMesh.position.set(px + 0.05, baseY + poleH - flagH * 0.52, pz);
+    fMesh.castShadow = true;
+    parent.add(fMesh);
+    flagMeshes.push({ mesh: fMesh, basePositions: basePos, width: flagW });
+  };
 
-  const flagGeom = trackGeo(new THREE.PlaneGeometry(7.2, 3.6, 20, 10));
-  flagGeom.translate(3.6, 0, 0);
-  const flagBasePositions = Float32Array.from(
-    flagGeom.attributes.position.array as Float32Array
-  );
-  const flagMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      map: createTajikistanFlagTexture(registry, maxAnisotropy),
-      roughness: 0.6,
-      metalness: 0.05,
-      side: THREE.DoubleSide,
-    })
-  );
-  const flagMesh = new THREE.Mesh(flagGeom, flagMat);
-  flagMesh.position.set(0.05, 32.1, 8.2);
-  flagMesh.castShadow = true;
-  rectorateGroup.add(flagMesh);
+  createFlagAssembly(rectorateGroup, 0, 22.8, 8.2, 11.2, 7.0, 3.5);
 
   registerClickable(rectorateGroup, 'rectorate', clickableMeshes);
-  campusRoot.add(rectorateGroup);
+  campusSiteGroup.add(rectorateGroup);
   buildingGroups.rectorate = rectorateGroup;
 
+  // Noticeboard / Honor Stand right of Main Building courtyard (blueprint match)
+  const noticeGroup = new THREE.Group();
+  noticeGroup.position.set(-42, 0, 18);
+  const nbMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: createNoticeboardTexture(registry, maxAnisotropy),
+      roughness: 0.5,
+    })
+  );
+  for (const px of [-3.6, 3.6]) {
+    const post = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.32, 3.2, 0.32)),
+      travertineBeigeMat
+    );
+    post.position.set(px, 1.6, 0);
+    noticeGroup.add(post);
+  }
+  const board = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(7.0, 2.6, 0.25)),
+    [travertineBeigeMat, travertineBeigeMat, travertineBeigeMat, travertineBeigeMat, nbMat, nbMat]
+  );
+  board.position.set(0, 2.0, 0);
+  board.castShadow = true;
+  noticeGroup.add(board);
+  campusSiteGroup.add(noticeGroup);
+
   // =========================================================================
-  // 2. MONUMENTAL TRIPLE-ARCHED GATE, FOUNTAIN POOL & CROSSWALK (main_gate)
+  // 2. MONUMENTAL MAIN GATE + 3-BASIN BLUE REFLECTING POOL & FOUNTAIN (main_gate)
   // =========================================================================
   const gateGroup = new THREE.Group();
-  gateGroup.position.set(-60, 0, 96);
-  gateGroup.rotation.y = CAMPUS_TILT_RAD;
+  gateGroup.position.set(-76, 0, 98);
 
-  // Paved granite plaza linking Rectorate steps to Tashkent Ave
-  const plazaSlab = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(56, 0.16, 30)),
-    pavedWalkwayMat
-  );
-  plazaSlab.position.set(-10, 0.08, -10);
-  gateGroup.add(plazaSlab);
-
-  // Rectangular blue tiled pool / fountain in front of Rectorate
+  // 3-Basin Blue Reflecting Pool / Fountain in front of Main Building (world-site [-94, 44] -> relative [-18, -54])
+  const poolRelX = -18;
+  const poolRelZ = -54;
   const poolOuter = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(22.4, 0.78, 10.9)),
+    trackGeo(new THREE.BoxGeometry(34.5, 0.72, 8.8)),
     stoneWhiteMat
   );
-  poolOuter.position.set(-22, 0.39, -14);
+  poolOuter.position.set(poolRelX, 0.36, poolRelZ);
   poolOuter.castShadow = true;
   gateGroup.add(poolOuter);
 
   const poolMosaicMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: createPoolMosaicTexture(registry, maxAnisotropy),
-      roughness: 0.25,
+      roughness: 0.24,
       metalness: 0.1,
     })
   );
   const poolFloor = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(20.4, 8.9)),
+    trackGeo(new THREE.PlaneGeometry(32.5, 7.0)),
     poolMosaicMat
   );
   poolFloor.rotation.x = -Math.PI * 0.5;
-  poolFloor.position.set(-22, 0.68, -14);
+  poolFloor.position.set(poolRelX, 0.64, poolRelZ);
   gateGroup.add(poolFloor);
 
   const waterMat = trackMat(
     new THREE.MeshPhysicalMaterial({
       color: 0x38bdf8,
-      roughness: 0.08,
-      metalness: 0.1,
+      roughness: 0.06,
+      metalness: 0.12,
       clearcoat: 1.0,
+      reflectivity: 0.95,
       transparent: true,
-      opacity: 0.62,
+      opacity: 0.64,
       depthWrite: false,
     })
   );
   const waterMesh = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(20.2, 8.7, 24, 12)),
+    trackGeo(new THREE.PlaneGeometry(32.2, 6.8, 32, 10)),
     waterMat
   );
   waterMesh.rotation.x = -Math.PI * 0.5;
-  waterMesh.position.set(-22, 0.75, -14);
+  waterMesh.position.set(poolRelX, 0.72, poolRelZ);
   waterMesh.renderOrder = 2;
   gateGroup.add(waterMesh);
 
-  for (const fx of [-27, -22, -17]) {
-    const nozzle = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.25, 0.45, 0.95, 12)),
+  // Two travertine cross-bridges dividing the pool into 3 blue basins (1:1 blueprint)
+  for (const bx of [poolRelX - 5.6, poolRelX + 5.6]) {
+    const divider = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(1.15, 0.78, 8.8)),
       stoneWhiteMat
     );
-    nozzle.position.set(fx, 0.98, -14);
-    gateGroup.add(nozzle);
+    divider.position.set(bx, 0.39, poolRelZ);
+    gateGroup.add(divider);
   }
 
-  // Monumental Triple-Arched Entrance Portal along Tashkent Avenue
+  // Animated fountain nozzles, vertical water jets & expanding ripple rings in the 3 basins
+  const fountainJets: THREE.Mesh[] = [];
+  const fountainRipples: THREE.Mesh[] = [];
+  const jetMat = trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: 0xe0f2fe,
+      emissive: new THREE.Color(0xbae6fd),
+      emissiveIntensity: 0.35,
+      roughness: 0.1,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    })
+  );
+  const rippleMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0xe0f2fe,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+
+  for (const jx of [poolRelX - 11.2, poolRelX, poolRelX + 11.2]) {
+    const nozzle = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.22, 0.42, 0.85, 12)),
+      stoneWhiteMat
+    );
+    nozzle.position.set(jx, 0.92, poolRelZ);
+    gateGroup.add(nozzle);
+
+    const jet = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.08, 0.28, 2.2, 10)),
+      jetMat
+    );
+    jet.position.set(jx, 2.1, poolRelZ);
+    jet.renderOrder = 3;
+    gateGroup.add(jet);
+    fountainJets.push(jet);
+
+    const ripple = new THREE.Mesh(
+      trackGeo(new THREE.RingGeometry(0.45, 0.65, 24)),
+      rippleMat
+    );
+    ripple.rotation.x = -Math.PI * 0.5;
+    ripple.position.set(jx, 0.75, poolRelZ);
+    ripple.renderOrder = 3;
+    gateGroup.add(ripple);
+    fountainRipples.push(ripple);
+  }
+
+  // Monumental Yellow/Ochre Triple-Arched Portal along bottom-left edge
   const gatePortalMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: createStuccoWallTexture(registry, maxAnisotropy, '#d9822b'),
-      roughness: 0.64,
-      metalness: 0.06,
+      map: createStuccoWallTexture(registry, maxAnisotropy, '#dca02e'),
+      roughness: 0.58,
+      metalness: 0.08,
     })
   );
   const gateFriezeMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: createGateOrnamentTexture(registry, maxAnisotropy),
-      roughness: 0.5,
-      metalness: 0.08,
+      roughness: 0.48,
+      metalness: 0.1,
     })
   );
 
-  // True beveled ExtrudeGeometry arches spanning the 4 piers
-  const centerArchGeo = trackGeo(createArchSpanGeometry(9.0, 4.2, 3.8, 0.2, 2.0));
+  // True beveled ExtrudeGeometry arches
+  const centerArchGeo = trackGeo(createArchSpanGeometry(9.6, 4.0, 4.1, 0.2, 2.1));
   const centerArchMesh = new THREE.Mesh(centerArchGeo, gatePortalMat);
-  centerArchMesh.position.set(0, 4.4, 5.5);
+  centerArchMesh.position.set(0, 4.2, 0);
   centerArchMesh.castShadow = true;
   gateGroup.add(centerArchMesh);
 
-  for (const sideX of [-8.35, 8.35]) {
-    const sideArchGeo = trackGeo(createArchSpanGeometry(4.4, 3.6, 1.9, 0.2, 1.9));
+  for (const sideX of [-8.8, 8.8]) {
+    const sideArchGeo = trackGeo(createArchSpanGeometry(4.8, 3.5, 2.0, 0.2, 1.9));
     const sideArchMesh = new THREE.Mesh(sideArchGeo, gatePortalMat);
-    sideArchMesh.position.set(sideX, 4.4, 5.5);
+    sideArchMesh.position.set(sideX, 4.2, 0);
     sideArchMesh.castShadow = true;
     gateGroup.add(sideArchMesh);
   }
 
-  // 4 monumental piers with stone plinth bases & capitals
-  const pierXs = [-11.5, -5.2, 5.2, 11.5];
-  for (const px of pierXs) {
+  for (const px of [-12.0, -5.4, 5.4, 12.0]) {
     const pierPlinth = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(2.5, 1.1, 2.8)),
-      concretePlinthMat
+      trackGeo(new THREE.BoxGeometry(2.5, 1.0, 2.8)),
+      travertinePlinthMat
     );
-    pierPlinth.position.set(px, 0.55, 5.5);
+    pierPlinth.position.set(px, 0.5, 0);
     gateGroup.add(pierPlinth);
 
     const pier = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(2.1, 8.2, 2.4)),
+      trackGeo(new THREE.BoxGeometry(2.1, 8.0, 2.4)),
       gatePortalMat
     );
-    pier.position.set(px, 4.1, 5.5);
+    pier.position.set(px, 4.0, 0);
     pier.castShadow = true;
     gateGroup.add(pier);
 
@@ -609,20 +910,19 @@ export function buildCampusArchitecture(
       trackGeo(new THREE.BoxGeometry(2.65, 0.55, 2.95)),
       stoneWhiteMat
     );
-    cap.position.set(px, 8.45, 5.5);
+    cap.position.set(px, 8.25, 0);
     gateGroup.add(cap);
 
     const finial = new THREE.Mesh(
       trackGeo(new THREE.SphereGeometry(0.45, 12, 12)),
       goldAccentMat
     );
-    finial.position.set(px, 9.1, 5.5);
+    finial.position.set(px, 8.95, 0);
     gateGroup.add(finial);
   }
 
-  // Ornate triple-arch entablature beam with Tajik geometric frieze
   const friezeBeam = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(26.2, 2.6, 2.5)),
+    trackGeo(new THREE.BoxGeometry(27.2, 2.4, 2.5)),
     [
       gatePortalMat,
       gatePortalMat,
@@ -632,29 +932,67 @@ export function buildCampusArchitecture(
       gateFriezeMat,
     ]
   );
-  friezeBeam.position.set(0, 8.9, 5.5);
+  friezeBeam.position.set(0, 8.6, 0);
   friezeBeam.castShadow = true;
   gateGroup.add(friezeBeam);
 
   const centerCrown = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(10.6, 1.4, 2.2)),
+    trackGeo(new THREE.BoxGeometry(11.0, 1.4, 2.2)),
     stoneWhiteMat
   );
-  centerCrown.position.set(0, 10.75, 5.5);
+  centerCrown.position.set(0, 10.45, 0);
   gateGroup.add(centerCrown);
 
-  // Wrought-iron entrance gates in flanking portals
-  for (let gx = -9.6; gx <= 9.6; gx += 0.85) {
-    if (Math.abs(gx) < 3.9) continue; // Center carriageway open
+  // Wrought-iron gate bars in flanking bays
+  for (let gx = -10.2; gx <= 10.2; gx += 0.85) {
+    if (Math.abs(gx) < 4.1) continue;
     const bar = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 4.1, 6)),
+      trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 4.0, 6)),
       darkIronMat
     );
-    bar.position.set(gx, 2.05, 5.5);
+    bar.position.set(gx, 2.0, 0);
     gateGroup.add(bar);
   }
 
-  // Zebra crosswalk on Tashkent Avenue directly outside main gate
+  // Left & Right Yellow-Ochre Gate Wing Fences (spanning X = -126..-90 and -62..-32)
+  for (const [startX, endX] of [
+    [-50, -13.2],
+    [13.2, 44],
+  ]) {
+    const len = endX - startX;
+    const mid = (startX + endX) * 0.5;
+    const base = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(len, 0.9, 0.55)),
+      gatePortalMat
+    );
+    base.position.set(mid, 0.45, 0);
+    base.castShadow = true;
+    gateGroup.add(base);
+
+    const rail = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(len, 0.12, 0.12)),
+      darkIronMat
+    );
+    rail.position.set(mid, 2.55, 0);
+    gateGroup.add(rail);
+
+    const count = Math.round(len / 5.5);
+    for (let i = 0; i <= count; i++) {
+      const px = startX + (i / count) * len;
+      const post = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.65, 2.9, 0.65)),
+        gatePortalMat
+      );
+      post.position.set(px, 1.45, 0);
+      gateGroup.add(post);
+    }
+  }
+
+  // Ceremonial Waving Flags flanking the Main Entrance Gate
+  createFlagAssembly(gateGroup, -15.5, 0, 3.2, 8.2, 4.0, 2.0);
+  createFlagAssembly(gateGroup, 15.5, 0, 3.2, 8.2, 4.0, 2.0);
+
+  // Zebra crosswalk outside main gate
   const crosswalkMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: createCrosswalkTexture(registry, maxAnisotropy),
@@ -670,33 +1008,160 @@ export function buildCampusArchitecture(
     crosswalkMat
   );
   crosswalk.rotation.x = -Math.PI * 0.5;
-  crosswalk.position.set(0, 0.16, 11.4);
+  crosswalk.position.set(0, 0.14, 15.0);
   gateGroup.add(crosswalk);
 
   registerClickable(gateGroup, 'main_gate', clickableMeshes);
-  campusRoot.add(gateGroup);
+  campusSiteGroup.add(gateGroup);
   buildingGroups.main_gate = gateGroup;
 
   // =========================================================================
-  // 3. CENTRAL TSULBP STADIUM (Стадион ТГУ)
+  // 3. PERIMETER WALLS & WROUGHT-IRON FENCING (1:1 Blueprint Perimeter)
+  // =========================================================================
+  const fenceGroup = new THREE.Group();
+  fenceGroup.name = 'campus-perimeter-walls';
+
+  const addSolidWallSegment = (
+    x1: number,
+    z1: number,
+    x2: number,
+    z2: number,
+    wallH = 4.6
+  ) => {
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.5) return;
+    const angle = -Math.atan2(dz, dx);
+    const cx = (x1 + x2) * 0.5;
+    const cz = (z1 + z2) * 0.5;
+
+    const wall = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(len + 0.5, wallH, 0.65)),
+      concreteWallMat
+    );
+    wall.position.set(cx, wallH * 0.5, cz);
+    wall.rotation.y = angle;
+    wall.castShadow = true;
+    wall.receiveShadow = true;
+    fenceGroup.add(wall);
+
+    const coping = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(len + 0.7, 0.35, 0.85)),
+      travertinePlinthMat
+    );
+    coping.position.set(cx, wallH + 0.17, cz);
+    coping.rotation.y = angle;
+    fenceGroup.add(coping);
+  };
+
+  const addIronFenceSegment = (
+    x1: number,
+    z1: number,
+    x2: number,
+    z2: number,
+    pierSpacing = 6.5
+  ) => {
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.5) return;
+    const angle = -Math.atan2(dz, dx);
+    const cx = (x1 + x2) * 0.5;
+    const cz = (z1 + z2) * 0.5;
+
+    const curb = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(len, 0.65, 0.45)),
+      travertinePlinthMat
+    );
+    curb.position.set(cx, 0.32, cz);
+    curb.rotation.y = angle;
+    fenceGroup.add(curb);
+
+    for (const ry of [1.2, 2.5]) {
+      const rail = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(len, 0.1, 0.1)),
+        darkIronMat
+      );
+      rail.position.set(cx, ry, cz);
+      rail.rotation.y = angle;
+      fenceGroup.add(rail);
+    }
+
+    const barCount = Math.floor(len / 1.1);
+    for (let b = 1; b < barCount; b++) {
+      const t = b / barCount;
+      const bar = new THREE.Mesh(
+        trackGeo(new THREE.CylinderGeometry(0.035, 0.035, 2.0, 5)),
+        darkIronMat
+      );
+      bar.position.set(x1 + dx * t, 1.55, z1 + dz * t);
+      fenceGroup.add(bar);
+    }
+
+    const piers = Math.max(1, Math.round(len / pierSpacing));
+    for (let i = 0; i <= piers; i++) {
+      const t = i / piers;
+      const pier = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.45, 2.8, 0.45)),
+        darkIronMat
+      );
+      pier.position.set(x1 + dx * t, 1.4, z1 + dz * t);
+      pier.castShadow = true;
+      fenceGroup.add(pier);
+    }
+  };
+
+  // West solid wall stepping inward above Main Building + entire North solid wall (matches blueprint 1:1)
+  addSolidWallSegment(-132, 100, -124, 16);
+  addSolidWallSegment(-124, 16, -106, 16);
+  addSolidWallSegment(-106, 16, -104, -108);
+  addSolidWallSegment(-104, -108, 106, -108);
+
+  // Dark wrought-iron fence along bottom-center-right & turning north to east plaza
+  addIronFenceSegment(-32, 98, 4, 98);
+  addIronFenceSegment(18, 98, 52, 98);
+  addIronFenceSegment(52, 98, 52, 34);
+
+  campusSiteGroup.add(fenceGroup);
+
+  // =========================================================================
+  // 4. SUNKEN / BORDERED RECTANGULAR FOOTBALL STADIUM (Center Zone)
   // =========================================================================
   const stadiumGroup = new THREE.Group();
-  stadiumGroup.position.set(-8, 0, 4);
-  stadiumGroup.rotation.y = CAMPUS_TILT_RAD;
+  stadiumGroup.position.set(2, 0, -10);
 
-  // Raised stadium terrace platform (62w x 84d)
-  const stadiumDeck = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(62, 1.1, 84)),
-    concretePlinthMat
+  // Sloped concrete retaining embankment (wider western berm + crisp inner stadium deck)
+  const embankment = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(52, 1.4, 44)),
+    travertinePlinthMat
   );
-  stadiumDeck.position.set(0, 0.55, 0);
-  stadiumDeck.castShadow = true;
-  stadiumGroup.add(stadiumDeck);
+  embankment.position.set(-2, 0.7, 0);
+  embankment.castShadow = true;
+  embankment.receiveShadow = true;
+  stadiumGroup.add(embankment);
 
-  // Terracotta oval running track via ExtrudeGeometry with rounded ends
+  // Sloped southern retaining wall face & tiered steps down to promenade
+  const southEmbankWall = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(52, 1.4, 3.2)),
+    concreteWallMat
+  );
+  southEmbankWall.position.set(-2, 0.65, 22.8);
+  stadiumGroup.add(southEmbankWall);
+
+  for (let s = 0; s < 5; s++) {
+    const step = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(10.5, 0.25, 0.9 + s * 0.55)),
+      stoneWhiteMat
+    );
+    step.position.set(9, 0.14 + (4 - s) * 0.24, 22.2 + s * 0.55);
+    stadiumGroup.add(step);
+  }
+
+  // Rounded-rectangle multi-lane running track surrounding pitch
   const trackShape = new THREE.Shape();
-  const tw = 24.5;
-  const th = 22.0;
+  const tw = 16.5;
+  const th = 14.5;
   trackShape.moveTo(-tw, -th);
   trackShape.lineTo(tw, -th);
   trackShape.absarc(tw, 0, th, -Math.PI * 0.5, Math.PI * 0.5, false);
@@ -705,7 +1170,7 @@ export function buildCampusArchitecture(
 
   const trackGeo2 = trackGeo(
     new THREE.ExtrudeGeometry(trackShape, {
-      depth: 0.25,
+      depth: 0.22,
       bevelEnabled: false,
       curveSegments: 24,
     })
@@ -720,10 +1185,10 @@ export function buildCampusArchitecture(
     })
   );
   const trackMesh = new THREE.Mesh(trackGeo2, runningTrackMat);
-  trackMesh.position.set(0, 1.05, 0);
+  trackMesh.position.set(0, 1.38, 0);
   stadiumGroup.add(trackMesh);
 
-  // Emerald football pitch with crisp markings
+  // Emerald football pitch with crisp white regulation lines (goal boxes at N & S)
   const pitchMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: createStadiumPitchTexture(registry, maxAnisotropy),
@@ -735,153 +1200,98 @@ export function buildCampusArchitecture(
     })
   );
   const pitchMesh = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(34, 54)),
+    trackGeo(new THREE.PlaneGeometry(23, 35)),
     pitchMat
   );
   pitchMesh.rotation.x = -Math.PI * 0.5;
-  pitchMesh.position.set(0, 1.34, 0);
+  pitchMesh.position.set(0, 1.64, 0);
   stadiumGroup.add(pitchMesh);
 
-  // Football goal posts at north and south ends
-  for (const gz of [-24.5, 24.5]) {
+  // Football goals at north and south ends
+  for (const gz of [-15.8, 15.8]) {
     const crossbar = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(5.6, 0.16, 0.16)),
+      trackGeo(new THREE.BoxGeometry(5.0, 0.14, 0.14)),
       stoneWhiteMat
     );
-    crossbar.position.set(0, 3.2, gz);
+    crossbar.position.set(0, 3.3, gz);
     stadiumGroup.add(crossbar);
 
-    for (const gx of [-2.8, 2.8]) {
+    for (const gx of [-2.5, 2.5]) {
       const post = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.08, 0.08, 1.9, 8)),
+        trackGeo(new THREE.CylinderGeometry(0.07, 0.07, 1.7, 8)),
         stoneWhiteMat
       );
-      post.position.set(gx, 2.25, gz);
+      post.position.set(gx, 2.45, gz);
       stadiumGroup.add(post);
     }
   }
 
-  // Stadium perimeter curb walls + west spectator bleacher tiers (on deck, clear of track)
-  for (const sx of [-30.6, 30.6]) {
-    const curb = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.8, 1.5, 84)),
-      stoneWhiteMat
-    );
-    curb.position.set(sx, 0.75, 0);
-    stadiumGroup.add(curb);
-  }
-  for (let tier = 0; tier < 3; tier++) {
-    const bleacher = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(1.4, 0.45 + tier * 0.42, 42)),
-      concretePlinthMat
-    );
-    bleacher.position.set(-28.4 + tier * 1.45, 1.2 + tier * 0.21, 0);
-    stadiumGroup.add(bleacher);
-  }
-
   registerClickable(stadiumGroup, 'stadium', clickableMeshes);
-  campusRoot.add(stadiumGroup);
+  campusSiteGroup.add(stadiumGroup);
   buildingGroups.stadium = stadiumGroup;
 
   // =========================================================================
-  // 4. LANDSCAPED GREEN SQUARE & SECONDARY ARCH (green_square)
+  // 5. CENTRAL PARK PROMENADE & SECONDARY ARCHWAY (green_square)
   // =========================================================================
   const squareGroup = new THREE.Group();
-  squareGroup.position.set(2, 0, 72);
-  squareGroup.rotation.y = CAMPUS_TILT_RAD;
+  squareGroup.position.set(11, 0, 66);
 
-  // Paved granite-tile promenade floor (66w x 34d -> north edge at z=55, clear of stadium south edge z=46)
-  const squareBase = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(66, 0.24, 34)),
-    pavedWalkwayMat
+  // Wide central interlocking stone promenade (X=11, width 14m, running Z=20..98)
+  const promenadeMesh = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(14, 0.24, 72)),
+    bruschatkaWalkMat
   );
-  squareBase.position.set(0, 0.12, 0);
-  squareGroup.add(squareBase);
+  promenadeMesh.position.set(0, 0.12, -2);
+  promenadeMesh.receiveShadow = true;
+  squareGroup.add(promenadeMesh);
 
-  // Walkway bridge & steps connecting Square north arch cleanly up to Stadium south terrace
-  const stadiumBridge = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(12, 0.3, 10)),
-    pavedWalkwayMat
-  );
-  stadiumBridge.position.set(-4, 0.15, -21);
-  squareGroup.add(stadiumBridge);
-
-  for (let s = 0; s < 4; s++) {
-    const step = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(12, 0.24, 1.1)),
-      concretePlinthMat
-    );
-    step.position.set(-4, 0.24 + s * 0.21, -24.2 - s * 0.75);
-    squareGroup.add(step);
-  }
-
-  // Four symmetrical landscaped lawn quadrants
-  for (const qx of [-18, 18]) {
-    for (const qz of [-7.5, 6.5]) {
-      const bedRim = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(22, 0.44, 10)),
-        concretePlinthMat
-      );
-      bedRim.position.set(qx, 0.22, qz);
-      squareGroup.add(bedRim);
-
-      const turf = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(21, 0.5, 9)),
-        turfGreenMat
-      );
-      turf.position.set(qx, 0.25, qz);
-      squareGroup.add(turf);
-    }
-  }
-
-  // Secondary entrance arch at north edge of Square (completely clear of stadium deck)
-  for (const ax of [-4.2, 4.2]) {
+  // Secondary yellow/ochre archway with dark roof cap (blueprint Z ~ 50 -> local Z = -16)
+  for (const ax of [-5.2, 5.2]) {
     const col = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.55, 0.65, 5.2, 14)),
+      trackGeo(new THREE.BoxGeometry(1.1, 4.8, 1.4)),
       gatePortalMat
     );
-    col.position.set(ax, 2.6, -15.5);
+    col.position.set(ax, 2.4, -16);
     col.castShadow = true;
     squareGroup.add(col);
   }
   const archSpan = new THREE.Mesh(
-    trackGeo(createArchSpanGeometry(10.8, 2.2, 3.6, 0.1, 2.1)),
+    trackGeo(createArchSpanGeometry(11.6, 2.0, 4.1, 0.1, 1.5)),
     gatePortalMat
   );
-  archSpan.position.set(0, 4.4, -15.5);
+  archSpan.position.set(0, 4.2, -16);
   archSpan.castShadow = true;
   squareGroup.add(archSpan);
 
   const archRoofCap = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(11.4, 0.35, 2.5)),
-    stoneWhiteMat
+    trackGeo(new THREE.BoxGeometry(12.2, 0.35, 2.0)),
+    darkIronMat
   );
-  archRoofCap.position.set(0, 6.78, -15.5);
+  archRoofCap.position.set(0, 6.4, -16);
   squareGroup.add(archRoofCap);
 
-  // Southern steps down to Tashkent Ave sidewalk
+  // South promenade entrance steps at Z = 96 -> local Z = 30
   for (let s = 0; s < 4; s++) {
     const step = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(11.5, 0.22, 0.8 + s * 0.5)),
-      concretePlinthMat
+      trackGeo(new THREE.BoxGeometry(13.5, 0.2, 0.8 + s * 0.5)),
+      travertinePlinthMat
     );
-    step.position.set(0, 0.1 + (3 - s) * 0.14, 16.5 + s * 0.5);
+    step.position.set(0, 0.1 + (3 - s) * 0.14, 31 + s * 0.5);
     squareGroup.add(step);
   }
 
   registerClickable(squareGroup, 'green_square', clickableMeshes);
-  campusRoot.add(squareGroup);
+  campusSiteGroup.add(squareGroup);
   buildingGroups.green_square = squareGroup;
 
   // =========================================================================
-  // 5. LIBRARY (Библиотека / Китобхона - formerly B3)
+  // 6. LONG RED-ROOFED LIBRARY WITH ROUNDED SOUTHERN END (east_rotunda_hall)
   // =========================================================================
   const libraryGroup = new THREE.Group();
-  libraryGroup.position.set(48, 0, 10);
-  libraryGroup.rotation.y = CAMPUS_TILT_RAD;
+  libraryGroup.position.set(44, 0, -12);
 
   const libTex = createFacadeTextures(registry, maxAnisotropy, {
-    wallHex: '#e4bd6b',
+    wallHex: '#e6c982',
     corniceHex: '#f8fafc',
     plinthHex: '#8d2d26',
     windowHex: '#255585',
@@ -902,49 +1312,48 @@ export function buildCampusArchitecture(
   );
   nightEmissiveMaterials.push(libMat);
 
-  // Red terracotta plinth
   const libPlinth = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(13.8, 0.9, 33.0)),
+    trackGeo(new THREE.BoxGeometry(12.0, 0.9, 28.8)),
     redPlinthMat
   );
   libPlinth.position.set(0, 0.45, -1.5);
   libraryGroup.add(libPlinth);
 
   const libBody = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(12.8, 8.2, 32)),
-    [libMat, libMat, concretePlinthMat, redPlinthMat, libMat, libMat]
+    trackGeo(new THREE.BoxGeometry(11.2, 7.6, 28)),
+    [libMat, libMat, travertinePlinthMat, redPlinthMat, libMat, libMat]
   );
-  libBody.position.set(0, 4.9, -1.5);
+  libBody.position.set(0, 4.7, -1.5);
   libBody.castShadow = true;
   libraryGroup.add(libBody);
 
-  // Inter-floor & roof white cornices + vertical pilasters
-  for (const cy of [4.8, 9.0]) {
+  // White eaves gutter & cornice bands + pilasters
+  for (const cy of [4.6, 8.6]) {
     const ledge = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(13.4, 0.34, 32.6)),
+      trackGeo(new THREE.BoxGeometry(12.2, 0.34, 28.8)),
       stoneWhiteMat
     );
     ledge.position.set(0, cy, -1.5);
     libraryGroup.add(ledge);
   }
-  for (let pz = -15; pz <= 11; pz += 6.5) {
-    for (const px of [-6.55, 6.55]) {
+  for (let pz = -13; pz <= 10; pz += 5.75) {
+    for (const px of [-5.75, 5.75]) {
       const pil = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.42, 8.2, 0.65)),
+        trackGeo(new THREE.BoxGeometry(0.4, 7.6, 0.6)),
         stoneWhiteMat
       );
-      pil.position.set(px, 4.9, pz);
+      pil.position.set(px, 4.7, pz);
       libraryGroup.add(pil);
     }
   }
 
-  // Signature semicircular southern reading rotunda with reflective glass & columns
+  // Semicircular southern reading rotunda bay with reflective glass & white columns
   const southBay = new THREE.Mesh(
     trackGeo(
       new THREE.CylinderGeometry(
-        6.4,
-        6.4,
-        8.2,
+        5.6,
+        5.6,
+        7.6,
         24,
         1,
         false,
@@ -954,28 +1363,26 @@ export function buildCampusArchitecture(
     ),
     glassCyanMat
   );
-  southBay.position.set(0, 4.7, 14.5);
+  southBay.position.set(0, 4.7, 12.5);
   southBay.castShadow = true;
   libraryGroup.add(southBay);
 
   for (let i = 0; i <= 4; i++) {
     const ang = (i / 4) * Math.PI - Math.PI * 0.5;
-    const cx = Math.sin(ang) * 6.65;
-    const cz = 14.5 + Math.cos(ang) * 6.65;
     const col = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.28, 0.32, 8.4, 10)),
+      trackGeo(new THREE.CylinderGeometry(0.26, 0.3, 7.8, 10)),
       stoneWhiteMat
     );
-    col.position.set(cx, 4.7, cz);
+    col.position.set(Math.sin(ang) * 5.85, 4.7, 12.5 + Math.cos(ang) * 5.85);
     libraryGroup.add(col);
   }
 
   const bayCornice = new THREE.Mesh(
     trackGeo(
       new THREE.CylinderGeometry(
-        6.9,
-        6.9,
-        0.48,
+        6.1,
+        6.1,
+        0.45,
         24,
         1,
         false,
@@ -985,24 +1392,24 @@ export function buildCampusArchitecture(
     ),
     stoneWhiteMat
   );
-  bayCornice.position.set(0, 9.0, 14.5);
+  bayCornice.position.set(0, 8.6, 12.5);
   libraryGroup.add(bayCornice);
 
-  // Pitched textured terracotta roof + semicircular cone cap
+  // Standing-seam red metal pitched roof with overhangs + conical rotunda cap
   const libRoof = new THREE.Mesh(
-    trackGeo(createPitchedRoofGeometry(32.8, 13.6, 3.6)),
+    trackGeo(createPitchedRoofGeometry(29.2, 12.6, 3.4)),
     redRoofMat
   );
   libRoof.rotation.y = Math.PI * 0.5;
-  libRoof.position.set(0, 9.15, -1.5);
+  libRoof.position.set(0, 8.78, -1.5);
   libRoof.castShadow = true;
   libraryGroup.add(libRoof);
 
   const bayConeRoof = new THREE.Mesh(
     trackGeo(
       new THREE.ConeGeometry(
-        6.8,
-        3.6,
+        6.2,
+        3.4,
         24,
         1,
         false,
@@ -1012,27 +1419,26 @@ export function buildCampusArchitecture(
     ),
     redRoofMat
   );
-  bayConeRoof.position.set(0, 10.95, 14.5);
+  bayConeRoof.position.set(0, 10.48, 12.5);
   bayConeRoof.castShadow = true;
   libraryGroup.add(bayConeRoof);
 
   registerClickable(libraryGroup, 'east_rotunda_hall', clickableMeshes);
-  campusRoot.add(libraryGroup);
+  campusSiteGroup.add(libraryGroup);
   buildingGroups.east_rotunda_hall = libraryGroup;
 
   // =========================================================================
-  // 6. TECHNOPARK (Технопарк ДДҲБСТ / Парки технологии - formerly B4)
+  // 7. SMALLER RED-ROOFED PAVILION BELOW LIBRARY (south_stadium_pavilion / Technopark)
   // =========================================================================
-  const technoparkGroup = new THREE.Group();
-  technoparkGroup.position.set(46, 0, 48);
-  technoparkGroup.rotation.y = CAMPUS_TILT_RAD;
+  const techGroup = new THREE.Group();
+  techGroup.position.set(36, 0, 14);
 
   const techTex = createFacadeTextures(registry, maxAnisotropy, {
-    wallHex: '#e4bd6b',
+    wallHex: '#e6c982',
     corniceHex: '#f8fafc',
     plinthHex: '#8d2d26',
     windowHex: '#255585',
-    stories: 2,
+    stories: 1,
     bays: 6,
     pilasters: true,
     seed: 212,
@@ -1050,374 +1456,178 @@ export function buildCampusArchitecture(
   nightEmissiveMaterials.push(techMat);
 
   const techPlinth = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(22.8, 0.85, 11.2)),
+    trackGeo(new THREE.BoxGeometry(22.6, 0.7, 8.8)),
     redPlinthMat
   );
-  techPlinth.position.set(0, 0.42, 0);
-  technoparkGroup.add(techPlinth);
+  techPlinth.position.set(0, 0.35, 0);
+  techGroup.add(techPlinth);
 
   const techBody = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(21.6, 7.2, 10.2)),
-    [techMat, techMat, concretePlinthMat, redPlinthMat, techMat, techMat]
+    trackGeo(new THREE.BoxGeometry(21.6, 4.6, 8.0)),
+    [techMat, techMat, travertinePlinthMat, redPlinthMat, techMat, techMat]
   );
-  techBody.position.set(0, 4.4, 0);
+  techBody.position.set(0, 3.0, 0);
   techBody.castShadow = true;
-  technoparkGroup.add(techBody);
+  techGroup.add(techBody);
 
-  for (const cy of [4.3, 8.0]) {
-    const ledge = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(22.2, 0.32, 10.8)),
-      stoneWhiteMat
-    );
-    ledge.position.set(0, cy, 0);
-    technoparkGroup.add(ledge);
-  }
-  for (let px = -9; px <= 9; px += 4.5) {
-    const pil = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.55, 7.2, 0.4)),
-      stoneWhiteMat
-    );
-    pil.position.set(px, 4.4, 5.2);
-    technoparkGroup.add(pil);
-  }
-
-  // Front glass vestibule & columned entrance portico
-  const techGlassVestibule = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(5.6, 5.4, 1.1)),
-    glassCyanMat
-  );
-  techGlassVestibule.position.set(0, 3.6, 5.3);
-  technoparkGroup.add(techGlassVestibule);
-
-  const techCanopy = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(6.8, 0.38, 2.2)),
+  const techGutter = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(22.4, 0.3, 8.8)),
     stoneWhiteMat
   );
-  techCanopy.position.set(0, 6.4, 5.8);
-  technoparkGroup.add(techCanopy);
-
-  for (const cx of [-2.8, 2.8]) {
-    const pCol = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.24, 0.28, 5.8, 10)),
-      stoneWhiteMat
-    );
-    pCol.position.set(cx, 3.3, 6.6);
-    technoparkGroup.add(pCol);
-  }
+  techGutter.position.set(0, 5.4, 0);
+  techGroup.add(techGutter);
 
   const techRoof = new THREE.Mesh(
-    trackGeo(createPitchedRoofGeometry(22.6, 11.2, 3.1)),
+    trackGeo(createPitchedRoofGeometry(23.0, 9.2, 2.7)),
     redRoofMat
   );
-  techRoof.position.set(0, 8.15, 0);
+  techRoof.position.set(0, 5.55, 0);
   techRoof.castShadow = true;
-  technoparkGroup.add(techRoof);
+  techGroup.add(techRoof);
 
-  registerClickable(technoparkGroup, 'south_stadium_pavilion', clickableMeshes);
-  campusRoot.add(technoparkGroup);
-  buildingGroups.south_stadium_pavilion = technoparkGroup;
-
-  // =========================================================================
-  // REUSABLE ARCHITECTURAL TWIN BUILDER (Building 5 K5 & Sports Hall Twin)
-  // =========================================================================
-  const buildPalaceTwin = (opts: {
-    group: THREE.Group;
-    width: number;
-    depth: number;
-    wallHeight: number;
-    rotundaRadius: number;
-    seed: number;
-  }) => {
-    const { group, width, depth, wallHeight, rotundaRadius, seed } = opts;
-
-    const palTex = createFacadeTextures(registry, maxAnisotropy, {
-      wallHex: '#edd07b',
-      corniceHex: '#ffffff',
-      plinthHex: '#9e2a22',
-      windowHex: '#3c7db6',
-      stories: 3,
-      bays: Math.max(8, Math.round(width / 4.6)),
-      pilasters: true,
-      seed,
-    });
-    const palMat = trackMat(
-      new THREE.MeshStandardMaterial({
-        map: palTex.map,
-        emissiveMap: palTex.emissiveMap,
-        emissive: new THREE.Color(0xffe08a),
-        emissiveIntensity: 0,
-        roughness: 0.68,
-        metalness: 0.05,
-      })
-    );
-    nightEmissiveMaterials.push(palMat);
-
-    const plinthH = 1.35;
-
-    // Red terracotta plinth
-    const plinth = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(width + 2.0, plinthH, depth + 1.5)),
-      redPlinthMat
-    );
-    plinth.position.set(0, plinthH * 0.5, 0);
-    group.add(plinth);
-
-    // Main 3-story yellow academic palace body
-    const mainBody = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(width, wallHeight, depth)),
-      [palMat, palMat, concretePlinthMat, redPlinthMat, palMat, palMat]
-    );
-    mainBody.position.set(0, plinthH + wallHeight * 0.5, 0);
-    mainBody.castShadow = true;
-    group.add(mainBody);
-
-    // Horizontal white inter-floor & roof eaves cornices
-    const roofBaseY = plinthH + wallHeight;
-    for (const frac of [0.34, 0.67, 1.0]) {
-      const ledge = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(width + 0.8, 0.36, depth + 0.7)),
-        stoneWhiteMat
-      );
-      ledge.position.set(0, plinthH + wallHeight * frac, 0);
-      group.add(ledge);
-    }
-
-    // Physical 3D white vertical pilasters along front & rear facades
-    const pilasterStep = width / 6;
-    for (let px = -width * 0.44; px <= width * 0.44 + 0.1; px += pilasterStep) {
-      for (const pz of [depth * 0.5 + 0.18, -depth * 0.5 - 0.18]) {
-        const pil = new THREE.Mesh(
-          trackGeo(new THREE.BoxGeometry(0.68, wallHeight, 0.42)),
-          stoneWhiteMat
-        );
-        pil.position.set(px, plinthH + wallHeight * 0.5, pz);
-        group.add(pil);
-      }
-    }
-
-    // Textured red pitched hipped roof
-    const roofH = Math.max(3.4, depth * 0.24);
-    const roof = new THREE.Mesh(
-      trackGeo(createPitchedRoofGeometry(width + 1.5, depth + 1.3, roofH)),
-      redRoofMat
-    );
-    roof.position.set(0, roofBaseY + 0.15, 0);
-    roof.castShadow = true;
-    group.add(roof);
-
-    // Twin front pediment / dormer bays with recessed 3D glass & white mullions
-    const dormerOffset = width * 0.24;
-    const dormerW = width * 0.22;
-    const dormerH = wallHeight + 1.5;
-    for (const dx of [-dormerOffset, dormerOffset]) {
-      const dormer = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(dormerW, dormerH, 3.4)),
-        palMat
-      );
-      dormer.position.set(dx, plinthH + dormerH * 0.5, depth * 0.5 + 0.7);
-      dormer.castShadow = true;
-      group.add(dormer);
-
-      const dormerCap = new THREE.Mesh(
-        trackGeo(createPitchedRoofGeometry(dormerW + 0.7, 4.0, 2.1)),
-        redRoofMat
-      );
-      dormerCap.position.set(dx, plinthH + dormerH, depth * 0.5 + 0.7);
-      group.add(dormerCap);
-
-      const glassW = dormerW * 0.64;
-      const glassH = wallHeight * 0.76;
-      const stainedGlass = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(glassW, glassH, 0.32)),
-        glassCyanMat
-      );
-      stainedGlass.position.set(
-        dx,
-        plinthH + wallHeight * 0.54,
-        depth * 0.5 + 2.42
-      );
-      group.add(stainedGlass);
-
-      // 3D white mullions on dormer glass
-      const vMullion = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.18, glassH, 0.42)),
-        stoneWhiteMat
-      );
-      vMullion.position.copy(stainedGlass.position);
-      group.add(vMullion);
-    }
-
-    // Central entrance portico, stairs & stained-glass atrium
-    const centralW = Math.max(5.6, width * 0.15);
-    const centralGlass = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(centralW, wallHeight * 0.82, 1.4)),
-      glassCyanMat
-    );
-    centralGlass.position.set(0, plinthH + wallHeight * 0.46, depth * 0.5 + 0.1);
-    group.add(centralGlass);
-
-    for (let s = 0; s < 3; s++) {
-      const step = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(centralW + 1.4, 0.38, 0.9 + s * 0.55)),
-        concretePlinthMat
-      );
-      step.position.set(0, 0.2 + (2 - s) * 0.36, depth * 0.5 + 1.1 + s * 0.55);
-      group.add(step);
-    }
-
-    // Signature semicircular glass entrance rotunda with white columns on EAST (+X) end
-    const rotundaX = width * 0.5;
-    const rotundaGlass = new THREE.Mesh(
-      trackGeo(
-        new THREE.CylinderGeometry(
-          rotundaRadius,
-          rotundaRadius,
-          wallHeight - 0.6,
-          28,
-          1,
-          false,
-          0,
-          Math.PI
-        )
-      ),
-      glassCyanMat
-    );
-    rotundaGlass.position.set(rotundaX, plinthH + (wallHeight - 0.6) * 0.5, 0);
-    group.add(rotundaGlass);
-
-    const rotundaPlinth = new THREE.Mesh(
-      trackGeo(
-        new THREE.CylinderGeometry(
-          rotundaRadius + 0.9,
-          rotundaRadius + 0.9,
-          plinthH,
-          28,
-          1,
-          false,
-          0,
-          Math.PI
-        )
-      ),
-      redPlinthMat
-    );
-    rotundaPlinth.position.set(rotundaX, plinthH * 0.5, 0);
-    group.add(rotundaPlinth);
-
-    for (let i = 0; i <= 6; i++) {
-      const ang = (i / 6) * Math.PI - Math.PI * 0.5;
-      const cx = rotundaX + Math.cos(ang) * (rotundaRadius + 0.38);
-      const cz = Math.sin(ang) * (rotundaRadius + 0.38);
-      const column = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.3, 0.36, wallHeight, 12)),
-        stoneWhiteMat
-      );
-      column.position.set(cx, plinthH + wallHeight * 0.5, cz);
-      column.castShadow = true;
-      group.add(column);
-    }
-
-    const rotundaCornice = new THREE.Mesh(
-      trackGeo(
-        new THREE.CylinderGeometry(
-          rotundaRadius + 0.85,
-          rotundaRadius + 0.85,
-          0.65,
-          28,
-          1,
-          false,
-          0,
-          Math.PI
-        )
-      ),
-      stoneWhiteMat
-    );
-    rotundaCornice.position.set(rotundaX, roofBaseY - 0.1, 0);
-    group.add(rotundaCornice);
-
-    const rotundaRoof = new THREE.Mesh(
-      trackGeo(
-        new THREE.ConeGeometry(
-          rotundaRadius + 0.95,
-          3.4,
-          28,
-          1,
-          false,
-          0,
-          Math.PI
-        )
-      ),
-      redRoofMat
-    );
-    rotundaRoof.position.set(rotundaX, roofBaseY + 1.85, 0);
-    rotundaRoof.castShadow = true;
-    group.add(rotundaRoof);
-
-    return palMat;
-  };
+  registerClickable(techGroup, 'south_stadium_pavilion', clickableMeshes);
+  campusSiteGroup.add(techGroup);
+  buildingGroups.south_stadium_pavilion = techGroup;
 
   // =========================================================================
-  // 7. SPORTS HALL (Спортивный зал / Толори варзишӣ) — Architectural Twin of K5
+  // 8. LONG SINGLE-STORY RED-ROOFED BUILDING + 2 AUXILIARY STRUCTURES (Left Rear)
   // =========================================================================
-  const sportsHallGroup = new THREE.Group();
-  sportsHallGroup.position.set(-80, 0, 32);
-  sportsHallGroup.rotation.y = CAMPUS_TILT_RAD;
+  const rearHallGroup = new THREE.Group();
+  rearHallGroup.position.set(-82, 0, -18);
 
-  buildPalaceTwin({
-    group: sportsHallGroup,
-    width: 36,
-    depth: 15,
-    wallHeight: 11.0,
-    rotundaRadius: 6.1,
-    seed: 511,
-  });
+  const rearBody = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(34, 5.8, 12.5)),
+    [techMat, techMat, travertinePlinthMat, redPlinthMat, techMat, techMat]
+  );
+  rearBody.position.set(0, 2.9, 0);
+  rearBody.castShadow = true;
+  rearHallGroup.add(rearBody);
 
-  registerClickable(sportsHallGroup, 'sports_hall', clickableMeshes);
-  campusRoot.add(sportsHallGroup);
-  buildingGroups.sports_hall = sportsHallGroup;
+  // Small left vestibule entrance wing (visible in attached blueprint)
+  const rearWing = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(5.5, 4.2, 5.2)),
+    travertineBeigeMat
+  );
+  rearWing.position.set(-18.5, 2.1, 2.2);
+  rearWing.castShadow = true;
+  rearHallGroup.add(rearWing);
 
-  // Unlabeled background utility sheds flanking west edge of stadium (cleanly separated)
-  const bgUtilGroup = new THREE.Group();
-  bgUtilGroup.position.set(-48, 0, 21);
-  bgUtilGroup.rotation.y = CAMPUS_TILT_RAD;
+  const rearCornice = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(34.8, 0.32, 13.3)),
+    stoneWhiteMat
+  );
+  rearCornice.position.set(0, 5.9, 0);
+  rearHallGroup.add(rearCornice);
 
-  for (const [bx, bz, bw, bd] of [
-    [-2.5, 0, 7.2, 12.5],
-    [6.2, 0.5, 7.0, 15.0],
+  const rearRoof = new THREE.Mesh(
+    trackGeo(createPitchedRoofGeometry(35.6, 14.0, 3.6)),
+    redRoofMat
+  );
+  rearRoof.position.set(0, 6.05, 0);
+  rearRoof.castShadow = true;
+  rearHallGroup.add(rearRoof);
+
+  registerClickable(rearHallGroup, 'sports_hall', clickableMeshes);
+  campusSiteGroup.add(rearHallGroup);
+  buildingGroups.sports_hall = rearHallGroup;
+
+  // Two smaller red-roofed utility/auxiliary structures to its right (unlabeled)
+  const auxGroup = new THREE.Group();
+  for (const [ax, az, bw, bd] of [
+    [-52, -18, 7.2, 12.5],
+    [-42, -17, 7.2, 15.5],
   ]) {
     const body = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(bw, 5.2, bd)),
-      ochreStuccoMat
+      trackGeo(new THREE.BoxGeometry(bw, 4.8, bd)),
+      travertineBeigeMat
     );
-    body.position.set(bx, 2.6, bz);
+    body.position.set(ax, 2.4, az);
     body.castShadow = true;
     body.receiveShadow = true;
-    bgUtilGroup.add(body);
+    auxGroup.add(body);
+
+    const eaves = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(bw + 0.6, 0.25, bd + 0.6)),
+      stoneWhiteMat
+    );
+    eaves.position.set(ax, 4.9, az);
+    auxGroup.add(eaves);
 
     const roof = new THREE.Mesh(
-      trackGeo(createPitchedRoofGeometry(bd + 0.7, bw + 0.7, 2.3)),
+      trackGeo(createPitchedRoofGeometry(bd + 1.0, bw + 1.0, 2.3)),
       redRoofMat
     );
     roof.rotation.y = Math.PI * 0.5;
-    roof.position.set(bx, 5.2, bz);
+    roof.position.set(ax, 5.02, az);
     roof.castShadow = true;
-    bgUtilGroup.add(roof);
+    auxGroup.add(roof);
   }
-  campusRoot.add(bgUtilGroup);
+  campusSiteGroup.add(auxGroup);
 
   // =========================================================================
-  // 8. NORTHEAST MULTI-STORY ACADEMIC HALL (northeast_main_hall)
+  // 9. L-SHAPED BROWN-ROOFED BUILDING (Top-Left-Center, Unlabeled)
+  // =========================================================================
+  const lBldgGroup = new THREE.Group();
+  lBldgGroup.position.set(-36, 0, -58);
+
+  const lMainBody = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(30, 5.8, 8.8)),
+    travertineBeigeMat
+  );
+  lMainBody.position.set(0, 2.9, 1.5);
+  lMainBody.castShadow = true;
+  lMainBody.receiveShadow = true;
+  lBldgGroup.add(lMainBody);
+
+  const lWingBody = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(9.2, 5.8, 11.5)),
+    travertineBeigeMat
+  );
+  lWingBody.position.set(10.4, 2.9, -7.2);
+  lWingBody.castShadow = true;
+  lWingBody.receiveShadow = true;
+  lBldgGroup.add(lWingBody);
+
+  const lMainRoof = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(31.2, 0.55, 9.8)),
+    brownRoofMat
+  );
+  lMainRoof.position.set(0, 6.05, 1.5);
+  lMainRoof.castShadow = true;
+  lBldgGroup.add(lMainRoof);
+
+  const lWingRoof = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(10.2, 0.55, 12.2)),
+    brownRoofMat
+  );
+  lWingRoof.position.set(10.4, 6.05, -7.2);
+  lWingRoof.castShadow = true;
+  lBldgGroup.add(lWingRoof);
+
+  // Panoramic reflective cyan glass bays along south facade
+  for (let gx = -11.5; gx <= 11.5; gx += 5.75) {
+    const winBay = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(4.4, 3.8, 0.35)),
+      glassCyanMat
+    );
+    winBay.position.set(gx, 2.7, 6.0);
+    lBldgGroup.add(winBay);
+  }
+  campusSiteGroup.add(lBldgGroup);
+
+  // =========================================================================
+  // 10. TOP-RIGHT MULTI-STORY ACADEMIC COMPLEX (northeast_main_hall)
   // =========================================================================
   const neHallGroup = new THREE.Group();
-  neHallGroup.position.set(54, 0, -46);
-  neHallGroup.rotation.y = CAMPUS_TILT_RAD;
+  neHallGroup.position.set(40, 0, -64);
 
   const neTex = createFacadeTextures(registry, maxAnisotropy, {
-    wallHex: '#e3bf72',
+    wallHex: '#e5c678',
     corniceHex: '#f8fafc',
     plinthHex: '#cbd5e1',
     windowHex: '#255585',
     stories: 5,
-    bays: 16,
+    bays: 14,
     pilasters: true,
     seed: 301,
   });
@@ -1427,133 +1637,160 @@ export function buildCampusArchitecture(
       emissiveMap: neTex.emissiveMap,
       emissive: new THREE.Color(0xffd27a),
       emissiveIntensity: 0,
-      roughness: 0.74,
+      roughness: 0.72,
       metalness: 0.04,
     })
   );
   nightEmissiveMaterials.push(neMat);
 
   const nePlinth = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(75.5, 0.85, 18.4)),
-    concretePlinthMat
+    trackGeo(new THREE.BoxGeometry(50, 0.85, 16.5)),
+    travertinePlinthMat
   );
   nePlinth.position.set(0, 0.42, 0);
   neHallGroup.add(nePlinth);
 
   const neMainBody = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(74, 18.5, 17)),
-    [neMat, neMat, rectRoofSlabMat, concretePlinthMat, neMat, neMat]
+    trackGeo(new THREE.BoxGeometry(48.5, 17.5, 15)),
+    [neMat, neMat, rectRoofSlabMat, travertinePlinthMat, neMat, neMat]
   );
-  neMainBody.position.set(0, 9.65, 0);
+  neMainBody.position.set(0, 9.6, 0);
   neMainBody.castShadow = true;
   neHallGroup.add(neMainBody);
 
-  // Horizontal cornices + vertical pilasters + roof parapet
+  // Pitched roof & eaves cornice over top-right academic complex
   for (let i = 1; i <= 5; i++) {
     const ledge = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(74.6, 0.34, 17.6)),
+      trackGeo(new THREE.BoxGeometry(49.2, 0.32, 15.6)),
       stoneWhiteMat
     );
-    ledge.position.set(0, 0.85 + i * 3.65, 0);
+    ledge.position.set(0, 0.85 + i * 3.45, 0);
     neHallGroup.add(ledge);
   }
-  for (let px = -32; px <= 32; px += 10.5) {
-    const pil = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(0.75, 18.5, 0.45)),
-      stoneWhiteMat
-    );
-    pil.position.set(px, 9.65, 8.65);
-    neHallGroup.add(pil);
-  }
-
-  // Right-hand projecting front wing
-  const neFrontWing = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(15, 14.5, 12)),
-    [neMat, neMat, rectRoofSlabMat, concretePlinthMat, neMat, neMat]
+  const neMainRoof = new THREE.Mesh(
+    trackGeo(createPitchedRoofGeometry(49.8, 16.2, 3.2)),
+    rectRoofSlabMat
   );
-  neFrontWing.position.set(27.5, 7.65, 13.5);
+  neMainRoof.position.set(0, 18.4, 0);
+  neMainRoof.castShadow = true;
+  neHallGroup.add(neMainRoof);
+
+  // Front-right projecting wing
+  const neFrontWing = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(13.5, 14.0, 11)),
+    [neMat, neMat, rectRoofSlabMat, travertinePlinthMat, neMat, neMat]
+  );
+  neFrontWing.position.set(17.5, 7.4, 12.2);
   neFrontWing.castShadow = true;
   neHallGroup.add(neFrontWing);
 
-  const wingCanopy = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(7.2, 0.4, 2.4)),
-    stoneWhiteMat
-  );
-  wingCanopy.position.set(27.5, 4.2, 20.5);
-  neHallGroup.add(wingCanopy);
-
-  // Semicircular eastern entrance pavilion with glass & cornice
+  // Eastern semicircular bay
   const neEastRotunda = new THREE.Mesh(
     trackGeo(
-      new THREE.CylinderGeometry(6.8, 6.8, 12.5, 24, 1, false, 0, Math.PI)
+      new THREE.CylinderGeometry(5.8, 5.8, 12.2, 24, 1, false, 0, Math.PI)
     ),
     neMat
   );
-  neEastRotunda.position.set(37, 6.65, 0);
+  neEastRotunda.position.set(24.2, 6.5, 0);
   neEastRotunda.castShadow = true;
   neHallGroup.add(neEastRotunda);
 
-  const neRotundaCornice = new THREE.Mesh(
-    trackGeo(
-      new THREE.CylinderGeometry(7.2, 7.2, 0.55, 24, 1, false, 0, Math.PI)
-    ),
-    stoneWhiteMat
-  );
-  neRotundaCornice.position.set(37, 13.0, 0);
-  neHallGroup.add(neRotundaCornice);
-
-  // West step-down entrance annex
+  // West step-down side annex
   const neWestAnnex = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(8, 7.5, 9)),
-    concretePlinthMat
+    trackGeo(new THREE.BoxGeometry(6.5, 7.2, 8.5)),
+    concreteWallMat
   );
-  neWestAnnex.position.set(-40, 3.75, 2);
+  neWestAnnex.position.set(-27.2, 3.6, 2);
   neHallGroup.add(neWestAnnex);
 
-  // Courtyard lawn bed in front of NE hall (kept strictly clear of wing x>=20)
-  const neBedRim = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(47, 0.34, 15.5)),
-    concretePlinthMat
-  );
-  neBedRim.position.set(-8.5, 0.17, 19);
-  neHallGroup.add(neBedRim);
-
-  const neCourtyardBed = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(46, 0.38, 14.5)),
-    turfGreenMat
-  );
-  neCourtyardBed.position.set(-8.5, 0.2, 19);
-  neHallGroup.add(neCourtyardBed);
-
   registerClickable(neHallGroup, 'northeast_main_hall', clickableMeshes);
-  campusRoot.add(neHallGroup);
+  campusSiteGroup.add(neHallGroup);
   buildingGroups.northeast_main_hall = neHallGroup;
 
   // =========================================================================
-  // 9. NEW 5TH BUILDING (ТГУ 5 корпус новый) + ORANGE ANNEX (building_5_new)
+  // 11. SMALLER ADMINISTRATIVE BUILDINGS BEHIND NE COMPLEX (building_5_new)
   // =========================================================================
   const b5Group = new THREE.Group();
-  b5Group.position.set(64, 0, -88);
-  b5Group.rotation.y = CAMPUS_TILT_RAD;
+  b5Group.position.set(42, 0, -94);
 
-  const b5Mat = buildPalaceTwin({
-    group: b5Group,
-    width: 48,
-    depth: 18,
-    wallHeight: 12.5,
-    rotundaRadius: 7.4,
+  const b5Tex = createFacadeTextures(registry, maxAnisotropy, {
+    wallHex: '#edd07b',
+    corniceHex: '#ffffff',
+    plinthHex: '#9e2a22',
+    windowHex: '#3c7db6',
+    stories: 3,
+    bays: 8,
+    pilasters: true,
     seed: 505,
   });
-
-  // Adjacent two-story orange-ochre building to the left (west) + skybridge connector
-  const bridge = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(10, 4.5, 5.5)),
-    b5Mat
+  const b5Mat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: b5Tex.map,
+      emissiveMap: b5Tex.emissiveMap,
+      emissive: new THREE.Color(0xffe08a),
+      emissiveIntensity: 0,
+      roughness: 0.68,
+      metalness: 0.05,
+    })
   );
-  bridge.position.set(-28.5, 9.2, -3);
-  b5Group.add(bridge);
+  nightEmissiveMaterials.push(b5Mat);
 
-  const orangeAnnexTex = createFacadeTextures(registry, maxAnisotropy, {
+  // Right rear: 3-story New 5th Building with eastern semicircular rotunda
+  const b5Main = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(28, 11.8, 15)),
+    [b5Mat, b5Mat, travertinePlinthMat, redPlinthMat, b5Mat, b5Mat]
+  );
+  b5Main.position.set(4, 6.4, 0);
+  b5Main.castShadow = true;
+  b5Group.add(b5Main);
+
+  const b5Roof = new THREE.Mesh(
+    trackGeo(createPitchedRoofGeometry(29.2, 16.0, 3.6)),
+    rectRoofSlabMat
+  );
+  b5Roof.position.set(4, 12.3, 0);
+  b5Roof.castShadow = true;
+  b5Group.add(b5Roof);
+
+  // Twin dormer glass bays
+  for (const dx of [-3.5, 11.5]) {
+    const dormer = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(7.0, 12.2, 2.8)),
+      b5Mat
+    );
+    dormer.position.set(dx, 6.6, 8.2);
+    b5Group.add(dormer);
+
+    const glass = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(4.4, 8.8, 0.3)),
+      glassCyanMat
+    );
+    glass.position.set(dx, 6.8, 9.65);
+    b5Group.add(glass);
+  }
+
+  // Semicircular eastern glass rotunda with white columns
+  const rotundaGlass = new THREE.Mesh(
+    trackGeo(
+      new THREE.CylinderGeometry(5.6, 5.6, 11.2, 24, 1, false, 0, Math.PI)
+    ),
+    glassCyanMat
+  );
+  rotundaGlass.position.set(18, 6.1, 0);
+  b5Group.add(rotundaGlass);
+
+  for (let i = 0; i <= 5; i++) {
+    const ang = (i / 5) * Math.PI - Math.PI * 0.5;
+    const col = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.26, 0.3, 11.4, 10)),
+      stoneWhiteMat
+    );
+    col.position.set(18 + Math.cos(ang) * 5.9, 6.2, Math.sin(ang) * 5.9);
+    b5Group.add(col);
+  }
+
+  // Left rear: 2-story warm orange-ochre administrative building + bridge
+  const orangeTex = createFacadeTextures(registry, maxAnisotropy, {
     wallHex: '#e5a356',
     corniceHex: '#fff7ed',
     plinthHex: '#9e2a22',
@@ -1563,296 +1800,49 @@ export function buildCampusArchitecture(
     pilasters: true,
     seed: 506,
   });
-  const orangeAnnexMat = trackMat(
+  const orangeMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: orangeAnnexTex.map,
-      emissiveMap: orangeAnnexTex.emissiveMap,
+      map: orangeTex.map,
+      emissiveMap: orangeTex.emissiveMap,
       emissive: new THREE.Color(0xffd27a),
       emissiveIntensity: 0,
       roughness: 0.72,
       metalness: 0.04,
     })
   );
-  nightEmissiveMaterials.push(orangeAnnexMat);
+  nightEmissiveMaterials.push(orangeMat);
 
   const westOrangeAnnex = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(18, 9.5, 22)),
-    orangeAnnexMat
+    trackGeo(new THREE.BoxGeometry(15.5, 9.2, 18)),
+    orangeMat
   );
-  westOrangeAnnex.position.set(-41, 4.75, 0);
+  westOrangeAnnex.position.set(-20, 4.6, 0);
   westOrangeAnnex.castShadow = true;
   b5Group.add(westOrangeAnnex);
 
-  const westAnnexGable = new THREE.Mesh(
-    trackGeo(createPitchedRoofGeometry(18.8, 22.8, 3.8)),
-    redRoofMat
+  const westAnnexRoof = new THREE.Mesh(
+    trackGeo(createPitchedRoofGeometry(16.4, 18.8, 3.4)),
+    orangeMat
   );
-  westAnnexGable.position.set(-41, 9.5, 0);
-  westAnnexGable.castShadow = true;
-  b5Group.add(westAnnexGable);
+  westAnnexRoof.position.set(-20, 9.2, 0);
+  westAnnexRoof.castShadow = true;
+  b5Group.add(westAnnexRoof);
 
   registerClickable(b5Group, 'building_5_new', clickableMeshes);
-  campusRoot.add(b5Group);
+  campusSiteGroup.add(b5Group);
   buildingGroups.building_5_new = b5Group;
 
   // =========================================================================
-  // 10. UNLABELED BACKGROUND STRUCTURE (formerly Павильон — NO label/marker/inspector)
-  // =========================================================================
-  const bgPavGroup = new THREE.Group();
-  bgPavGroup.position.set(-32, 0, -56);
-  bgPavGroup.rotation.y = CAMPUS_TILT_RAD;
-
-  const terraWallMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      map: createStuccoWallTexture(registry, maxAnisotropy, '#9c6644'),
-      roughness: 0.78,
-      metalness: 0.05,
-    })
-  );
-
-  const pavMain = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(34, 6.0, 10)),
-    terraWallMat
-  );
-  pavMain.position.set(0, 3.0, 2);
-  pavMain.castShadow = true;
-  pavMain.receiveShadow = true;
-  bgPavGroup.add(pavMain);
-
-  const pavWing = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(10, 6.0, 13)),
-    terraWallMat
-  );
-  pavWing.position.set(12, 3.0, -8.5);
-  pavWing.castShadow = true;
-  pavWing.receiveShadow = true;
-  bgPavGroup.add(pavWing);
-
-  const pavCornice = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(34.6, 0.35, 10.6)),
-    stoneWhiteMat
-  );
-  pavCornice.position.set(0, 6.1, 2);
-  bgPavGroup.add(pavCornice);
-
-  for (let gx = -12.5; gx <= 12.5; gx += 6.25) {
-    const windowBay = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(4.8, 3.6, 0.35)),
-      glassCyanMat
-    );
-    windowBay.position.set(gx, 2.8, 7.1);
-    bgPavGroup.add(windowBay);
-  }
-
-  for (const bx of [-12, 8]) {
-    const bed = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(16, 0.3, 6.2)),
-      turfGreenMat
-    );
-    bed.position.set(bx, 0.15, 13.5);
-    bgPavGroup.add(bed);
-  }
-  campusRoot.add(bgPavGroup);
-
-  // =========================================================================
-  // 11. SOUTHEAST ROUNDABOUT & MONUMENTAL STELE (Adjacent to Campus SE Corner)
-  // =========================================================================
-  const steleCenter: [number, number] = [134, 76];
-  const roundaboutGroup = new THREE.Group();
-  roundaboutGroup.position.set(steleCenter[0], 0, steleCenter[1]);
-
-  // Circular asphalt traffic ring (outer 23.5m, inner 12.5m)
-  const roadRingGeo = trackGeo(new THREE.RingGeometry(12.2, 23.8, 48));
-  roadRingGeo.rotateX(-Math.PI * 0.5);
-  const roadRingMesh = new THREE.Mesh(roadRingGeo, asphaltMat);
-  roadRingMesh.position.y = 0.08;
-  roadRingMesh.receiveShadow = true;
-  roundaboutGroup.add(roadRingMesh);
-
-  // Dashed lane circle on roundabout asphalt
-  const laneRingGeo = trackGeo(new THREE.RingGeometry(17.8, 18.25, 48));
-  laneRingGeo.rotateX(-Math.PI * 0.5);
-  const laneRingMat = trackMat(
-    new THREE.MeshStandardMaterial({
-      color: 0xe2e8f0,
-      roughness: 0.72,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-      polygonOffsetUnits: -2,
-    })
-  );
-  const laneRing = new THREE.Mesh(laneRingGeo, laneRingMat);
-  laneRing.position.y = 0.1;
-  roundaboutGroup.add(laneRing);
-
-  // Raised white granite island curb & landscaped central turf
-  const islandCurb = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(12.4, 12.6, 0.45, 40)),
-    stoneWhiteMat
-  );
-  islandCurb.position.y = 0.22;
-  islandCurb.receiveShadow = true;
-  roundaboutGroup.add(islandCurb);
-
-  const islandTurf = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(11.6, 11.6, 0.48, 40)),
-    turfGreenMat
-  );
-  islandTurf.position.y = 0.24;
-  islandTurf.receiveShadow = true;
-  roundaboutGroup.add(islandTurf);
-
-  // 3-tier octagonal marble podium
-  for (let tier = 0; tier < 3; tier++) {
-    const r = 6.2 - tier * 1.4;
-    const h = 0.75;
-    const step = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(r, r + 0.25, h, 8)),
-      concretePlinthMat
-    );
-    step.position.y = 0.48 + tier * 0.72 + h * 0.5;
-    step.castShadow = true;
-    step.receiveShadow = true;
-    roundaboutGroup.add(step);
-  }
-
-  // Monumental white & gold fluted Tajik Stele obelisk (~20m tall)
-  const steleShaft = new THREE.Mesh(
-    trackGeo(new THREE.CylinderGeometry(0.95, 1.85, 15.5, 6)),
-    stoneWhiteMat
-  );
-  steleShaft.position.y = 10.4;
-  steleShaft.castShadow = true;
-  roundaboutGroup.add(steleShaft);
-
-  // Architectural collar rings + gold emblem crown summit
-  for (const ry of [5.5, 12.2, 17.8]) {
-    const collar = new THREE.Mesh(
-      trackGeo(
-        new THREE.CylinderGeometry(
-          ry > 15 ? 1.25 : 1.7,
-          ry > 15 ? 1.25 : 1.7,
-          0.42,
-          12
-        )
-      ),
-      goldAccentMat
-    );
-    collar.position.y = ry;
-    roundaboutGroup.add(collar);
-  }
-
-  const steleCrown = new THREE.Mesh(
-    trackGeo(new THREE.OctahedronGeometry(1.45, 0)),
-    goldAccentMat
-  );
-  steleCrown.position.y = 19.6;
-  steleCrown.castShadow = true;
-  roundaboutGroup.add(steleCrown);
-
-  campusRoot.add(roundaboutGroup);
-
-  // =========================================================================
-  // 12. SNAPPED CAMPUS PERIMETER FENCE (Cleanly Following Campus Boundary)
-  // =========================================================================
-  const fenceGroup = new THREE.Group();
-  fenceGroup.name = 'campus-perimeter-fence';
-
-  const addFenceSegment = (
-    x1: number,
-    z1: number,
-    x2: number,
-    z2: number,
-    pierSpacing = 6.0
-  ) => {
-    const dx = x2 - x1;
-    const dz = z2 - z1;
-    const len = Math.hypot(dx, dz);
-    if (len < 1) return;
-    const angle = -Math.atan2(dz, dx);
-    const cx = (x1 + x2) * 0.5;
-    const cz = (z1 + z2) * 0.5;
-
-    // Low masonry wall plinth
-    const plinth = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(len, 0.72, 0.42)),
-      gatePortalMat
-    );
-    plinth.position.set(cx, 0.36, cz);
-    plinth.rotation.y = angle;
-    plinth.castShadow = true;
-    fenceGroup.add(plinth);
-
-    // Wrought-iron top & mid rails
-    for (const ry of [1.2, 2.35]) {
-      const rail = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(len, 0.1, 0.1)),
-        darkIronMat
-      );
-      rail.position.set(cx, ry, cz);
-      rail.rotation.y = angle;
-      fenceGroup.add(rail);
-    }
-
-    // Masonry fence piers spaced evenly along segment
-    const count = Math.max(1, Math.round(len / pierSpacing));
-    for (let i = 0; i <= count; i++) {
-      const t = i / count;
-      const px = x1 + dx * t;
-      const pz = z1 + dz * t;
-      const pier = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.54, 2.75, 0.54)),
-        gatePortalMat
-      );
-      pier.position.set(px, 1.38, pz);
-      pier.castShadow = true;
-      fenceGroup.add(pier);
-
-      const cap = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.68, 0.2, 0.68)),
-        stoneWhiteMat
-      );
-      cap.position.set(px, 2.82, pz);
-      fenceGroup.add(cap);
-    }
-  };
-
-  // South frontage along Tashkent Ave (leaving clean openings at Main Gate & Square steps)
-  const [swX, swZ] = [-122, 110.5];
-  const [gateWestX, gateWestZ] = campusLocalToWorld(-60, 96, -12.6, 5.5);
-  const [gateEastX, gateEastZ] = campusLocalToWorld(-60, 96, 12.6, 5.5);
-  const [sqWestX, sqWestZ] = campusLocalToWorld(2, 72, -7.2, 18.2);
-  const [sqEastX, sqEastZ] = campusLocalToWorld(2, 72, 7.2, 18.2);
-  const [seX, seZ] = [74, 81];
-
-  addFenceSegment(swX, swZ, gateWestX, gateWestZ);
-  addFenceSegment(gateEastX, gateEastZ, sqWestX, sqWestZ);
-  addFenceSegment(sqEastX, sqEastZ, seX, seZ);
-
-  // East, North & West campus perimeter boundary
-  addFenceSegment(seX, seZ, 82, 24);
-  addFenceSegment(82, 24, 106, -42);
-  addFenceSegment(106, -42, 108, -106);
-  addFenceSegment(108, -106, -62, -124);
-  addFenceSegment(-62, -124, -68, -32);
-  addFenceSegment(-68, -32, -120, -18);
-  addFenceSegment(-120, -18, swX, swZ);
-
-  campusRoot.add(fenceGroup);
-
-  // =========================================================================
-  // 13. MOGOLTAU MOUNTAIN RIDGE SILHOUETTE (Northern Background)
+  // 12. MOGOLTAU MOUNTAIN RIDGE SILHOUETTE (Northern Horizon)
   // =========================================================================
   const mountainGroup = new THREE.Group();
   mountainGroup.name = 'mogoltau-mountains';
-
   const ridgeSpecs = [
-    { x: -380, z: -420, w: 340, h: 78, d: 170, col: 0x6b7280 },
-    { x: -110, z: -460, w: 380, h: 108, d: 190, col: 0x64748b },
-    { x: 185, z: -440, w: 360, h: 94, d: 180, col: 0x5f6b7a },
-    { x: 430, z: -410, w: 310, h: 72, d: 160, col: 0x6b7280 },
+    { x: -380, z: -430, w: 340, h: 78, d: 170, col: 0x6b7280 },
+    { x: -110, z: -465, w: 380, h: 108, d: 190, col: 0x64748b },
+    { x: 185, z: -445, w: 360, h: 94, d: 180, col: 0x5f6b7a },
+    { x: 430, z: -415, w: 310, h: 72, d: 160, col: 0x6b7280 },
   ];
-
   for (const spec of ridgeSpecs) {
     const mGeo = trackGeo(new THREE.ConeGeometry(spec.w * 0.52, spec.h, 7, 2));
     const mMat = trackMat(
@@ -1871,370 +1861,575 @@ export function buildCampusArchitecture(
   campusRoot.add(mountainGroup);
 
   // =========================================================================
-  // 14. AUDITED INSTANCED PROPS (Trees, Lamps, Benches, Flowerbeds, Cars)
-  //     Every prop sits flush at its surface elevation with zero road/pitch overlap
+  // 13. DETAILED MULTI-SPECIES TREES (Conifers, Pines, Deciduous) & HEDGES
   // =========================================================================
-  interface GroundedProp {
+  interface TreeSpec {
     x: number;
     y: number;
     z: number;
     scale: number;
-    rot?: number;
+    kind: 'cypress' | 'pine' | 'deciduous';
   }
+  const treeList: TreeSpec[] = [];
 
-  const treeList: GroundedProp[] = [];
-  const pushLocalTree = (
-    originX: number,
-    originZ: number,
-    lx: number,
-    lz: number,
-    yBase: number,
-    scale = 1
-  ) => {
-    const [wx, wz] = campusLocalToWorld(originX, originZ, lx, lz);
-    treeList.push({ x: wx, y: yBase, z: wz, scale });
-  };
-
-  // A. University Square 4 lawn quadrants (flush on turf top y=0.50)
-  for (const qx of [-24, -18, -12, 12, 18, 24]) {
-    for (const qz of [-10, -5, 4, 9]) {
-      pushLocalTree(2, 72, qx, qz, 0.48, 0.85 + ((Math.abs(qx + qz) % 4) * 0.06));
+  // A. Left 2x2 Garden Block behind Main Gate (4 quadrants x 6 trees)
+  for (const qx of [-106, -101, -99, -92, -89, -85]) {
+    for (const qz of [59, 63, 72, 76]) {
+      treeList.push({ x: qx, y: 0.36, z: qz, scale: 0.78, kind: 'cypress' });
     }
   }
-  // B. NE Courtyard lawn bed in front of 5-story hall (flush on turf y=0.38)
-  for (let tx = -28; tx <= 12; tx += 5.7) {
-    for (let tz = 14.5; tz <= 24; tz += 4.75) {
-      pushLocalTree(54, -46, tx, tz, 0.36, 0.9 + ((Math.abs(Math.round(tx)) % 3) * 0.08));
+  // B. Right Garden Block behind Main Gate (4x5 neat rows)
+  for (let gx = -58; gx <= -42; gx += 5.2) {
+    for (let gz = 55; gz <= 77; gz += 5.4) {
+      treeList.push({
+        x: gx,
+        y: 0.36,
+        z: gz,
+        scale: 0.86,
+        kind: Math.abs(Math.round(gx + gz)) % 3 === 0 ? 'deciduous' : 'pine',
+      });
     }
   }
-  // C. Neat cypress rows along Library west garden (strictly clear of stadium curb & library wall)
-  for (let tz = -14; tz <= 16; tz += 5.0) {
-    pushLocalTree(48, 10, -11.5, tz, 0, 1.04);
-    pushLocalTree(48, 10, -16.0, tz + 2.0, 0, 0.94);
+  // C. Row of Cypresses directly in front of Main Building (behind 3-basin pool)
+  for (let cx = -109; cx <= -79; cx += 4.2) {
+    treeList.push({ x: cx, y: 0.1, z: 36.5, scale: 0.92, kind: 'cypress' });
   }
-  // D. Unlabeled pavilion twin front lawn beds (flush on turf y=0.30)
-  for (const tx of [-17, -12, -7, 3, 8, 13]) {
-    pushLocalTree(-32, -56, tx, 13.5, 0.28, 0.88);
+  // D. Vertical cypress row between Auxiliary red-roof sheds and Stadium
+  for (let cz = -24; cz <= 0; cz += 4.6) {
+    treeList.push({ x: -31, y: 0.38, z: cz, scale: 0.95, kind: 'cypress' });
   }
-  // E. Tashkent Avenue north sidewalk boulevard (strictly north of asphalt road & south of fence,
-  //    skipping Main Gate & Square entrances & Roundabout throat)
-  const tashkentNorthVergeZ = (wx: number): number => {
-    // Matches Tashkent Ave centerline minus 10.6m north to sidewalk verge
-    if (wx < -140) return 134 - ((wx + 260) / 120) * 16 - 10.6;
-    if (wx < -30) return 118 - ((wx + 140) / 110) * 14 - 10.6;
-    return 104 - ((wx + 30) / 105) * 14 - 10.6;
-  };
-  for (let tx = -126; tx <= 96; tx += 15) {
-    // Skip Main Gate opening [-75..-45] and Square Steps opening [-12..14]
-    if ((tx > -76 && tx < -44) || (tx > -13 && tx < 15)) continue;
-    treeList.push({
-      x: tx,
-      y: 0,
-      z: tashkentNorthVergeZ(tx) + 1.5,
-      scale: 0.96,
-    });
+  // E. Twin conifer beds in front of L-shaped brown-roofed building
+  for (let cx = -49; cx <= -27; cx += 3.6) {
+    for (const cz of [-46.5, -41.5]) {
+      treeList.push({ x: cx, y: 0.36, z: cz, scale: 0.82, kind: 'cypress' });
+    }
+  }
+  for (let cx = -16; cx <= -4; cx += 3.8) {
+    for (const cz of [-46.5, -41.5]) {
+      treeList.push({ x: cx, y: 0.36, z: cz, scale: 0.82, kind: 'cypress' });
+    }
+  }
+  // F. Center Zone Lower 2x2 Park Quadrants (4x4 trees each)
+  for (const baseX of [-9, 34]) {
+    const spreadX = baseX < 10 ? 4.4 : 5.6;
+    for (const ix of [-1.5, -0.5, 0.5, 1.5]) {
+      for (const iz of [-1.5, -0.5, 0.5, 1.5]) {
+        const tx = baseX + ix * spreadX;
+        const tz = 70 + iz * 5.8;
+        treeList.push({
+          x: tx,
+          y: 0.36,
+          z: tz,
+          scale: 0.88,
+          kind: Math.abs(ix + iz) % 2 === 0 ? 'pine' : 'deciduous',
+        });
+      }
+    }
+  }
+  // G. Center Zone Upper Conifer Quadrants (2 rows each)
+  for (let tx = -19; tx <= -1; tx += 4.5) {
+    for (const tz of [30.5, 37.5]) {
+      treeList.push({ x: tx, y: 0.36, z: tz, scale: 0.98, kind: 'cypress' });
+    }
+  }
+  for (let tx = 24; tx <= 40; tx += 4.5) {
+    for (const tz of [30.5, 37.5]) {
+      treeList.push({ x: tx, y: 0.36, z: tz, scale: 0.98, kind: 'cypress' });
+    }
+  }
+  // H. Dense Conifer Grove between Stadium and Library (3 cols x 6 rows)
+  for (const tx of [25.5, 29.0, 32.5]) {
+    for (let tz = -23; tz <= -1; tz += 4.4) {
+      treeList.push({ x: tx, y: 0.38, z: tz, scale: 1.02, kind: 'cypress' });
+    }
+  }
+  // I. Dense Conifer Rows in front of Top-Right Multi-Story Academic Complex
+  for (let tx = 18; tx <= 49; tx += 3.8) {
+    for (const tz of [-52.5, -49.0, -45.5]) {
+      treeList.push({ x: tx, y: 0.38, z: tz, scale: 0.9, kind: 'pine' });
+    }
   }
 
-  // Build 2-tier instanced trees (trunk + lower wide cone + upper tapered spire)
-  const treeCount = treeList.length;
-  const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.16, 0.26, 2.2, 6));
+  // Build 3-part Detailed Trees via InstancedMesh (Cypresses, Pines, Deciduous)
+  const cypresses = treeList.filter((t) => t.kind === 'cypress');
+  const pines = treeList.filter((t) => t.kind === 'pine');
+  const deciduous = treeList.filter((t) => t.kind === 'deciduous');
+
+  const dummy = new THREE.Object3D();
+  const color = new THREE.Color();
+  const trunkGeo = trackGeo(new THREE.CylinderGeometry(0.14, 0.24, 2.0, 7));
   const trunkMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0x5c4033, roughness: 0.92 })
   );
-  const crownGeoLower = trackGeo(new THREE.ConeGeometry(1.75, 4.2, 7));
-  const crownGeoUpper = trackGeo(new THREE.ConeGeometry(1.25, 3.8, 7));
-  const crownMat = trackMat(
+  const foliageMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.86,
+      roughness: 0.84,
       metalness: 0.02,
     })
   );
 
-  const trunkInstances = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
-  const crownLowerInstances = new THREE.InstancedMesh(
-    crownGeoLower,
-    crownMat,
-    treeCount
+  // All trunks in one InstancedMesh
+  const allTrees = [...cypresses, ...pines, ...deciduous];
+  const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, allTrees.length);
+  trunkInst.castShadow = !isSoftwareGl;
+  for (let i = 0; i < allTrees.length; i++) {
+    const t = allTrees[i];
+    dummy.position.set(t.x, t.y + 1.0 * t.scale, t.z);
+    dummy.scale.setScalar(t.scale);
+    dummy.rotation.set(0, (i * 1.13) % (Math.PI * 2), 0);
+    dummy.updateMatrix();
+    trunkInst.setMatrixAt(i, dummy.matrix);
+  }
+  trunkInst.instanceMatrix.needsUpdate = true;
+  trunkInst.computeBoundingSphere();
+  campusSiteGroup.add(trunkInst);
+
+  // 1. Cypresses: 3-tier sculpted spire cones
+  if (cypresses.length > 0) {
+    const cyLowGeo = trackGeo(new THREE.ConeGeometry(1.35, 3.4, 8));
+    const cyMidGeo = trackGeo(new THREE.ConeGeometry(1.05, 3.0, 8));
+    const cyTopGeo = trackGeo(new THREE.ConeGeometry(0.65, 2.4, 8));
+    const cyLow = new THREE.InstancedMesh(cyLowGeo, foliageMat, cypresses.length);
+    const cyMid = new THREE.InstancedMesh(cyMidGeo, foliageMat, cypresses.length);
+    const cyTop = new THREE.InstancedMesh(cyTopGeo, foliageMat, cypresses.length);
+    cyLow.castShadow = !isSoftwareGl;
+    cyMid.castShadow = !isSoftwareGl;
+    cyLow.receiveShadow = true;
+    const palette = [0x265c36, 0x2d6a3e, 0x1f4f2d];
+    for (let i = 0; i < cypresses.length; i++) {
+      const t = cypresses[i];
+      dummy.rotation.set(0, (i * 0.9) % (Math.PI * 2), 0);
+      dummy.scale.setScalar(t.scale);
+      dummy.position.set(t.x, t.y + 2.8 * t.scale, t.z);
+      dummy.updateMatrix();
+      cyLow.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(t.x, t.y + 4.4 * t.scale, t.z);
+      dummy.updateMatrix();
+      cyMid.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(t.x, t.y + 5.8 * t.scale, t.z);
+      dummy.updateMatrix();
+      cyTop.setMatrixAt(i, dummy.matrix);
+
+      color.setHex(palette[i % palette.length]);
+      cyLow.setColorAt(i, color);
+      cyMid.setColorAt(i, color.clone().offsetHSL(0, 0, 0.03));
+      cyTop.setColorAt(i, color.clone().offsetHSL(0, 0, 0.06));
+    }
+    [cyLow, cyMid, cyTop].forEach((m) => {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      m.computeBoundingSphere();
+    });
+    campusSiteGroup.add(cyLow, cyMid, cyTop);
+  }
+
+  // 2. Pines: Broad layered conical pads
+  if (pines.length > 0) {
+    const pLowGeo = trackGeo(new THREE.ConeGeometry(1.9, 2.8, 9));
+    const pTopGeo = trackGeo(new THREE.ConeGeometry(1.4, 2.6, 9));
+    const pLow = new THREE.InstancedMesh(pLowGeo, foliageMat, pines.length);
+    const pTop = new THREE.InstancedMesh(pTopGeo, foliageMat, pines.length);
+    pLow.castShadow = !isSoftwareGl;
+    pTop.castShadow = !isSoftwareGl;
+    const palette = [0x327242, 0x3b804b, 0x2b6339];
+    for (let i = 0; i < pines.length; i++) {
+      const t = pines[i];
+      dummy.rotation.set(0, (i * 1.3) % (Math.PI * 2), 0);
+      dummy.scale.setScalar(t.scale);
+      dummy.position.set(t.x, t.y + 2.9 * t.scale, t.z);
+      dummy.updateMatrix();
+      pLow.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(t.x, t.y + 4.5 * t.scale, t.z);
+      dummy.updateMatrix();
+      pTop.setMatrixAt(i, dummy.matrix);
+
+      color.setHex(palette[i % palette.length]);
+      pLow.setColorAt(i, color);
+      pTop.setColorAt(i, color.clone().offsetHSL(0, 0, 0.05));
+    }
+    [pLow, pTop].forEach((m) => {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      m.computeBoundingSphere();
+    });
+    campusSiteGroup.add(pLow, pTop);
+  }
+
+  // 3. Deciduous Park Trees: Multi-lobe rounded canopies
+  if (deciduous.length > 0) {
+    const dMainGeo = trackGeo(new THREE.DodecahedronGeometry(1.85, 1));
+    const dSideGeo = trackGeo(new THREE.DodecahedronGeometry(1.25, 1));
+    const dMain = new THREE.InstancedMesh(dMainGeo, foliageMat, deciduous.length);
+    const dSide = new THREE.InstancedMesh(dSideGeo, foliageMat, deciduous.length);
+    dMain.castShadow = !isSoftwareGl;
+    dMain.receiveShadow = true;
+    const palette = [0x4b8f48, 0x5ea352, 0x3f7f42];
+    for (let i = 0; i < deciduous.length; i++) {
+      const t = deciduous[i];
+      dummy.rotation.set(0, (i * 1.7) % (Math.PI * 2), 0);
+      dummy.scale.set(t.scale, t.scale * 0.9, t.scale);
+      dummy.position.set(t.x, t.y + 3.8 * t.scale, t.z);
+      dummy.updateMatrix();
+      dMain.setMatrixAt(i, dummy.matrix);
+
+      dummy.scale.setScalar(t.scale);
+      dummy.position.set(t.x + 0.7 * t.scale, t.y + 3.2 * t.scale, t.z - 0.5 * t.scale);
+      dummy.updateMatrix();
+      dSide.setMatrixAt(i, dummy.matrix);
+
+      color.setHex(palette[i % palette.length]);
+      dMain.setColorAt(i, color);
+      dSide.setColorAt(i, color.clone().offsetHSL(0.02, 0, 0.05));
+    }
+    [dMain, dSide].forEach((m) => {
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      m.computeBoundingSphere();
+    });
+    campusSiteGroup.add(dMain, dSide);
+  }
+
+  // Trimmed Boxwood Hedges lining the central promenade & fountain plaza
+  const hedgePositions: Array<[number, number, number, number]> = [
+    [2.6, 70, 0.85, 26],
+    [19.4, 70, 0.85, 26],
+    [2.6, 34, 0.85, 11],
+    [19.4, 34, 0.85, 11],
+    [-94, 49.2, 34, 0.8],
+    [-94, 38.8, 34, 0.8],
+  ];
+  const hedgeMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x2d6a3e, roughness: 0.9 })
   );
-  const crownUpperInstances = new THREE.InstancedMesh(
-    crownGeoUpper,
-    crownMat,
-    treeCount
-  );
-  trunkInstances.castShadow = !isSoftwareGl;
-  crownLowerInstances.castShadow = !isSoftwareGl;
-  crownUpperInstances.castShadow = !isSoftwareGl;
-  crownLowerInstances.receiveShadow = true;
-
-  const dummy = new THREE.Object3D();
-  const color = new THREE.Color();
-  const foliagePalette = [0x2d6a3e, 0x357a46, 0x245934, 0x3f854d];
-
-  for (let i = 0; i < treeCount; i++) {
-    const t = treeList[i];
-    dummy.position.set(t.x, t.y + 1.1 * t.scale, t.z);
-    dummy.scale.set(t.scale, t.scale, t.scale);
-    dummy.rotation.set(0, (i * 1.17) % (Math.PI * 2), 0);
-    dummy.updateMatrix();
-    trunkInstances.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(t.x, t.y + 3.6 * t.scale, t.z);
-    dummy.scale.set(t.scale, t.scale, t.scale);
-    dummy.updateMatrix();
-    crownLowerInstances.setMatrixAt(i, dummy.matrix);
-
-    dummy.position.set(t.x, t.y + 5.7 * t.scale, t.z);
-    dummy.scale.set(t.scale, t.scale * (0.95 + (i % 3) * 0.1), t.scale);
-    dummy.updateMatrix();
-    crownUpperInstances.setMatrixAt(i, dummy.matrix);
-
-    color.setHex(foliagePalette[i % foliagePalette.length]);
-    crownLowerInstances.setColorAt(i, color);
-    crownUpperInstances.setColorAt(i, color.clone().offsetHSL(0, 0, 0.04));
+  for (const [hx, hz, hw, hd] of hedgePositions) {
+    const hMesh = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(hw, 0.72, hd)),
+      hedgeMat
+    );
+    hMesh.position.set(hx, 0.44, hz);
+    hMesh.castShadow = true;
+    hMesh.receiveShadow = true;
+    campusSiteGroup.add(hMesh);
   }
-  trunkInstances.instanceMatrix.needsUpdate = true;
-  crownLowerInstances.instanceMatrix.needsUpdate = true;
-  crownUpperInstances.instanceMatrix.needsUpdate = true;
-  if (crownLowerInstances.instanceColor) {
-    crownLowerInstances.instanceColor.needsUpdate = true;
-  }
-  if (crownUpperInstances.instanceColor) {
-    crownUpperInstances.instanceColor.needsUpdate = true;
-  }
-  trunkInstances.computeBoundingSphere();
-  crownLowerInstances.computeBoundingSphere();
-  crownUpperInstances.computeBoundingSphere();
-  campusRoot.add(trunkInstances, crownLowerInstances, crownUpperInstances);
 
-  // Streetlamps (strictly placed on sidewalks & walkways, NEVER inside buildings or roads)
-  const lampList: GroundedProp[] = [];
-  for (let lx = -118; lx <= 102; lx += 22) {
-    if (lx > -72 && lx < -48) continue;
-    lampList.push({ x: lx, y: 0, z: tashkentNorthVergeZ(lx), scale: 1 });
-  }
-  // Campus promenade walkways (between stadium & east buildings, between stadium & square, NE avenue)
-  for (const [wx, wz] of [
-    campusLocalToWorld(48, 10, -20.5, -12),
-    campusLocalToWorld(48, 10, -20.5, 12),
-    campusLocalToWorld(2, 72, -10, -20),
-    campusLocalToWorld(2, 72, 10, -20),
-    campusLocalToWorld(2, 72, -10, 14),
-    campusLocalToWorld(2, 72, 10, 14),
-    campusLocalToWorld(54, -46, -24, -18),
-    campusLocalToWorld(54, -46, 0, -18),
-    campusLocalToWorld(54, -46, 24, -18),
-    campusLocalToWorld(-60, 96, -34, -8),
-    campusLocalToWorld(-60, 96, -10, -8),
-  ]) {
-    lampList.push({ x: wx, y: 0, z: wz, scale: 1 });
-  }
+  // =========================================================================
+  // 14. PROPS: CLASSIC LAMPPOSTS, WOODEN BENCHES, TRASH BINS, FLOWERBEDS
+  // =========================================================================
+  const lampList: Array<[number, number]> = [
+    // Promenade classic lampposts
+    [4.4, 90],
+    [17.6, 90],
+    [4.4, 72],
+    [17.6, 72],
+    [4.4, 54],
+    [17.6, 54],
+    [4.4, 36],
+    [17.6, 36],
+    // Fountain & Main Building plaza
+    [-112, 49],
+    [-94, 49],
+    [-76, 49],
+    [-58, 49],
+    // Tashkent Avenue south sidewalk
+    [-115, 110],
+    [-95, 110],
+    [-57, 110],
+    [-35, 110],
+    [-5, 110],
+    [28, 110],
+    [55, 110],
+    // Library plaza & NE courtyard
+    [58, 18],
+    [58, -8],
+    [18, -42],
+    [42, -42],
+  ];
 
   const lampCount = lampList.length;
-  const poleGeo = trackGeo(new THREE.CylinderGeometry(0.09, 0.14, 6.0, 8));
+  const poleGeo = trackGeo(new THREE.CylinderGeometry(0.08, 0.16, 5.6, 8));
   const lampHeadGeo = trackGeo(new THREE.SphereGeometry(0.38, 10, 10));
   const lampHeadMaterial = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xfef9c3,
       emissive: new THREE.Color(0xffb74d),
-      emissiveIntensity: 0.1,
-      roughness: 0.25,
+      emissiveIntensity: 0.18,
+      roughness: 0.2,
       metalness: 0.1,
     })
   );
-
-  const poleInstances = new THREE.InstancedMesh(poleGeo, darkIronMat, lampCount);
-  const headInstances = new THREE.InstancedMesh(
-    lampHeadGeo,
-    lampHeadMaterial,
-    lampCount
-  );
-
+  const poleInst = new THREE.InstancedMesh(poleGeo, darkIronMat, lampCount);
+  const headInst = new THREE.InstancedMesh(lampHeadGeo, lampHeadMaterial, lampCount);
   for (let i = 0; i < lampCount; i++) {
-    const lp = lampList[i];
-    dummy.position.set(lp.x, lp.y + 3.0, lp.z);
-    dummy.scale.set(1, 1, 1);
+    const [lx, lz] = lampList[i];
+    dummy.position.set(lx, 2.8, lz);
     dummy.rotation.set(0, 0, 0);
+    dummy.scale.setScalar(1);
     dummy.updateMatrix();
-    poleInstances.setMatrixAt(i, dummy.matrix);
+    poleInst.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(lp.x, lp.y + 6.1, lp.z);
+    dummy.position.set(lx, 5.75, lz);
     dummy.updateMatrix();
-    headInstances.setMatrixAt(i, dummy.matrix);
+    headInst.setMatrixAt(i, dummy.matrix);
   }
-  poleInstances.instanceMatrix.needsUpdate = true;
-  headInstances.instanceMatrix.needsUpdate = true;
-  poleInstances.computeBoundingSphere();
-  headInstances.computeBoundingSphere();
-  campusRoot.add(poleInstances, headInstances);
+  poleInst.instanceMatrix.needsUpdate = true;
+  headInst.instanceMatrix.needsUpdate = true;
+  poleInst.computeBoundingSphere();
+  headInst.computeBoundingSphere();
+  campusSiteGroup.add(poleInst, headInst);
 
-  // Park Benches along University Square & Main Gate Fountain Plaza
-  const benchList: GroundedProp[] = [];
-  const pushBench = (
-    ox: number,
-    oz: number,
-    lx: number,
-    lz: number,
-    yBase: number,
-    rotOffset = 0
-  ) => {
-    const [wx, wz] = campusLocalToWorld(ox, oz, lx, lz);
-    benchList.push({
-      x: wx,
-      y: yBase,
-      z: wz,
-      scale: 1,
-      rot: CAMPUS_TILT_RAD + rotOffset,
-    });
-  };
-  for (const bz of [-8, 0, 8]) {
-    pushBench(2, 72, -5.2, bz, 0.24, Math.PI * 0.5);
-    pushBench(2, 72, 5.2, bz, 0.24, -Math.PI * 0.5);
-  }
-  for (const bx of [-26, -18]) {
-    pushBench(-60, 96, bx, -6.8, 0.16, 0);
-  }
-  for (const bx of [-22, -6, 10]) {
-    pushBench(54, -46, bx, 10.5, 0, 0);
-  }
-
-  const benchCount = benchList.length;
-  const benchSeatGeo = trackGeo(new THREE.BoxGeometry(2.4, 0.14, 0.68));
+  // Wooden Benches + Trash Bins along the Central Promenade & Fountain Plaza
+  const benchList: Array<{ x: number; z: number; rot: number }> = [
+    { x: 5.5, z: 82, rot: Math.PI * 0.5 },
+    { x: 16.5, z: 82, rot: -Math.PI * 0.5 },
+    { x: 5.5, z: 66, rot: Math.PI * 0.5 },
+    { x: 16.5, z: 66, rot: -Math.PI * 0.5 },
+    { x: 5.5, z: 38, rot: Math.PI * 0.5 },
+    { x: 16.5, z: 38, rot: -Math.PI * 0.5 },
+    { x: -102, z: 50.8, rot: 0 },
+    { x: -86, z: 50.8, rot: 0 },
+    { x: 24, z: -41, rot: 0 },
+    { x: 40, z: -41, rot: 0 },
+  ];
+  const benchSeatGeo = trackGeo(new THREE.BoxGeometry(2.4, 0.14, 0.7));
+  const benchBackGeo = trackGeo(new THREE.BoxGeometry(2.4, 0.48, 0.12));
   const benchLegGeo = trackGeo(new THREE.BoxGeometry(2.2, 0.42, 0.52));
   const benchWoodMat = trackMat(
-    new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.8 })
+    new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.78 })
   );
-  const benchSeats = new THREE.InstancedMesh(
-    benchSeatGeo,
-    benchWoodMat,
-    benchCount
-  );
-  const benchLegs = new THREE.InstancedMesh(
-    benchLegGeo,
-    darkIronMat,
-    benchCount
-  );
+  const bSeats = new THREE.InstancedMesh(benchSeatGeo, benchWoodMat, benchList.length);
+  const bBacks = new THREE.InstancedMesh(benchBackGeo, benchWoodMat, benchList.length);
+  const bLegs = new THREE.InstancedMesh(benchLegGeo, darkIronMat, benchList.length);
+  const binGeo = trackGeo(new THREE.CylinderGeometry(0.24, 0.2, 0.75, 10));
+  const bins = new THREE.InstancedMesh(binGeo, darkIronMat, benchList.length);
 
-  for (let i = 0; i < benchCount; i++) {
+  for (let i = 0; i < benchList.length; i++) {
     const b = benchList[i];
-    dummy.position.set(b.x, b.y + 0.44, b.z);
-    dummy.rotation.set(0, b.rot ?? 0, 0);
-    dummy.scale.set(1, 1, 1);
-    dummy.updateMatrix();
-    benchSeats.setMatrixAt(i, dummy.matrix);
+    dummy.rotation.set(0, b.rot, 0);
+    dummy.scale.setScalar(1);
 
-    dummy.position.set(b.x, b.y + 0.21, b.z);
+    dummy.position.set(b.x, 0.52, b.z);
     dummy.updateMatrix();
-    benchLegs.setMatrixAt(i, dummy.matrix);
+    bSeats.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(
+      b.x - Math.sin(b.rot) * 0.28,
+      0.82,
+      b.z - Math.cos(b.rot) * 0.28
+    );
+    dummy.updateMatrix();
+    bBacks.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(b.x, 0.28, b.z);
+    dummy.updateMatrix();
+    bLegs.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(
+      b.x + Math.cos(b.rot) * 1.6,
+      0.45,
+      b.z - Math.sin(b.rot) * 1.6
+    );
+    dummy.updateMatrix();
+    bins.setMatrixAt(i, dummy.matrix);
   }
-  benchSeats.instanceMatrix.needsUpdate = true;
-  benchLegs.instanceMatrix.needsUpdate = true;
-  benchSeats.computeBoundingSphere();
-  benchLegs.computeBoundingSphere();
-  campusRoot.add(benchSeats, benchLegs);
+  [bSeats, bBacks, bLegs, bins].forEach((m) => {
+    m.instanceMatrix.needsUpdate = true;
+    m.computeBoundingSphere();
+  });
+  campusSiteGroup.add(bSeats, bBacks, bLegs, bins);
 
-  // Ornamental Flowerbeds (Main Gate plaza, Square entrance, Roundabout Stele island)
-  const flowerList: GroundedProp[] = [];
-  const pushFlower = (
-    ox: number,
-    oz: number,
-    lx: number,
-    lz: number,
-    yBase: number,
-    scale = 1
-  ) => {
-    const [wx, wz] = campusLocalToWorld(ox, oz, lx, lz);
-    flowerList.push({ x: wx, y: yBase, z: wz, scale });
-  };
-  pushFlower(-60, 96, -15, -3, 0.16, 1.1);
-  pushFlower(-60, 96, 9, -3, 0.16, 1.1);
-  pushFlower(2, 72, -6.5, 13.5, 0.24, 1.0);
-  pushFlower(2, 72, 6.5, 13.5, 0.24, 1.0);
-  // Concentric flower planters on SE Roundabout Stele island (flush on turf y=0.48)
+  // Flowerbeds at Main Gate, Promenade Entrance & Southeast Roundabout Island
+  const steleSiteCenter: [number, number] = [162, 104];
+  const flowerList: Array<[number, number, number, number]> = [
+    [-89, 92, 0.08, 1.15],
+    [-63, 92, 0.08, 1.15],
+    [3.8, 92, 0.08, 1.0],
+    [18.2, 92, 0.08, 1.0],
+    [-62, 36, 0.08, 1.0],
+  ];
   for (let a = 0; a < 8; a++) {
     const ang = (a / 8) * Math.PI * 2;
-    flowerList.push({
-      x: steleCenter[0] + Math.cos(ang) * 8.6,
-      y: 0.46,
-      z: steleCenter[1] + Math.sin(ang) * 8.6,
-      scale: 1.2,
-    });
+    flowerList.push([
+      steleSiteCenter[0] + Math.cos(ang) * 8.4,
+      steleSiteCenter[1] + Math.sin(ang) * 8.4,
+      0.46,
+      1.15,
+    ]);
   }
-
-  const flowerCount = flowerList.length;
-  const planterGeo = trackGeo(new THREE.CylinderGeometry(1.35, 1.45, 0.42, 12));
-  const bloomGeo = trackGeo(new THREE.CylinderGeometry(1.15, 1.15, 0.28, 12));
+  const planterGeo = trackGeo(new THREE.CylinderGeometry(1.3, 1.4, 0.4, 12));
+  const bloomGeo = trackGeo(new THREE.CylinderGeometry(1.12, 1.12, 0.28, 12));
   const bloomMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 })
   );
-  const planterMeshes = new THREE.InstancedMesh(
+  const planterInst = new THREE.InstancedMesh(
     planterGeo,
-    concretePlinthMat,
-    flowerCount
+    travertinePlinthMat,
+    flowerList.length
   );
-  const bloomMeshes = new THREE.InstancedMesh(bloomGeo, bloomMat, flowerCount);
-  const bloomColors = [0xe11d48, 0xf59e0b, 0xdb2777, 0xf97316];
-
-  for (let i = 0; i < flowerCount; i++) {
-    const f = flowerList[i];
-    dummy.position.set(f.x, f.y + 0.21, f.z);
+  const bloomInst = new THREE.InstancedMesh(bloomGeo, bloomMat, flowerList.length);
+  const bloomPalette = [0xe11d48, 0xf59e0b, 0xdb2777, 0xf97316];
+  for (let i = 0; i < flowerList.length; i++) {
+    const [fx, fz, fy, fs] = flowerList[i];
     dummy.rotation.set(0, 0, 0);
-    dummy.scale.set(f.scale, 1, f.scale);
+    dummy.scale.set(fs, 1, fs);
+    dummy.position.set(fx, fy + 0.2, fz);
     dummy.updateMatrix();
-    planterMeshes.setMatrixAt(i, dummy.matrix);
+    planterInst.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(f.x, f.y + 0.46, f.z);
+    dummy.position.set(fx, fy + 0.45, fz);
     dummy.updateMatrix();
-    bloomMeshes.setMatrixAt(i, dummy.matrix);
+    bloomInst.setMatrixAt(i, dummy.matrix);
 
-    color.setHex(bloomColors[i % bloomColors.length]);
-    bloomMeshes.setColorAt(i, color);
+    color.setHex(bloomPalette[i % bloomPalette.length]);
+    bloomInst.setColorAt(i, color);
   }
-  planterMeshes.instanceMatrix.needsUpdate = true;
-  bloomMeshes.instanceMatrix.needsUpdate = true;
-  if (bloomMeshes.instanceColor) bloomMeshes.instanceColor.needsUpdate = true;
-  planterMeshes.computeBoundingSphere();
-  bloomMeshes.computeBoundingSphere();
-  campusRoot.add(planterMeshes, bloomMeshes);
+  planterInst.instanceMatrix.needsUpdate = true;
+  bloomInst.instanceMatrix.needsUpdate = true;
+  if (bloomInst.instanceColor) bloomInst.instanceColor.needsUpdate = true;
+  planterInst.computeBoundingSphere();
+  bloomInst.computeBoundingSphere();
+  campusSiteGroup.add(planterInst, bloomInst);
 
-  // Grounded Cars (along Tashkent Avenue traffic lanes only — never floating or hitting curbs/buildings)
+  // =========================================================================
+  // 15. WALKING STUDENT / FACULTY SILHOUETTES ALONG CAMPUS PATHWAYS
+  // =========================================================================
+  const walkers: WalkerAgent[] = [
+    { startX: 8.5, startZ: 92, endX: 8.5, endZ: 26, speed: 0.042, phase: 0.1, shirtHex: 0x1e3a8a },
+    { startX: 13.5, startZ: 28, endX: 13.5, endZ: 90, speed: 0.038, phase: 0.55, shirtHex: 0x0f172a },
+    { startX: 11, startZ: 76, endX: 11, endZ: 44, speed: 0.048, phase: 0.3, shirtHex: 0x991b1b },
+    { startX: -76, startZ: 94, endX: -62, endZ: 38, speed: 0.04, phase: 0.15, shirtHex: 0x1d4ed8 },
+    { startX: -64, startZ: 40, endX: -78, endZ: 90, speed: 0.036, phase: 0.72, shirtHex: 0x334155 },
+    { startX: -102, startZ: 35, endX: -66, endZ: 35, speed: 0.044, phase: 0.4, shirtHex: 0xbe123c },
+    { startX: 46, startZ: 22, endX: 46, endZ: -38, speed: 0.041, phase: 0.22, shirtHex: 0x0369a1 },
+    { startX: 52, startZ: -36, endX: 52, endZ: 20, speed: 0.037, phase: 0.8, shirtHex: 0x1e293b },
+    { startX: 16, startZ: -41, endX: 58, endZ: -41, speed: 0.045, phase: 0.5, shirtHex: 0x047857 },
+    { startX: -54, startZ: -34, endX: -14, endZ: -34, speed: 0.04, phase: 0.65, shirtHex: 0x4338ca },
+    { startX: -98, startZ: 109, endX: -48, endZ: 109, speed: 0.038, phase: 0.18, shirtHex: 0x1e3a8a },
+    { startX: -10, startZ: 109, endX: 42, endZ: 109, speed: 0.04, phase: 0.62, shirtHex: 0x475569 },
+  ];
+
+  const walkerBodyGeo = trackGeo(new THREE.CapsuleGeometry(0.24, 0.95, 4, 8));
+  const walkerHeadGeo = trackGeo(new THREE.SphereGeometry(0.18, 8, 8));
+  const walkerBodyMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75 })
+  );
+  const walkerHeadMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xf1c27d, roughness: 0.7 })
+  );
+  const walkerBodies = new THREE.InstancedMesh(
+    walkerBodyGeo,
+    walkerBodyMat,
+    walkers.length
+  );
+  const walkerHeads = new THREE.InstancedMesh(
+    walkerHeadGeo,
+    walkerHeadMat,
+    walkers.length
+  );
+  walkerBodies.castShadow = !isSoftwareGl;
+  walkerBodies.frustumCulled = false;
+  walkerHeads.frustumCulled = false;
+
+  for (let i = 0; i < walkers.length; i++) {
+    color.setHex(walkers[i].shirtHex);
+    walkerBodies.setColorAt(i, color);
+  }
+  if (walkerBodies.instanceColor) walkerBodies.instanceColor.needsUpdate = true;
+  campusSiteGroup.add(walkerBodies, walkerHeads);
+
+  // =========================================================================
+  // 16. SOUTHEAST ROUNDABOUT & MONUMENTAL STELE (Adjacent SE Corner)
+  // =========================================================================
+  const roundaboutGroup = new THREE.Group();
+  roundaboutGroup.position.set(steleSiteCenter[0], 0, steleSiteCenter[1]);
+
+  const roadRingGeo = trackGeo(new THREE.RingGeometry(12.2, 23.8, 48));
+  roadRingGeo.rotateX(-Math.PI * 0.5);
+  const roadRingMesh = new THREE.Mesh(roadRingGeo, asphaltMat);
+  roadRingMesh.position.y = 0.08;
+  roadRingMesh.receiveShadow = true;
+  roundaboutGroup.add(roadRingMesh);
+
+  const islandCurb = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(12.4, 12.6, 0.45, 40)),
+    stoneWhiteMat
+  );
+  islandCurb.position.y = 0.22;
+  roundaboutGroup.add(islandCurb);
+
+  const islandTurf = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(11.6, 11.6, 0.48, 40)),
+    turfGreenMat
+  );
+  islandTurf.position.y = 0.24;
+  roundaboutGroup.add(islandTurf);
+
+  for (let tier = 0; tier < 3; tier++) {
+    const r = 6.2 - tier * 1.4;
+    const step = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(r, r + 0.25, 0.75, 8)),
+      travertinePlinthMat
+    );
+    step.position.y = 0.48 + tier * 0.72 + 0.375;
+    step.castShadow = true;
+    roundaboutGroup.add(step);
+  }
+
+  const steleShaft = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.95, 1.85, 15.5, 6)),
+    stoneWhiteMat
+  );
+  steleShaft.position.y = 10.4;
+  steleShaft.castShadow = true;
+  roundaboutGroup.add(steleShaft);
+
+  const steleCrown = new THREE.Mesh(
+    trackGeo(new THREE.OctahedronGeometry(1.45, 0)),
+    goldAccentMat
+  );
+  steleCrown.position.y = 19.6;
+  steleCrown.castShadow = true;
+  roundaboutGroup.add(steleCrown);
+
+  campusSiteGroup.add(roundaboutGroup);
+
+  // Subtle parked/driving cars on Tashkent Avenue road only
   const carList: Array<{ x: number; z: number; rot: number; colorHex: number }> =
     [
-      { x: -110, z: 111, rot: 0.13, colorHex: 0xf8fafc },
-      { x: -42, z: 109, rot: 0.13 - Math.PI, colorHex: 0x1e293b },
-      { x: 18, z: 95, rot: 0.13, colorHex: 0x94a3b8 },
-      { x: 72, z: 94, rot: 0.15 - Math.PI, colorHex: 0xb91c1c },
-      { x: 152, z: 79, rot: Math.PI * 0.5, colorHex: 0x0f172a },
-      { x: 117, z: 72, rot: -Math.PI * 0.45, colorHex: 0xe2e8f0 },
+      { x: -112, z: 123, rot: 0, colorHex: 0xf8fafc },
+      { x: -42, z: 129, rot: Math.PI, colorHex: 0x1e293b },
+      { x: 24, z: 123, rot: 0, colorHex: 0x94a3b8 },
+      { x: 84, z: 129, rot: Math.PI, colorHex: 0xb91c1c },
+      { x: 162, z: 122, rot: 0, colorHex: 0x0f172a },
     ];
-
-  const carCount = carList.length;
   const carChassisGeo = trackGeo(new THREE.BoxGeometry(4.2, 0.85, 1.85));
   const carCabinGeo = trackGeo(new THREE.BoxGeometry(2.2, 0.65, 1.55));
   const carChassisMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.25,
-      metalness: 0.65,
+      roughness: 0.22,
+      metalness: 0.68,
     })
   );
   const carChassisInst = new THREE.InstancedMesh(
     carChassisGeo,
     carChassisMat,
-    carCount
+    carList.length
   );
   const carCabinInst = new THREE.InstancedMesh(
     carCabinGeo,
     glassCyanMat,
-    carCount
+    carList.length
   );
   carChassisInst.castShadow = !isSoftwareGl;
-
-  for (let i = 0; i < carCount; i++) {
+  for (let i = 0; i < carList.length; i++) {
     const c = carList[i];
     dummy.position.set(c.x, 0.52, c.z);
     dummy.rotation.set(0, c.rot, 0);
-    dummy.scale.set(1, 1, 1);
+    dummy.scale.setScalar(1);
     dummy.updateMatrix();
     carChassisInst.setMatrixAt(i, dummy.matrix);
 
@@ -2252,17 +2447,26 @@ export function buildCampusArchitecture(
   }
   carChassisInst.computeBoundingSphere();
   carCabinInst.computeBoundingSphere();
-  campusRoot.add(carChassisInst, carCabinInst);
+  campusSiteGroup.add(carChassisInst, carCabinInst);
+
+  // Confirm world coordinate utility usage for compiler clarity
+  void siteToWorld;
 
   return {
     campusRoot,
+    campusSiteGroup,
     buildingGroups,
     clickableMeshes,
     nightEmissiveMaterials,
+    glassReflectiveMaterials,
     lampHeadMaterial,
-    flagMesh,
-    flagBasePositions,
+    flagMeshes,
     waterMesh,
+    fountainJets,
+    fountainRipples,
+    walkers,
+    walkerBodies,
+    walkerHeads,
     dispose: () => {
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();
@@ -2271,8 +2475,7 @@ export function buildCampusArchitecture(
 }
 
 /**
- * Builds surrounding 17th Microdistrict OSM context buildings and roads (including
- * Tashkent Avenue and its southeast roundabout).
+ * Builds surrounding 17th Microdistrict OSM context buildings and roads.
  */
 export function buildOsmContextGroup(
   dataset: OsmDataset,
@@ -2311,7 +2514,6 @@ export function buildOsmContextGroup(
   });
   materials.push(contextBuildingMat, roadMat, roadMarkingMat);
 
-  // Extrude surrounding context buildings
   for (const b of dataset.buildings) {
     if (b.points.length < 3) continue;
     const shape = new THREE.Shape();
@@ -2338,7 +2540,6 @@ export function buildOsmContextGroup(
     group.add(mesh);
   }
 
-  // Render roads as flat extruded ribbons along polylines
   for (const r of dataset.roads) {
     const pts = r.points;
     if (pts.length < 2) continue;
@@ -2362,7 +2563,6 @@ export function buildOsmContextGroup(
       segMesh.receiveShadow = true;
       group.add(segMesh);
 
-      // Centerline dash on major avenues
       if ((r.width ?? 8) >= 12 && segLen > 8) {
         const dashGeo = new THREE.PlaneGeometry(segLen * 0.72, 0.28);
         geometries.push(dashGeo);

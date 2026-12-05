@@ -15,10 +15,10 @@ export const CAMPUS_ORIGIN = {
 
 const METERS_PER_DEG_LAT = 111320;
 const METERS_PER_DEG_LNG =
-  111320 * Math.cos((CAMPUS_ORIGIN.lat * Math.PI) / 180); // ~84,884 m/deg at 40.3125° N
+  111320 * Math.cos((CAMPUS_ORIGIN.lat * Math.PI) / 180);
 
 /**
- * Convert WGS84 lat/lng to local Three.js meters:
+ * Convert WGS84 lat/lng to world Three.js meters:
  * +X = East, -X = West
  * -Z = North (toward Mogoltau mountains), +Z = South (toward Tashkent Ave)
  */
@@ -34,8 +34,33 @@ export function localToLatLon(x: number, z: number): { lat: number; lng: number 
   return { lat, lng };
 }
 
-/** Campus rotation alignment matching satellite imagery & Tashkent Ave (~8.5 deg CCW) */
+/** Campus rotation alignment matching satellite imagery & Tashkent Ave (~8.3 deg CCW) */
 export const CAMPUS_TILT_RAD = 0.145;
+
+/**
+ * Transform site-local [sx, sz] coordinates inside `campusSiteGroup` (where
+ * everything is locked onto a crisp orthogonal blueprint grid) into world [x, z].
+ */
+export function siteToWorld(sx: number, sz: number): [number, number] {
+  const cos = Math.cos(CAMPUS_TILT_RAD);
+  const sin = Math.sin(CAMPUS_TILT_RAD);
+  return [sx * cos + sz * sin, -sx * sin + sz * cos];
+}
+
+export function siteVecToWorld(
+  sx: number,
+  sy: number,
+  sz: number
+): [number, number, number] {
+  const [wx, wz] = siteToWorld(sx, sz);
+  return [wx, sy, wz];
+}
+
+function makeBuildingCoords(sx: number, sz: number) {
+  const localPos = siteToWorld(sx, sz);
+  const geo = localToLatLon(localPos[0], localPos[1]);
+  return { localPos, lat: geo.lat, lng: geo.lng };
+}
 
 export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
   {
@@ -43,7 +68,7 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
     code: 'B1',
     nameTj: 'Бинои асосӣ (Ректорат)',
     nameRu: 'Главный корпус (Ректорат)',
-    nameEn: 'Main Rectorate Building',
+    nameEn: 'Main Academic Building (Rectorate)',
     category: 'Administration & Faculties',
     stories: 6,
     departmentsTj: [
@@ -59,12 +84,11 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
       'Главный конференц-зал',
     ],
     descriptionEn:
-      'Six-story ochre-yellow flagship administrative and academic block along Tashkent Avenue, crowned with the red Tajik university signboard, waving national flag, and blue upper-right facade banner.',
-    localPos: [-82, 62],
-    ...localToLatLon(-82, 62),
+      'Six-story travertine-beige flagship administrative and academic block with glass facade bays, white cornices, rooftop parapet signage, waving Tajikistan flag, curved columned portico, and wide tiered entrance steps facing the 3-basin reflecting pool.',
+    ...makeBuildingCoords(-86, 20),
     cameraView: {
-      position: [-35, 42, 138],
-      target: [-76, 10, 68],
+      position: siteVecToWorld(-58, 36, 86),
+      target: siteVecToWorld(-84, 9, 24),
     },
     searchQuery:
       'Tajik State University of Law, Business and Politics main rectorate building 17th microdistrict Khujand Law faculty Business Management',
@@ -75,26 +99,25 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
     code: 'G1',
     nameTj: 'Дарвозаи марказӣ ва фаввора',
     nameRu: 'Главные ворота и фонтан',
-    nameEn: 'Monumental Triple-Arched Gate & Fountain',
+    nameEn: 'Monumental Main Gate & Reflecting Pool',
     category: 'Ceremonial Entrance',
     stories: 1,
     departmentsTj: [
       'Даромадгоҳи марказӣ аз хиёбони Тошканд',
-      'Майдони фаввора ва зинапояи тантанавӣ',
+      'Майдони фаввораи сеҳавза',
       'Нишони давлатии Ҷумҳурии Тоҷикистон',
     ],
     departmentsRu: [
       'Центральный парадный вход с просп. Ташкентский',
-      'Голубой мозаичный фонтан и парадная лестница',
-      'Трёхарочный портал с таджикским орнаментом',
+      'Трёхсекционный голубой фонтан и сад',
+      'Трёхарочный портал с кованой оградой',
     ],
     descriptionEn:
-      'Triple-arched orange-ochre portal on Tashkent Avenue adorned with white Tajik geometric ornament, state emblem, wrought-iron gates, zebra crosswalk, and a rectangular blue-tiled fountain plaza.',
-    localPos: [-60, 96],
-    ...localToLatLon(-60, 96),
+      'Monumental yellow-ochre triple-arched portal along the southwest campus border with wrought-iron fencing, ceremonial flags, twin symmetrical landscaped garden quadrants, and the three-basin blue reflecting pool.',
+    ...makeBuildingCoords(-76, 98),
     cameraView: {
-      position: [-26, 26, 148],
-      target: [-62, 6, 86],
+      position: siteVecToWorld(-68, 28, 152),
+      target: siteVecToWorld(-76, 5, 76),
     },
     searchQuery:
       'Tajik State University of Law, Business and Politics Khujand Tashkent Avenue main entrance campus',
@@ -116,15 +139,14 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
     departmentsRu: [
       'Кафедра физического воспитания',
       'Футбольное поле с разметкой',
-      'Беговая дорожка с терракотовым покрытием',
+      'Беговая дорожка и трибуны',
     ],
     descriptionEn:
-      'Central north-south football pitch with regulation markings and multi-lane terracotta running track, bridging the southern avenue square and northern academic sectors.',
-    localPos: [-8, 4],
-    ...localToLatLon(-8, 4),
+      'Central sunken/bordered rectangular football stadium with crisp white pitch markings, center circle, rounded multi-lane running track, and sloped concrete retaining wall with tiered steps down to the promenade.',
+    ...makeBuildingCoords(2, -10),
     cameraView: {
-      position: [-6, 72, 86],
-      target: [-8, 2, 4],
+      position: siteVecToWorld(4, 58, 66),
+      target: siteVecToWorld(2, 2, -10),
     },
     searchQuery:
       'TSULBP stadium Khujand Стадион ТГУ Худжанд sports facilities',
@@ -135,26 +157,25 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
     code: 'SQ',
     nameTj: 'Боғи донишгоҳ ва дарвозаи дуюм',
     nameRu: 'Университетский сквер и малая арка',
-    nameEn: 'University Square & Secondary Arch',
+    nameEn: 'Central Promenade & Park Quadrants',
     category: 'Landscape & Promenade',
     stories: 1,
     departmentsTj: [
-      'Боғи сабзи марказӣ',
-      'Гулгашти санавбарҳо',
-      'Дарвозаи дуюми хиёбони Тошканд',
+      'Боғи сабзи марказӣ (чор қисмати санавбарзор)',
+      'Гулгашти марказии брусчатка',
+      'Дарвозаи дуюм ба сӯи варзишгоҳ',
     ],
     departmentsRu: [
-      'Центральный зелёный сквер',
-      'Аллея хвойных деревьев',
+      'Центральный сквер (четыре парковых сектора)',
+      'Центральная пешеходная аллея с брусчаткой',
       'Вторая входная арка к стадиону',
     ],
     descriptionEn:
-      'Symmetrical landscaped square south of the stadium featuring four cypress-lined green quadrants, stone staircases, and a secondary archway connecting Tashkent Avenue to the stadium.',
-    localPos: [2, 72],
-    ...localToLatLon(2, 72),
+      'Symmetrical central park below the stadium featuring four conifer-lined green quadrants, wooden benches, wrought-iron lampposts, a wide interlocking paving promenade, and the secondary archway leading up to the stadium.',
+    ...makeBuildingCoords(11, 66),
     cameraView: {
-      position: [18, 34, 128],
-      target: [2, 3, 66],
+      position: siteVecToWorld(16, 36, 134),
+      target: siteVecToWorld(11, 3, 58),
     },
     searchQuery:
       'Tajik State University of Law, Business and Politics Khujand campus park Tashkent Avenue',
@@ -179,12 +200,11 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
       'Фонд учебной и научной литературы',
     ],
     descriptionEn:
-      'Elongated two-story ochre-yellow library east of the stadium featuring a pitched terracotta-red roof, signature semicircular southern reading rotunda, and landscaped cypress grove.',
-    localPos: [48, 10],
-    ...localToLatLon(48, 10),
+      'Long standing-seam red-roofed hall east of the stadium with a rounded semicircular southern reading rotunda, travertine pilasters, and dense rows of conifers along its western facade.',
+    ...makeBuildingCoords(44, -12),
     cameraView: {
-      position: [88, 34, 54],
-      target: [48, 5, 12],
+      position: siteVecToWorld(82, 32, 34),
+      target: siteVecToWorld(44, 5, -10),
     },
     searchQuery:
       'TSULBP Khujand scientific library Китобхонаи ДДҲБСТ reading hall',
@@ -197,7 +217,7 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
     nameRu: 'Технопарк ДДҲБСТ',
     nameEn: 'TSULBP Technopark',
     category: 'Innovation & Technology',
-    stories: 2,
+    stories: 1,
     departmentsTj: [
       'Парки технологии донишгоҳ',
       'Инкубатори тиҷоратӣ ва стартапҳо',
@@ -209,12 +229,11 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
       'Цифровые и IT-лаборатории',
     ],
     descriptionEn:
-      'Two-story ochre-stucco and red-roofed innovation hub positioned south of the Library between the stadium promenade and the southeastern university garden.',
-    localPos: [46, 48],
-    ...localToLatLon(46, 48),
+      'Single-story red-roofed pavilion positioned along the southern edge of the eastern terrace directly below the Library rotunda.',
+    ...makeBuildingCoords(36, 14),
     cameraView: {
-      position: [76, 26, 86],
-      target: [46, 5, 48],
+      position: siteVecToWorld(64, 24, 54),
+      target: siteVecToWorld(36, 4, 14),
     },
     searchQuery:
       'Tajik State University of Law, Business and Politics Technopark Технопарк ДДҲБСТ Парки технологии Khujand',
@@ -227,35 +246,32 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
     nameRu: 'Спортивный зал',
     nameEn: 'TSULBP Sports Hall',
     category: 'Athletics & Indoor Sports',
-    stories: 3,
+    stories: 1,
     departmentsTj: [
       'Толори варзишии пӯшида',
       'Майдончаҳои волейбол, баскетбол ва гӯштин',
-      'Ротондаи даромадгоҳи шишагин',
     ],
     departmentsRu: [
       'Крытый спортивный зал',
       'Площадки для волейбола, баскетбола и борьбы',
-      'Стеклянная входная ротонда с колоннами',
     ],
     descriptionEn:
-      'Architectural twin of the New 5th Building situated west of the stadium, featuring an ochre-yellow facade, white vertical pilasters, red plinth and hipped roof, twin dormer bays, and a semicircular columned glass entrance rotunda.',
-    localPos: [-80, 32],
-    ...localToLatLon(-80, 32),
+      'Elongated single-story beige building with a standing-seam red pitched roof directly north of the Main Academic Building.',
+    ...makeBuildingCoords(-82, -18),
     cameraView: {
-      position: [-34, 34, 72],
-      target: [-76, 7, 32],
+      position: siteVecToWorld(-56, 28, 22),
+      target: siteVecToWorld(-82, 4, -18),
     },
     searchQuery:
       'TSULBP Khujand sports hall indoor gymnasium Толори варзишӣ ДДҲБСТ',
-    accentColor: '#E8C56C',
+    accentColor: '#9E2A22',
   },
   {
     id: 'northeast_main_hall',
     code: 'B2',
     nameTj: 'Бинои таълимии шимолу шарқӣ',
     nameRu: 'Северо-восточный учебный корпус',
-    nameEn: 'Northeast Multi-Story Academic Hall',
+    nameEn: 'Northeast Academic Complex',
     category: 'Faculties & Lecture Halls',
     stories: 5,
     departmentsTj: [
@@ -269,12 +285,11 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
       'Факультет политологии и международных отношений',
     ],
     descriptionEn:
-      'Expansive five-story horizontal academic building in the northeast sector with twin right-hand wings, semicircular eastern entrance bay, and lush courtyard pine plantations.',
-    localPos: [54, -46],
-    ...localToLatLon(54, -46),
+      'Multi-story travertine-beige academic complex in the top-right sector featuring pitched roof, detailed reflective window grids, projecting front-right wing, eastern semicircular bay, and dense conifer groves in front.',
+    ...makeBuildingCoords(40, -64),
     cameraView: {
-      position: [86, 46, 22],
-      target: [54, 10, -44],
+      position: siteVecToWorld(74, 42, -4),
+      target: siteVecToWorld(40, 10, -64),
     },
     searchQuery:
       'Tajik State University of Law, Business and Politics Faculty of Finance Accounting Tax Politics International Relations',
@@ -285,26 +300,25 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
     code: 'K5',
     nameTj: 'Бинои нави 5-ум',
     nameRu: 'ТГУ 5 корпус (новый)',
-    nameEn: 'New 5th Academic Building',
-    category: 'Flagship Modern Building',
+    nameEn: 'New 5th Building & North Annexes',
+    category: 'Flagship Modern Complex',
     stories: 3,
     departmentsTj: [
       'Факултети инноватсия ва телекоммуникатсия',
       'Маркази технологияҳои рақамӣ ва имтиҳонӣ',
-      'Толори маҷлисгоҳ (ротондаи шарқӣ)',
+      'Биноҳои маъмурии шимолӣ',
     ],
     departmentsRu: [
       'Факультет инноваций и телекоммуникаций',
       'Центр цифровых технологий и тестирования',
-      'Полукруглая стеклянная ротонда с колоннами',
+      'Северные административные корпуса и ротонда',
     ],
     descriptionEn:
-      'Three-story yellow academic palace with terracotta plinth and pitched roof, twin dormer bays, central stained-glass portal, two-story western annex bridge, and iconic semicircular columned glass rotunda on its eastern end.',
-    localPos: [64, -88],
-    ...localToLatLon(64, -88),
+      'Twin administrative and academic buildings directly behind the top-right complex, featuring pitched roofs, twin dormer bays, western orange-ochre wing, and eastern semicircular glass rotunda.',
+    ...makeBuildingCoords(42, -94),
     cameraView: {
-      position: [112, 34, -42],
-      target: [64, 9, -86],
+      position: siteVecToWorld(82, 34, -46),
+      target: siteVecToWorld(38, 8, -94),
     },
     searchQuery:
       'TSULBP 5th building Khujand ТГУ 5 корпус новый Худжанд Faculty of Innovation and Telecommunications',
@@ -315,134 +329,133 @@ export const CAMPUS_BUILDINGS: CampusBuildingMeta[] = [
 export const CAMERA_PRESETS: CameraPreset[] = [
   {
     id: 'overview',
-    label: 'Overview (Satellite Alignment)',
+    label: 'Overview (Blueprint View)',
     shortLabel: 'Overview',
-    position: [-20, 165, 204],
-    target: [12, 4, -2],
+    position: siteVecToWorld(2, 136, 208),
+    target: siteVecToWorld(2, 4, -8),
+  },
+  {
+    id: 'main_gate',
+    label: 'Main Gate & Gardens',
+    shortLabel: 'Main Gate',
+    position: siteVecToWorld(-66, 26, 150),
+    target: siteVecToWorld(-76, 5, 76),
   },
   {
     id: 'rectorate',
-    label: 'Main Gate & Rectorate',
-    shortLabel: 'Main Gate',
-    position: [-36, 42, 146],
-    target: [-70, 9, 72],
-  },
-  {
-    id: 'building5',
-    label: 'New 5th Building',
-    shortLabel: '5th Bldg',
-    position: [116, 36, -38],
-    target: [62, 9, -86],
+    label: 'Main Building & Fountain',
+    shortLabel: 'Main Bldg',
+    position: siteVecToWorld(-56, 36, 86),
+    target: siteVecToWorld(-84, 9, 24),
   },
   {
     id: 'stadium',
-    label: 'TSULBP Stadium',
+    label: 'TSULBP Stadium & Park',
     shortLabel: 'Stadium',
-    position: [-14, 72, 88],
-    target: [-6, 2, 4],
+    position: siteVecToWorld(8, 56, 68),
+    target: siteVecToWorld(4, 2, -6),
+  },
+  {
+    id: 'academic',
+    label: 'Academic Complex (NE)',
+    shortLabel: 'Academic',
+    position: siteVecToWorld(74, 42, -2),
+    target: siteVecToWorld(40, 10, -72),
   },
   {
     id: 'topdown',
     label: 'Top-Down Plan',
     shortLabel: 'Plan',
-    position: [4, 295, 24],
-    target: [4, 0, -4],
+    position: siteVecToWorld(0, 280, 14),
+    target: siteVecToWorld(0, 0, -4),
   },
 ];
 
 /**
  * Fallback local OSM context (Tashkent Avenue, SE roundabout directly adjacent to campus,
- * 17th Microdistrict perimeter streets, and surrounding residential/institutional blocks)
- * so the scene renders accurately even offline or if Overpass API times out.
+ * 17th Microdistrict perimeter streets, and surrounding residential/institutional blocks).
  */
 export function getFallbackOsmDataset(): OsmDataset {
   const roads: OsmPolygon[] = [
-    // Tashkent Avenue (просп. Ташкентский) along the south edge directly into SE roundabout
     {
       id: 'fallback-tashkent-ave-main',
       kind: 'road',
       name: 'просп. Ташкентский',
       width: 18,
       points: [
-        [-260, 134],
-        [-140, 118],
-        [-30, 104],
-        [75, 90],
-        [114, 82],
+        siteToWorld(-260, 126),
+        siteToWorld(-140, 126),
+        siteToWorld(-20, 126),
+        siteToWorld(85, 126),
+        siteToWorld(138, 118),
       ],
     },
-    // Tashkent Avenue Southeast Roundabout loop right next to SE corner of campus (center [134, 76])
     {
       id: 'fallback-tashkent-roundabout',
       kind: 'road',
       name: 'Круг Ташкентский',
       width: 12,
       points: [
-        [114, 76],
-        [120, 90],
-        [134, 96],
-        [148, 90],
-        [154, 76],
-        [148, 62],
-        [134, 56],
-        [120, 62],
-        [114, 76],
+        siteToWorld(138, 104),
+        siteToWorld(146, 118),
+        siteToWorld(162, 124),
+        siteToWorld(176, 118),
+        siteToWorld(182, 104),
+        siteToWorld(176, 90),
+        siteToWorld(162, 84),
+        siteToWorld(146, 90),
+        siteToWorld(138, 104),
       ],
     },
-    // Eastern avenue north of roundabout
     {
       id: 'fallback-east-street',
       kind: 'road',
       name: '17-мкр Восточная ул.',
       width: 11,
       points: [
-        [134, 54],
-        [130, -20],
-        [124, -110],
-        [120, -170],
+        siteToWorld(148, 86),
+        siteToWorld(148, 0),
+        siteToWorld(148, -90),
+        siteToWorld(148, -155),
       ],
     },
-    // Continuation of Tashkent Ave east of roundabout
     {
       id: 'fallback-tashkent-ave-east',
       kind: 'road',
       name: 'просп. Ташкентский (восток)',
       width: 16,
       points: [
-        [154, 76],
-        [210, 72],
-        [280, 68],
+        siteToWorld(182, 104),
+        siteToWorld(230, 104),
+        siteToWorld(290, 104),
       ],
     },
-    // Western neighborhood road
     {
       id: 'fallback-west-street',
       kind: 'road',
       name: '17-мкр Западная ул.',
       width: 11,
       points: [
-        [-144, 122],
-        [-162, 48],
-        [-152, -25],
-        [-138, -115],
+        siteToWorld(-154, 126),
+        siteToWorld(-154, 30),
+        siteToWorld(-154, -40),
+        siteToWorld(-154, -125),
       ],
     },
-    // Northern perimeter street toward Mogoltau foothills
     {
       id: 'fallback-north-street',
       kind: 'road',
       name: '17-мкр Северная ул.',
       width: 10,
       points: [
-        [-138, -115],
-        [-30, -132],
-        [70, -142],
-        [128, -134],
+        siteToWorld(-154, -125),
+        siteToWorld(-30, -125),
+        siteToWorld(70, -125),
+        siteToWorld(148, -125),
       ],
     },
   ];
 
-  // Surrounding 17th Microdistrict residential/commercial blocks outside campus perimeter
   const buildings: OsmPolygon[] = [
     {
       id: 'fallback-ctx-imon-sw',
@@ -450,10 +463,10 @@ export function getFallbackOsmDataset(): OsmDataset {
       name: 'ЗАО МДО "Имон Интернешнл"',
       height: 15,
       points: [
-        [-205, 78],
-        [-175, 74],
-        [-170, 102],
-        [-200, 106],
+        siteToWorld(-212, 80),
+        siteToWorld(-178, 80),
+        siteToWorld(-178, 108),
+        siteToWorld(-212, 108),
       ],
     },
     {
@@ -462,10 +475,10 @@ export function getFallbackOsmDataset(): OsmDataset {
       name: '17-мкр корпус',
       height: 12,
       points: [
-        [-228, -42],
-        [-188, -46],
-        [-185, -24],
-        [-225, -20],
+        siteToWorld(-224, -42),
+        siteToWorld(-184, -42),
+        siteToWorld(-184, -18),
+        siteToWorld(-224, -18),
       ],
     },
     {
@@ -474,22 +487,10 @@ export function getFallbackOsmDataset(): OsmDataset {
       name: '17-мкр жилой блок',
       height: 14,
       points: [
-        [-225, -16],
-        [-185, -20],
-        [-182, 4],
-        [-222, 8],
-      ],
-    },
-    {
-      id: 'fallback-ctx-east-block',
-      kind: 'building',
-      name: '17-мкр коммерческий центр',
-      height: 18,
-      points: [
-        [86, 4],
-        [114, 2],
-        [116, 40],
-        [88, 42],
+        siteToWorld(-224, -10),
+        siteToWorld(-184, -10),
+        siteToWorld(-184, 14),
+        siteToWorld(-224, 14),
       ],
     },
     {
@@ -497,10 +498,10 @@ export function getFallbackOsmDataset(): OsmDataset {
       kind: 'building',
       height: 11,
       points: [
-        [-80, -152],
-        [-35, -158],
-        [-32, -140],
-        [-77, -134],
+        siteToWorld(-88, -158),
+        siteToWorld(-42, -158),
+        siteToWorld(-42, -138),
+        siteToWorld(-88, -138),
       ],
     },
     {
@@ -508,10 +509,10 @@ export function getFallbackOsmDataset(): OsmDataset {
       kind: 'building',
       height: 11,
       points: [
-        [-12, -162],
-        [36, -168],
-        [39, -148],
-        [-9, -142],
+        siteToWorld(-18, -158),
+        siteToWorld(30, -158),
+        siteToWorld(30, -138),
+        siteToWorld(-18, -138),
       ],
     },
     {
@@ -519,10 +520,10 @@ export function getFallbackOsmDataset(): OsmDataset {
       kind: 'building',
       height: 12,
       points: [
-        [54, -168],
-        [104, -172],
-        [106, -150],
-        [56, -146],
+        siteToWorld(54, -158),
+        siteToWorld(104, -158),
+        siteToWorld(104, -138),
+        siteToWorld(54, -138),
       ],
     },
     {
@@ -530,10 +531,10 @@ export function getFallbackOsmDataset(): OsmDataset {
       kind: 'building',
       height: 16,
       points: [
-        [-112, 146],
-        [-58, 138],
-        [-54, 160],
-        [-108, 168],
+        siteToWorld(-116, 146),
+        siteToWorld(-62, 146),
+        siteToWorld(-62, 168),
+        siteToWorld(-116, 168),
       ],
     },
     {
@@ -541,10 +542,10 @@ export function getFallbackOsmDataset(): OsmDataset {
       kind: 'building',
       height: 16,
       points: [
-        [-32, 136],
-        [24, 128],
-        [28, 150],
-        [-28, 158],
+        siteToWorld(-34, 146),
+        siteToWorld(22, 146),
+        siteToWorld(22, 168),
+        siteToWorld(-34, 168),
       ],
     },
     {
@@ -552,10 +553,10 @@ export function getFallbackOsmDataset(): OsmDataset {
       kind: 'building',
       height: 18,
       points: [
-        [52, 126],
-        [108, 118],
-        [112, 142],
-        [56, 150],
+        siteToWorld(50, 146),
+        siteToWorld(106, 146),
+        siteToWorld(106, 168),
+        siteToWorld(50, 168),
       ],
     },
   ];

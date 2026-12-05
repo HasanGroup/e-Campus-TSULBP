@@ -24,14 +24,14 @@ interface OverpassResponse {
  * campus cleanly without Z-fighting or double-rendering hero buildings.
  */
 function isInsideHeroCampus(x: number, z: number): boolean {
-  // SW Rectorate + Sports Hall + Main Gate block
-  if (x >= -128 && x <= -35 && z >= 8 && z <= 106) return true;
-  // Central Stadium + Square + Library + Technopark
-  if (x >= -50 && x <= 82 && z >= -20 && z <= 96) return true;
-  // NE Sector + New 5th Building + Unlabeled Pavilion
-  if (x >= -62 && x <= 118 && z >= -118 && z <= -18) return true;
-  // SE Roundabout & Stele zone on Tashkent Avenue
-  if (x >= 106 && x <= 162 && z >= 48 && z <= 104) return true;
+  // Inverse-rotate world [x, z] back into campus site-local space
+  const cos = Math.cos(-0.145);
+  const sin = Math.sin(-0.145);
+  const sx = x * cos + z * sin;
+  const sz = -x * sin + z * cos;
+
+  // Full campus blueprint rectangle + far-right lawns + SE roundabout zone
+  if (sx >= -146 && sx <= 190 && sz >= -118 && sz <= 132) return true;
   return false;
 }
 

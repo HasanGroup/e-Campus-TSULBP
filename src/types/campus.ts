@@ -1,9 +1,12 @@
 export type CameraPresetId =
   | 'overview'
+  | 'main_gate'
   | 'rectorate'
-  | 'building5'
   | 'stadium'
+  | 'academic'
   | 'topdown';
+
+export type NavigationMode = 'orbit' | 'walk';
 
 export type LightingMode = 'day' | 'sunset' | 'night';
 
@@ -25,7 +28,7 @@ export interface CampusBuildingMeta {
   departmentsTj: string[];
   departmentsRu: string[];
   descriptionEn: string;
-  /** Local Three.js meters [x, z] */
+  /** World Three.js meters [x, z] */
   localPos: [number, number];
   /** Geographic WGS84 coordinates */
   lat: number;

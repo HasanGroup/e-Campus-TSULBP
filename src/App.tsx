@@ -21,12 +21,14 @@ import type {
   CampusBuildingMeta,
   LayerVisibility,
   LightingMode,
+  NavigationMode,
   OsmDataset,
 } from './types/campus';
 
 export default function App() {
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
   const [lightingMode, setLightingMode] = useState<LightingMode>('day');
+  const [navigationMode, setNavigationMode] = useState<NavigationMode>('orbit');
   const [activePreset, setActivePreset] = useState<CameraPresetId>('overview');
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [selectedBuildingId, setSelectedBuildingId] = useState<string | null>(
@@ -75,15 +77,20 @@ export default function App() {
     };
   }, []);
 
-  // Keyboard shortcut 'H' to toggle HUD dock
+  // Keyboard shortcuts: 'H' toggles HUD dock, 'F' toggles Walk/Orbit mode
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (
-        e.key.toLowerCase() === 'h' &&
-        !(e.target instanceof HTMLInputElement) &&
-        !(e.target instanceof HTMLTextAreaElement)
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement
       ) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (key === 'h') {
         setDockCollapsed((prev) => !prev);
+      } else if (key === 'f') {
+        setNavigationMode((prev) => (prev === 'orbit' ? 'walk' : 'orbit'));
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -96,6 +103,7 @@ export default function App() {
   );
 
   const handleSelectPreset = useCallback((presetId: CameraPresetId) => {
+    setNavigationMode('orbit');
     setActivePreset(presetId);
     const preset = CAMERA_PRESETS.find((p) => p.id === presetId);
     if (!preset) return;
@@ -107,6 +115,7 @@ export default function App() {
   }, []);
 
   const handleFlyToBuilding = useCallback((building: CampusBuildingMeta) => {
+    setNavigationMode('orbit');
     setCameraCommand({
       position: building.cameraView.position,
       target: building.cameraView.target,
@@ -124,6 +133,7 @@ export default function App() {
   const handleMiniMapCoordClick = useCallback(
     (coords: { lat: number; lng: number }) => {
       const [lx, lz] = latLonToLocal(coords.lat, coords.lng);
+      setNavigationMode('orbit');
       setCameraCommand({
         position: [lx - 20, 75, lz + 85],
         target: [lx, 4, lz],
@@ -137,6 +147,7 @@ export default function App() {
     setSelectedBuildingId(id);
     const b = CAMPUS_BUILDINGS.find((item) => item.id === id);
     if (b) {
+      setNavigationMode('orbit');
       setCameraCommand({
         position: b.cameraView.position,
         target: b.cameraView.target,
@@ -168,12 +179,14 @@ export default function App() {
       {/* Full-Bleed 3D Digital Twin Viewport */}
       <CampusViewport
         lightingMode={lightingMode}
+        navigationMode={navigationMode}
         layers={layers}
         selectedBuildingId={selectedBuildingId}
         cameraCommand={cameraCommand}
         osmData={osmData}
         onSelectBuilding={setSelectedBuildingId}
         onCameraTargetChange={setMapCenterCoords}
+        onExitWalkMode={() => setNavigationMode('orbit')}
       />
 
       {/* Minimal Top-Left Campus Identity Lockup */}
@@ -225,6 +238,8 @@ export default function App() {
         onToggleCollapse={() => setDockCollapsed((prev) => !prev)}
         activePreset={activePreset}
         onSelectPreset={handleSelectPreset}
+        navigationMode={navigationMode}
+        onChangeNavigationMode={setNavigationMode}
         lightingMode={lightingMode}
         onSelectLighting={setLightingMode}
         layers={layers}

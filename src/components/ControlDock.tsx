@@ -4,6 +4,8 @@ import {
   Camera,
   ChevronDown,
   ChevronUp,
+  Compass,
+  Footprints,
   Layers,
   Map as MapIcon,
   Moon,
@@ -17,6 +19,7 @@ import type {
   CameraPresetId,
   LayerVisibility,
   LightingMode,
+  NavigationMode,
 } from '../types/campus';
 
 interface ControlDockProps {
@@ -24,6 +27,8 @@ interface ControlDockProps {
   onToggleCollapse: () => void;
   activePreset: CameraPresetId;
   onSelectPreset: (presetId: CameraPresetId) => void;
+  navigationMode: NavigationMode;
+  onChangeNavigationMode: (mode: NavigationMode) => void;
   lightingMode: LightingMode;
   onSelectLighting: (mode: LightingMode) => void;
   layers: LayerVisibility;
@@ -35,13 +40,15 @@ export const ControlDock: React.FC<ControlDockProps> = ({
   onToggleCollapse,
   activePreset,
   onSelectPreset,
+  navigationMode,
+  onChangeNavigationMode,
   lightingMode,
   onSelectLighting,
   layers,
   onToggleLayer,
 }) => {
   return (
-    <div className="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center max-w-[min(960px,95vw)]">
+    <div className="pointer-events-none fixed bottom-4 left-1/2 -translate-x-1/2 z-20 flex flex-col items-center max-w-[min(1060px,96vw)]">
       {/* Collapse / Expand Handle */}
       <button
         type="button"
@@ -64,7 +71,7 @@ export const ControlDock: React.FC<ControlDockProps> = ({
 
       {/* Main Unified Bottom Dock */}
       {!collapsed && (
-        <div className="pointer-events-auto w-full rounded-lg border border-white/15 bg-[rgba(15,23,42,0.92)] px-3 py-2 shadow-2xl flex flex-wrap items-center justify-center gap-x-3 gap-y-2">
+        <div className="pointer-events-auto w-full rounded-lg border border-white/15 bg-[rgba(15,23,42,0.92)] px-3 py-2 shadow-2xl flex flex-wrap items-center justify-center gap-x-2.5 gap-y-2">
           {/* Camera Presets */}
           <div className="flex items-center gap-1">
             <span className="inline-flex items-center gap-1 text-[11px] text-slate-400 mr-1 whitespace-nowrap">
@@ -72,7 +79,8 @@ export const ControlDock: React.FC<ControlDockProps> = ({
             </span>
             <div className="flex items-center gap-1 bg-slate-950/70 p-0.5 rounded-md border border-white/10">
               {CAMERA_PRESETS.map((preset) => {
-                const active = activePreset === preset.id;
+                const active =
+                  navigationMode === 'orbit' && activePreset === preset.id;
                 return (
                   <button
                     key={preset.id}
@@ -90,6 +98,38 @@ export const ControlDock: React.FC<ControlDockProps> = ({
                 );
               })}
             </div>
+          </div>
+
+          <div className="hidden md:block h-5 w-px bg-white/15" />
+
+          {/* Navigation Mode (Orbit vs First-Person Walk) */}
+          <div className="flex items-center gap-1 bg-slate-950/70 p-0.5 rounded-md border border-white/10">
+            <button
+              type="button"
+              onClick={() => onChangeNavigationMode('orbit')}
+              title="Orbit Camera (F)"
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                navigationMode === 'orbit'
+                  ? 'bg-amber-500 text-slate-950 font-semibold'
+                  : 'text-slate-300 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              <Compass className="w-3 h-3 shrink-0" />
+              <span>Orbit</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onChangeNavigationMode('walk')}
+              title="First-Person Walk Mode (F)"
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                navigationMode === 'walk'
+                  ? 'bg-emerald-500 text-slate-950 font-semibold'
+                  : 'text-slate-300 hover:text-white hover:bg-white/10'
+              }`}
+            >
+              <Footprints className="w-3 h-3 shrink-0" />
+              <span>Walk</span>
+            </button>
           </div>
 
           <div className="hidden md:block h-5 w-px bg-white/15" />

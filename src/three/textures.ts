@@ -72,19 +72,28 @@ export function createFacadeTextures(
   emissive.height = height;
   const eCtx = emissive.getContext('2d')!;
 
-  // Base stucco wall
+  // Base travertine / beige plaster wall with subtle ashlar stone joint bands
   ctx.fillStyle = opts.wallHex;
   ctx.fillRect(0, 0, width, height);
 
-  // Subtle architectural stucco grain
+  ctx.strokeStyle = 'rgba(120, 95, 55, 0.08)';
+  ctx.lineWidth = 1;
+  for (let y = 0; y < height; y += 32) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(width, y);
+    ctx.stroke();
+  }
+
+  // Subtle architectural plaster & travertine mineral grain
   let s = opts.seed ?? 17;
   const rand = () => {
     s = (s * 16807) % 2147483647;
     return (s - 1) / 2147483646;
   };
-  for (let i = 0; i < 1600; i++) {
+  for (let i = 0; i < 2400; i++) {
     ctx.fillStyle =
-      rand() > 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(15,23,42,0.035)';
+      rand() > 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(65,45,25,0.04)';
     ctx.fillRect(rand() * width, rand() * height, 2, 2);
   }
 
@@ -548,32 +557,33 @@ export function createArchitecturalBaseTexture(
 
 export function createRoofTileTexture(
   registry: TextureRegistry,
-  maxAnisotropy: number
+  maxAnisotropy: number,
+  baseHex = '#9e2a22'
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#9e2a22';
+  ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, 512, 512);
 
-  // Standing-seam metal / terracotta tile courses
-  const cols = 16;
+  // Standing-seam metal / shingle courses
+  const cols = 18;
   const rows = 16;
   const cw = 512 / cols;
   const rh = 512 / rows;
 
   for (let r = 0; r < rows; r++) {
-    ctx.fillStyle = r % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.05)';
+    ctx.fillStyle = r % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.06)';
     ctx.fillRect(0, r * rh, 512, rh);
-    ctx.fillStyle = 'rgba(45, 10, 8, 0.25)';
+    ctx.fillStyle = 'rgba(20, 10, 8, 0.24)';
     ctx.fillRect(0, r * rh + rh - 2, 512, 2);
   }
   for (let c = 0; c < cols; c++) {
-    ctx.fillStyle = 'rgba(255, 220, 210, 0.1)';
+    ctx.fillStyle = 'rgba(255, 235, 225, 0.14)';
     ctx.fillRect(c * cw, 0, 2, 512);
-    ctx.fillStyle = 'rgba(45, 10, 8, 0.24)';
+    ctx.fillStyle = 'rgba(20, 8, 6, 0.28)';
     ctx.fillRect(c * cw + 2, 0, 2, 512);
   }
 
@@ -586,30 +596,112 @@ export function createRoofTileTexture(
 
 export function createPavingTileTexture(
   registry: TextureRegistry,
-  maxAnisotropy: number
+  maxAnisotropy: number,
+  repeatX = 16,
+  repeatY = 12
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#dcd7ce';
+  // Interlocking stone paver mortar bed (брусчатка)
+  ctx.fillStyle = '#a8a29e';
   ctx.fillRect(0, 0, 512, 512);
 
-  const step = 32;
-  for (let y = 0; y < 512; y += step) {
-    for (let x = 0; x < 512; x += step) {
-      const n = ((x * 13 + y * 29) % 7) - 3;
-      ctx.fillStyle = `rgb(${216 + n * 2}, ${211 + n * 2}, ${201 + n * 2})`;
-      ctx.fillRect(x + 1, y + 1, step - 2, step - 2);
+  const rowH = 16;
+  const colW = 32;
+  for (let r = 0; r < 512 / rowH; r++) {
+    const offset = (r % 2) * (colW * 0.5);
+    for (let c = -1; c < 512 / colW + 1; c++) {
+      const hash = Math.abs(Math.sin(r * 19.3 + c * 47.7) * 10000);
+      const tone = (Math.floor(hash) % 18) - 9;
+      const baseR = 216 + tone;
+      const baseG = 212 + tone;
+      const baseB = 204 + tone;
+      ctx.fillStyle = `rgb(${baseR}, ${baseG}, ${baseB})`;
+      ctx.fillRect(c * colW + offset + 1, r * rowH + 1, colW - 2, rowH - 2);
     }
+  }
+
+  // Subtle pedestrian wear speckling
+  for (let i = 0; i < 2500; i++) {
+    ctx.fillStyle =
+      i % 2 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(68,64,60,0.045)';
+    ctx.fillRect((i * 107) % 512, (i * 199) % 512, 2, 2);
   }
 
   return finalizeTexture(canvas, registry, maxAnisotropy, {
     isColor: true,
-    repeatX: 12,
-    repeatY: 8,
+    repeatX,
+    repeatY,
   });
+}
+
+export function createTurfTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#4e8c45';
+  ctx.fillRect(0, 0, 256, 256);
+
+  for (let i = 0; i < 4200; i++) {
+    ctx.fillStyle =
+      i % 3 === 0
+        ? 'rgba(134, 239, 172, 0.09)'
+        : i % 3 === 1
+          ? 'rgba(20, 83, 45, 0.1)'
+          : 'rgba(101, 163, 13, 0.08)';
+    ctx.fillRect((i * 53) % 256, (i * 97) % 256, 2, 3);
+  }
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, {
+    isColor: true,
+    repeatX: 6,
+    repeatY: 6,
+  });
+}
+
+export function createNoticeboardTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#f8fafc';
+  ctx.fillRect(0, 0, 512, 256);
+
+  ctx.fillStyle = '#1e3a8a';
+  ctx.fillRect(0, 0, 512, 46);
+
+  ctx.fillStyle = '#fde68a';
+  ctx.font = '700 22px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('ДДҲБСТ · ХУҶАНД', 256, 24);
+
+  // 3 poster display panels
+  for (let i = 0; i < 3; i++) {
+    const px = 28 + i * 160;
+    ctx.fillStyle = '#e2e8f0';
+    ctx.fillRect(px, 64, 136, 164);
+    ctx.fillStyle = i === 1 ? '#dc2626' : '#0284c7';
+    ctx.fillRect(px + 10, 76, 116, 24);
+    ctx.fillStyle = '#64748b';
+    for (let l = 0; l < 5; l++) {
+      ctx.fillRect(px + 10, 114 + l * 18, 116 - (l % 2) * 24, 8);
+    }
+  }
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
 }
 
 export function createAsphaltTexture(
