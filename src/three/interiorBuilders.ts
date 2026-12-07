@@ -18,11 +18,11 @@ import {
   createGoalNetTexture,
   createHonorBoardTexture,
   createInteriorWayfindingSignTexture,
-  createMarbleFloorTexture,
+  createMarbleFloorPbrTextures,
   createNoticeboardTexture,
   createSportsCourtTexture,
   createTechScreenTexture,
-  createWoodFloorTexture,
+  createWoodFloorPbrTextures,
   createWhiteboardTexture,
 } from './textures';
 
@@ -82,25 +82,39 @@ export function createSharedInteriorKit(
 ): SharedInteriorKit {
   const { registry, maxAnisotropy, trackMat, nightEmissiveMaterials } = ctx;
 
+  const marblePbr = createMarbleFloorPbrTextures(registry, maxAnisotropy, 10, 4);
   const marbleFloorMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: createMarbleFloorTexture(registry, maxAnisotropy, 10, 4),
-      roughness: 0.28,
+      map: marblePbr.map,
+      roughnessMap: marblePbr.roughnessMap,
+      bumpMap: marblePbr.bumpMap,
+      bumpScale: 0.012,
+      roughness: 1.0,
       metalness: 0.08,
+      envMapIntensity: 1.15,
     })
   );
+  const oakPbr = createWoodFloorPbrTextures(registry, maxAnisotropy, '#b37b46', 6, 4);
   const oakFloorMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: createWoodFloorTexture(registry, maxAnisotropy, '#b37b46', 6, 4),
-      roughness: 0.48,
+      map: oakPbr.map,
+      roughnessMap: oakPbr.roughnessMap,
+      bumpMap: oakPbr.bumpMap,
+      bumpScale: 0.016,
+      roughness: 1.0,
       metalness: 0.04,
     })
   );
+  const maplePbr = createWoodFloorPbrTextures(registry, maxAnisotropy, '#d69f61', 4, 9);
   const mapleCourtMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: createWoodFloorTexture(registry, maxAnisotropy, '#d69f61', 4, 9),
-      roughness: 0.36,
+      map: maplePbr.map,
+      roughnessMap: maplePbr.roughnessMap,
+      bumpMap: maplePbr.bumpMap,
+      bumpScale: 0.014,
+      roughness: 1.0,
       metalness: 0.05,
+      envMapIntensity: 0.95,
     })
   );
   const plasterWallMat = trackMat(
@@ -1156,7 +1170,7 @@ export function buildTechnoparkBuilding(
         ctx.stoneWhiteMat
       );
       col.position.set(px, midY, pz);
-      col.castShadow = true;
+      col.castShadow = false;
       group.add(col);
     }
   }

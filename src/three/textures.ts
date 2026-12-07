@@ -42,6 +42,14 @@ function finalizeTexture(
 export interface FacadeTexturePair {
   map: THREE.CanvasTexture;
   emissiveMap: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  metalnessMap: THREE.CanvasTexture;
+}
+
+export interface PbrTextureTriple {
+  map: THREE.CanvasTexture;
+  roughnessMap: THREE.CanvasTexture;
+  bumpMap: THREE.CanvasTexture;
 }
 
 export function createFacadeTextures(
@@ -71,11 +79,27 @@ export function createFacadeTextures(
   emissive.height = height;
   const eCtx = emissive.getContext('2d')!;
 
-  // Base travertine / beige plaster wall with subtle ashlar stone joint bands
+  const rough = document.createElement('canvas');
+  rough.width = width;
+  rough.height = height;
+  const rCtx = rough.getContext('2d')!;
+
+  const metal = document.createElement('canvas');
+  metal.width = width;
+  metal.height = height;
+  const mCtx = metal.getContext('2d')!;
+
+  // Base cream-beige travertine stucco wall with subtle ashlar stone courses
   ctx.fillStyle = opts.wallHex;
   ctx.fillRect(0, 0, width, height);
 
-  ctx.strokeStyle = 'rgba(120, 95, 55, 0.08)';
+  // Plaster roughness (~0.84 matte) and non-metallic (~0.02)
+  rCtx.fillStyle = 'rgb(214,214,214)';
+  rCtx.fillRect(0, 0, width, height);
+  mCtx.fillStyle = 'rgb(5,5,5)';
+  mCtx.fillRect(0, 0, width, height);
+
+  ctx.strokeStyle = 'rgba(110, 86, 48, 0.1)';
   ctx.lineWidth = 1;
   for (let y = 0; y < height; y += 32) {
     ctx.beginPath();
@@ -84,16 +108,20 @@ export function createFacadeTextures(
     ctx.stroke();
   }
 
-  // Subtle architectural plaster & travertine mineral grain
+  // Subtle architectural plaster & travertine mineral grain in albedo + roughness
   let s = opts.seed ?? 17;
   const rand = () => {
     s = (s * 16807) % 2147483647;
     return (s - 1) / 2147483646;
   };
   for (let i = 0; i < 2400; i++) {
-    ctx.fillStyle =
-      rand() > 0.5 ? 'rgba(255,255,255,0.045)' : 'rgba(65,45,25,0.04)';
-    ctx.fillRect(rand() * width, rand() * height, 2, 2);
+    const gx = rand() * width;
+    const gy = rand() * height;
+    const bright = rand() > 0.5;
+    ctx.fillStyle = bright ? 'rgba(255,252,244,0.055)' : 'rgba(72,52,28,0.048)';
+    ctx.fillRect(gx, gy, 2, 2);
+    rCtx.fillStyle = bright ? 'rgb(200,200,200)' : 'rgb(232,232,232)';
+    rCtx.fillRect(gx, gy, 2, 2);
   }
 
   eCtx.fillStyle = '#000000';
@@ -103,20 +131,24 @@ export function createFacadeTextures(
   if (opts.plinthHex) {
     ctx.fillStyle = opts.plinthHex;
     ctx.fillRect(0, height - plinthH, width, plinthH);
+    rCtx.fillStyle = 'rgb(225,225,225)';
+    rCtx.fillRect(0, height - plinthH, width, plinthH);
   }
 
   const usableH = height - plinthH;
   const floorH = usableH / opts.stories;
   const bayW = width / opts.bays;
-  const corniceColor = opts.corniceHex ?? '#f8fafc';
-  const windowColor = opts.windowHex ?? '#3c6e9c';
+  const corniceColor = opts.corniceHex ?? '#f5f2eb';
+  const windowColor = opts.windowHex ?? '#356691';
 
   for (let f = 0; f < opts.stories; f++) {
     const floorTop = f * floorH;
 
-    // White inter-floor cornice band
+    // Inter-floor stone cornice band
     ctx.fillStyle = corniceColor;
     ctx.fillRect(0, floorTop, width, Math.max(4, floorH * 0.11));
+    rCtx.fillStyle = 'rgb(185,185,185)';
+    rCtx.fillRect(0, floorTop, width, Math.max(4, floorH * 0.11));
 
     for (let b = 0; b < opts.bays; b++) {
       const bx = b * bayW;
@@ -125,6 +157,8 @@ export function createFacadeTextures(
       if (opts.pilasters && b > 0 && b % 2 === 0) {
         ctx.fillStyle = corniceColor;
         ctx.fillRect(bx - 3, 0, 6, usableH);
+        rCtx.fillStyle = 'rgb(185,185,185)';
+        rCtx.fillRect(bx - 3, 0, 6, usableH);
       }
 
       const wx = bx + bayW * 0.19;
@@ -133,37 +167,52 @@ export function createFacadeTextures(
       const wh = floorH * 0.62;
 
       // Deep architectural recess shadow around window reveal
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.36)';
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.34)';
       ctx.fillRect(wx - 4, wy - 4, ww + 6, wh + 6);
 
-      // White outer window casing & lower stone sill
-      ctx.fillStyle = '#f1f5f9';
+      // Outer window frame & lower stone sill
+      ctx.fillStyle = '#ece9e1';
       ctx.fillRect(wx - 2, wy - 2, ww + 4, wh + 4);
       ctx.fillStyle = '#cbd5e1';
       ctx.fillRect(wx - 4, wy + wh + 2, ww + 8, Math.max(3, floorH * 0.06));
+      rCtx.fillStyle = 'rgb(165,165,165)';
+      rCtx.fillRect(wx - 2, wy - 2, ww + 4, wh + 4);
 
-      // Dark-blue reflective glazing with sky reflection gradient
+      // Architectural tinted glazing with sky reflection gradient + glossy roughness/metalness
       const grad = ctx.createLinearGradient(wx, wy, wx + ww * 0.35, wy + wh);
       grad.addColorStop(0, windowColor);
-      grad.addColorStop(0.55, '#1b3b66');
-      grad.addColorStop(1, '#0f2544');
+      grad.addColorStop(0.55, '#1d3c63');
+      grad.addColorStop(1, '#10243d');
       ctx.fillStyle = grad;
       ctx.fillRect(wx, wy, ww, wh);
 
-      // Diagonal glass sky-glint sheen
-      ctx.fillStyle = 'rgba(186, 230, 253, 0.18)';
+      // Subtle interior depth curtain / blind bands
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+      ctx.fillRect(wx + 2, wy + 2, ww - 4, wh * 0.26);
+
+      // Diagonal sky reflection highlight
+      ctx.fillStyle = 'rgba(204, 235, 255, 0.22)';
       ctx.beginPath();
       ctx.moveTo(wx + 2, wy + 2);
-      ctx.lineTo(wx + ww * 0.52, wy + 2);
-      ctx.lineTo(wx + ww * 0.2, wy + wh - 2);
+      ctx.lineTo(wx + ww * 0.56, wy + 2);
+      ctx.lineTo(wx + ww * 0.22, wy + wh - 2);
       ctx.lineTo(wx + 2, wy + wh - 2);
       ctx.closePath();
       ctx.fill();
 
+      // Glazing PBR response: low roughness (0.10 -> ~26) & subtle reflectivity metalness (0.20 -> ~51)
+      rCtx.fillStyle = 'rgb(26,26,26)';
+      rCtx.fillRect(wx + 1, wy + 1, ww - 2, wh - 2);
+      mCtx.fillStyle = 'rgb(52,52,52)';
+      mCtx.fillRect(wx + 1, wy + 1, ww - 2, wh - 2);
+
       // Mullion crossbars
-      ctx.fillStyle = 'rgba(248, 250, 252, 0.84)';
+      ctx.fillStyle = 'rgba(241, 245, 249, 0.86)';
       ctx.fillRect(wx + ww * 0.5 - 1, wy, 2, wh);
       ctx.fillRect(wx, wy + wh * 0.4, ww, 1.8);
+      rCtx.fillStyle = 'rgb(140,140,140)';
+      rCtx.fillRect(wx + ww * 0.5 - 1, wy, 2, wh);
+      rCtx.fillRect(wx, wy + wh * 0.4, ww, 1.8);
 
       // Nighttime interior room illumination (~68% occupancy)
       const litRoll = rand();
@@ -185,6 +234,12 @@ export function createFacadeTextures(
     emissiveMap: finalizeTexture(emissive, registry, maxAnisotropy, {
       isColor: true,
     }),
+    roughnessMap: finalizeTexture(rough, registry, maxAnisotropy, {
+      isColor: false,
+    }),
+    metalnessMap: finalizeTexture(metal, registry, maxAnisotropy, {
+      isColor: false,
+    }),
   };
 }
 
@@ -197,20 +252,20 @@ export function createRectorateSignTexture(
   canvas.height = 192;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#f8f5ec';
+  ctx.fillStyle = '#0f2756';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  // Architectural trim lines
-  ctx.fillStyle = '#c99b3b';
-  ctx.fillRect(0, 0, canvas.width, 10);
-  ctx.fillRect(0, canvas.height - 10, canvas.width, 10);
+  // Gold architectural cornice trim lines
+  ctx.fillStyle = '#eab308';
+  ctx.fillRect(0, 0, canvas.width, 11);
+  ctx.fillRect(0, canvas.height - 11, canvas.width, 11);
 
-  ctx.fillStyle = '#b91c1c';
-  ctx.font = '700 54px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillStyle = '#fef08a';
+  ctx.font = '800 54px "Plus Jakarta Sans", Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(
-    'ДОНИШГОҲИ ДАВЛАТИИ ҲУҚУҚ, БИЗНЕС ВА СИЁСАТИ ТОҶИКИСТОН',
+    'ДДҲБСТ · ТГУПБП  |  ДОНИШГОҲИ ДАВЛАТИИ ҲУҚУҚ, БИЗНЕС ВА СИЁСАТИ ТОҶИКИСТОН',
     canvas.width / 2,
     canvas.height / 2 + 2
   );
@@ -672,77 +727,170 @@ export function createRoofTileTexture(
   });
 }
 
+export function createPavingTilePbrTextures(
+  registry: TextureRegistry,
+  maxAnisotropy: number,
+  repeatX = 16,
+  repeatY = 12
+): PbrTextureTriple {
+  const size = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = size;
+  rCanvas.height = size;
+  const rCtx = rCanvas.getContext('2d')!;
+
+  const bCanvas = document.createElement('canvas');
+  bCanvas.width = size;
+  bCanvas.height = size;
+  const bCtx = bCanvas.getContext('2d')!;
+
+  // Interlocking stone paver mortar bed (брусчатка)
+  ctx.fillStyle = '#8b857e';
+  ctx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(245,245,245)';
+  rCtx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = 'rgb(50,50,50)';
+  bCtx.fillRect(0, 0, size, size);
+
+  const rowH = 16;
+  const colW = 32;
+  for (let r = 0; r < size / rowH; r++) {
+    const offset = (r % 2) * (colW * 0.5);
+    for (let c = -1; c < size / colW + 1; c++) {
+      const hash = Math.abs(Math.sin(r * 19.3 + c * 47.7) * 10000);
+      const tone = (Math.floor(hash) % 20) - 10;
+      const baseR = 204 + tone;
+      const baseG = 198 + tone;
+      const baseB = 188 + tone;
+      const px = c * colW + offset + 1.5;
+      const py = r * rowH + 1.5;
+      ctx.fillStyle = `rgb(${baseR}, ${baseG}, ${baseB})`;
+      ctx.fillRect(px, py, colW - 3, rowH - 3);
+
+      const rv = 196 + (tone % 12);
+      rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+      rCtx.fillRect(px, py, colW - 3, rowH - 3);
+
+      const bv = 192 + tone;
+      bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
+      bCtx.fillRect(px, py, colW - 3, rowH - 3);
+    }
+  }
+
+  for (let i = 0; i < 2400; i++) {
+    const x = (i * 107) % size;
+    const y = (i * 199) % size;
+    ctx.fillStyle =
+      i % 2 === 0 ? 'rgba(255,250,240,0.05)' : 'rgba(60,55,48,0.05)';
+    ctx.fillRect(x, y, 2, 2);
+    rCtx.fillStyle = i % 2 === 0 ? 'rgb(188,188,188)' : 'rgb(225,225,225)';
+    rCtx.fillRect(x, y, 2, 2);
+  }
+
+  return {
+    map: finalizeTexture(canvas, registry, maxAnisotropy, {
+      isColor: true,
+      repeatX,
+      repeatY,
+    }),
+    roughnessMap: finalizeTexture(rCanvas, registry, maxAnisotropy, {
+      isColor: false,
+      repeatX,
+      repeatY,
+    }),
+    bumpMap: finalizeTexture(bCanvas, registry, maxAnisotropy, {
+      isColor: false,
+      repeatX,
+      repeatY,
+    }),
+  };
+}
+
 export function createPavingTileTexture(
   registry: TextureRegistry,
   maxAnisotropy: number,
   repeatX = 16,
   repeatY = 12
 ): THREE.CanvasTexture {
+  return createPavingTilePbrTextures(registry, maxAnisotropy, repeatX, repeatY).map;
+}
+
+export function createTurfPbrTextures(
+  registry: TextureRegistry,
+  maxAnisotropy: number
+): PbrTextureTriple {
+  const size = 256;
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
+  canvas.width = size;
+  canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
-  // Interlocking stone paver mortar bed (брусчатка)
-  ctx.fillStyle = '#a8a29e';
-  ctx.fillRect(0, 0, 512, 512);
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = size;
+  rCanvas.height = size;
+  const rCtx = rCanvas.getContext('2d')!;
 
-  const rowH = 16;
-  const colW = 32;
-  for (let r = 0; r < 512 / rowH; r++) {
-    const offset = (r % 2) * (colW * 0.5);
-    for (let c = -1; c < 512 / colW + 1; c++) {
-      const hash = Math.abs(Math.sin(r * 19.3 + c * 47.7) * 10000);
-      const tone = (Math.floor(hash) % 18) - 9;
-      const baseR = 216 + tone;
-      const baseG = 212 + tone;
-      const baseB = 204 + tone;
-      ctx.fillStyle = `rgb(${baseR}, ${baseG}, ${baseB})`;
-      ctx.fillRect(c * colW + offset + 1, r * rowH + 1, colW - 2, rowH - 2);
-    }
-  }
+  const bCanvas = document.createElement('canvas');
+  bCanvas.width = size;
+  bCanvas.height = size;
+  const bCtx = bCanvas.getContext('2d')!;
 
-  // Subtle pedestrian wear speckling
-  for (let i = 0; i < 2500; i++) {
+  // Natural olive-park turf (muted realistic green, not neon plastic)
+  ctx.fillStyle = '#47783e';
+  ctx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(236,236,236)';
+  rCtx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = 'rgb(115,115,115)';
+  bCtx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 4600; i++) {
+    const x = (i * 53) % size;
+    const y = (i * 97) % size;
+    const mode = i % 4;
     ctx.fillStyle =
-      i % 2 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(68,64,60,0.045)';
-    ctx.fillRect((i * 107) % 512, (i * 199) % 512, 2, 2);
+      mode === 0
+        ? 'rgba(118, 168, 92, 0.14)'
+        : mode === 1
+          ? 'rgba(28, 66, 32, 0.14)'
+          : mode === 2
+            ? 'rgba(95, 130, 58, 0.11)'
+            : 'rgba(110, 92, 62, 0.06)';
+    ctx.fillRect(x, y, 2, 3);
+    rCtx.fillStyle = mode === 0 ? 'rgb(224,224,224)' : 'rgb(248,248,248)';
+    rCtx.fillRect(x, y, 2, 3);
+    bCtx.fillStyle = mode === 0 ? 'rgb(175,175,175)' : 'rgb(80,80,80)';
+    bCtx.fillRect(x, y, 2, 3);
   }
 
-  return finalizeTexture(canvas, registry, maxAnisotropy, {
-    isColor: true,
-    repeatX,
-    repeatY,
-  });
+  return {
+    map: finalizeTexture(canvas, registry, maxAnisotropy, {
+      isColor: true,
+      repeatX: 6,
+      repeatY: 6,
+    }),
+    roughnessMap: finalizeTexture(rCanvas, registry, maxAnisotropy, {
+      isColor: false,
+      repeatX: 6,
+      repeatY: 6,
+    }),
+    bumpMap: finalizeTexture(bCanvas, registry, maxAnisotropy, {
+      isColor: false,
+      repeatX: 6,
+      repeatY: 6,
+    }),
+  };
 }
 
 export function createTurfTexture(
   registry: TextureRegistry,
   maxAnisotropy: number
 ): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = '#4e8c45';
-  ctx.fillRect(0, 0, 256, 256);
-
-  for (let i = 0; i < 4200; i++) {
-    ctx.fillStyle =
-      i % 3 === 0
-        ? 'rgba(134, 239, 172, 0.09)'
-        : i % 3 === 1
-          ? 'rgba(20, 83, 45, 0.1)'
-          : 'rgba(101, 163, 13, 0.08)';
-    ctx.fillRect((i * 53) % 256, (i * 97) % 256, 2, 3);
-  }
-
-  return finalizeTexture(canvas, registry, maxAnisotropy, {
-    isColor: true,
-    repeatX: 6,
-    repeatY: 6,
-  });
+  return createTurfPbrTextures(registry, maxAnisotropy).map;
 }
 
 export function createNoticeboardTexture(
@@ -782,55 +930,235 @@ export function createNoticeboardTexture(
   return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
 }
 
+export function createAsphaltPbrTextures(
+  registry: TextureRegistry,
+  maxAnisotropy: number
+): PbrTextureTriple {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = size;
+  rCanvas.height = size;
+  const rCtx = rCanvas.getContext('2d')!;
+
+  const bCanvas = document.createElement('canvas');
+  bCanvas.width = size;
+  bCanvas.height = size;
+  const bCtx = bCanvas.getContext('2d')!;
+
+  ctx.fillStyle = '#2d3642';
+  ctx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(228,228,228)';
+  rCtx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = 'rgb(122,122,122)';
+  bCtx.fillRect(0, 0, size, size);
+
+  for (let i = 0; i < 3400; i++) {
+    const x = (i * 89) % size;
+    const y = (i * 149) % size;
+    const light = i % 2 === 0;
+    ctx.fillStyle = light ? 'rgba(205,215,228,0.06)' : 'rgba(12,18,28,0.11)';
+    ctx.fillRect(x, y, 2, 2);
+    rCtx.fillStyle = light ? 'rgb(206,206,206)' : 'rgb(242,242,242)';
+    rCtx.fillRect(x, y, 2, 2);
+    bCtx.fillStyle = light ? 'rgb(165,165,165)' : 'rgb(88,88,88)';
+    bCtx.fillRect(x, y, 2, 2);
+  }
+
+  return {
+    map: finalizeTexture(canvas, registry, maxAnisotropy, {
+      isColor: true,
+      repeatX: 4,
+      repeatY: 4,
+    }),
+    roughnessMap: finalizeTexture(rCanvas, registry, maxAnisotropy, {
+      isColor: false,
+      repeatX: 4,
+      repeatY: 4,
+    }),
+    bumpMap: finalizeTexture(bCanvas, registry, maxAnisotropy, {
+      isColor: false,
+      repeatX: 4,
+      repeatY: 4,
+    }),
+  };
+}
+
 export function createAsphaltTexture(
   registry: TextureRegistry,
   maxAnisotropy: number
 ): THREE.CanvasTexture {
+  return createAsphaltPbrTextures(registry, maxAnisotropy).map;
+}
+
+export function createStuccoWallPbrTextures(
+  registry: TextureRegistry,
+  maxAnisotropy: number,
+  baseHex = '#e6cf98'
+): PbrTextureTriple {
+  const size = 256;
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = size;
+  canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#334155';
-  ctx.fillRect(0, 0, 256, 256);
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = size;
+  rCanvas.height = size;
+  const rCtx = rCanvas.getContext('2d')!;
 
-  for (let i = 0; i < 3200; i++) {
-    ctx.fillStyle =
-      i % 2 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(15,23,42,0.08)';
-    ctx.fillRect((i * 89) % 256, (i * 149) % 256, 2, 2);
+  const bCanvas = document.createElement('canvas');
+  bCanvas.width = size;
+  bCanvas.height = size;
+  const bCtx = bCanvas.getContext('2d')!;
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(212,212,212)';
+  rCtx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = 'rgb(128,128,128)';
+  bCtx.fillRect(0, 0, size, size);
+
+  // Subtle horizontal travertine stone bands
+  ctx.strokeStyle = 'rgba(115, 92, 54, 0.08)';
+  ctx.lineWidth = 1;
+  bCtx.strokeStyle = 'rgb(96,96,96)';
+  bCtx.lineWidth = 1;
+  for (let y = 0; y < size; y += 32) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(size, y);
+    ctx.stroke();
+    bCtx.beginPath();
+    bCtx.moveTo(0, y);
+    bCtx.lineTo(size, y);
+    bCtx.stroke();
   }
 
-  return finalizeTexture(canvas, registry, maxAnisotropy, {
-    isColor: true,
-    repeatX: 4,
-    repeatY: 4,
-  });
+  for (let i = 0; i < 2400; i++) {
+    const x = (i * 71) % size;
+    const y = (i * 113) % size;
+    const light = i % 2 === 0;
+    ctx.fillStyle = light ? 'rgba(255,250,238,0.055)' : 'rgba(42,32,18,0.045)';
+    ctx.fillRect(x, y, 2, 2);
+    rCtx.fillStyle = light ? 'rgb(198,198,198)' : 'rgb(228,228,228)';
+    rCtx.fillRect(x, y, 2, 2);
+    bCtx.fillStyle = light ? 'rgb(154,154,154)' : 'rgb(104,104,104)';
+    bCtx.fillRect(x, y, 2, 2);
+  }
+
+  return {
+    map: finalizeTexture(canvas, registry, maxAnisotropy, {
+      isColor: true,
+      repeatX: 2,
+      repeatY: 2,
+    }),
+    roughnessMap: finalizeTexture(rCanvas, registry, maxAnisotropy, {
+      isColor: false,
+      repeatX: 2,
+      repeatY: 2,
+    }),
+    bumpMap: finalizeTexture(bCanvas, registry, maxAnisotropy, {
+      isColor: false,
+      repeatX: 2,
+      repeatY: 2,
+    }),
+  };
 }
 
 export function createStuccoWallTexture(
   registry: TextureRegistry,
   maxAnisotropy: number,
-  baseHex = '#e4bd6b'
+  baseHex = '#e6cf98'
 ): THREE.CanvasTexture {
+  return createStuccoWallPbrTextures(registry, maxAnisotropy, baseHex).map;
+}
+
+export function createMarbleFloorPbrTextures(
+  registry: TextureRegistry,
+  maxAnisotropy: number,
+  repeatX = 10,
+  repeatY = 4
+): PbrTextureTriple {
+  const size = 512;
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = size;
+  canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = baseHex;
-  ctx.fillRect(0, 0, 256, 256);
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = size;
+  rCanvas.height = size;
+  const rCtx = rCanvas.getContext('2d')!;
 
-  for (let i = 0; i < 2400; i++) {
-    ctx.fillStyle =
-      i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(30,41,59,0.04)';
-    ctx.fillRect((i * 71) % 256, (i * 113) % 256, 2, 2);
+  const bCanvas = document.createElement('canvas');
+  bCanvas.width = size;
+  bCanvas.height = size;
+  const bCtx = bCanvas.getContext('2d')!;
+
+  // Grout lines
+  ctx.fillStyle = '#c8c0b0';
+  ctx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(175,175,175)';
+  rCtx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = 'rgb(65,65,65)';
+  bCtx.fillRect(0, 0, size, size);
+
+  const tiles = 4;
+  const sz = size / tiles;
+  for (let r = 0; r < tiles; r++) {
+    for (let c = 0; c < tiles; c++) {
+      const shade = ((r * 3 + c * 5) % 4) * 4;
+      ctx.fillStyle = `rgb(${242 - shade}, ${236 - shade}, ${225 - shade})`;
+      ctx.fillRect(c * sz + 2, r * sz + 2, sz - 4, sz - 4);
+      // Polished marble slab surface (roughness ~0.16..0.24)
+      const rv = 42 + ((r + c) % 3) * 7;
+      rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+      rCtx.fillRect(c * sz + 2, r * sz + 2, sz - 4, sz - 4);
+      bCtx.fillStyle = 'rgb(180,180,180)';
+      bCtx.fillRect(c * sz + 2, r * sz + 2, sz - 4, sz - 4);
+    }
   }
 
-  return finalizeTexture(canvas, registry, maxAnisotropy, {
-    isColor: true,
-    repeatX: 2,
-    repeatY: 2,
-  });
+  // Subtle golden-grey marble mineral veins
+  ctx.strokeStyle = 'rgba(175, 148, 108, 0.24)';
+  ctx.lineWidth = 1.6;
+  rCtx.strokeStyle = 'rgb(68,68,68)';
+  rCtx.lineWidth = 1.6;
+  for (let i = 0; i < 20; i++) {
+    ctx.beginPath();
+    rCtx.beginPath();
+    const sx = (i * 97) % size;
+    const sy = (i * 53) % size;
+    ctx.moveTo(sx, sy);
+    ctx.bezierCurveTo(sx + 35, sy + 20, sx + 70, sy - 15, sx + 115, sy + 28);
+    ctx.stroke();
+    rCtx.moveTo(sx, sy);
+    rCtx.bezierCurveTo(sx + 35, sy + 20, sx + 70, sy - 15, sx + 115, sy + 28);
+    rCtx.stroke();
+  }
+
+  return {
+    map: finalizeTexture(canvas, registry, maxAnisotropy, {
+      isColor: true,
+      repeatX,
+      repeatY,
+    }),
+    roughnessMap: finalizeTexture(rCanvas, registry, maxAnisotropy, {
+      isColor: false,
+      repeatX,
+      repeatY,
+    }),
+    bumpMap: finalizeTexture(bCanvas, registry, maxAnisotropy, {
+      isColor: false,
+      repeatX,
+      repeatY,
+    }),
+  };
 }
 
 export function createMarbleFloorTexture(
@@ -839,48 +1167,89 @@ export function createMarbleFloorTexture(
   repeatX = 10,
   repeatY = 4
 ): THREE.CanvasTexture {
+  return createMarbleFloorPbrTextures(registry, maxAnisotropy, repeatX, repeatY).map;
+}
+
+export function createWoodFloorPbrTextures(
+  registry: TextureRegistry,
+  maxAnisotropy: number,
+  baseHex = '#b57c47',
+  repeatX = 6,
+  repeatY = 6
+): PbrTextureTriple {
+  const size = 512;
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
+  canvas.width = size;
+  canvas.height = size;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#f3efe6';
-  ctx.fillRect(0, 0, 512, 512);
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = size;
+  rCanvas.height = size;
+  const rCtx = rCanvas.getContext('2d')!;
 
-  const tiles = 4;
-  const sz = 512 / tiles;
-  for (let r = 0; r < tiles; r++) {
-    for (let c = 0; c < tiles; c++) {
-      const shade = ((r * 3 + c * 5) % 4) * 4;
-      ctx.fillStyle = `rgb(${242 - shade}, ${236 - shade}, ${225 - shade})`;
-      ctx.fillRect(c * sz + 2, r * sz + 2, sz - 4, sz - 4);
+  const bCanvas = document.createElement('canvas');
+  bCanvas.width = size;
+  bCanvas.height = size;
+  const bCtx = bCanvas.getContext('2d')!;
+
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, size, size);
+  rCtx.fillStyle = 'rgb(122,122,122)';
+  rCtx.fillRect(0, 0, size, size);
+  bCtx.fillStyle = 'rgb(155,155,155)';
+  bCtx.fillRect(0, 0, size, size);
+
+  const plankH = 32;
+  const plankW = 128;
+  for (let r = 0; r < size / plankH; r++) {
+    const off = (r % 2) * (plankW * 0.5);
+    for (let c = -1; c < size / plankW + 1; c++) {
+      const shade = ((r * 7 + c * 11) % 5) * 4 - 8;
+      ctx.fillStyle =
+        shade >= 0
+          ? `rgba(255,245,220,${shade / 200})`
+          : `rgba(60,30,10,${-shade / 200})`;
+      ctx.fillRect(c * plankW + off + 1, r * plankH + 1, plankW - 2, plankH - 2);
+
+      // Subtle wood grain fibers along each plank
+      ctx.fillStyle = 'rgba(72, 38, 14, 0.1)';
+      for (let g = 0; g < 3; g++) {
+        ctx.fillRect(c * plankW + off + 4, r * plankH + 6 + g * 8, plankW - 8, 1.2);
+      }
+
+      ctx.strokeStyle = 'rgba(55, 30, 12, 0.34)';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(c * plankW + off, r * plankH, plankW, plankH);
+
+      const rv = 108 + (Math.abs(shade) % 20);
+      rCtx.fillStyle = `rgb(${rv},${rv},${rv})`;
+      rCtx.fillRect(c * plankW + off + 1, r * plankH + 1, plankW - 2, plankH - 2);
+      rCtx.strokeStyle = 'rgb(190,190,190)';
+      rCtx.strokeRect(c * plankW + off, r * plankH, plankW, plankH);
+
+      bCtx.strokeStyle = 'rgb(65,65,65)';
+      bCtx.strokeRect(c * plankW + off, r * plankH, plankW, plankH);
     }
   }
 
-  // Subtle golden-grey marble veins
-  ctx.strokeStyle = 'rgba(180, 155, 115, 0.22)';
-  ctx.lineWidth = 1.6;
-  for (let i = 0; i < 18; i++) {
-    ctx.beginPath();
-    const sx = (i * 97) % 512;
-    const sy = (i * 53) % 512;
-    ctx.moveTo(sx, sy);
-    ctx.bezierCurveTo(
-      sx + 35,
-      sy + 20,
-      sx + 70,
-      sy - 15,
-      sx + 115,
-      sy + 28
-    );
-    ctx.stroke();
-  }
-
-  return finalizeTexture(canvas, registry, maxAnisotropy, {
-    isColor: true,
-    repeatX,
-    repeatY,
-  });
+  return {
+    map: finalizeTexture(canvas, registry, maxAnisotropy, {
+      isColor: true,
+      repeatX,
+      repeatY,
+    }),
+    roughnessMap: finalizeTexture(rCanvas, registry, maxAnisotropy, {
+      isColor: false,
+      repeatX,
+      repeatY,
+    }),
+    bumpMap: finalizeTexture(bCanvas, registry, maxAnisotropy, {
+      isColor: false,
+      repeatX,
+      repeatY,
+    }),
+  };
 }
 
 export function createWoodFloorTexture(
@@ -890,36 +1259,7 @@ export function createWoodFloorTexture(
   repeatX = 6,
   repeatY = 6
 ): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = baseHex;
-  ctx.fillRect(0, 0, 512, 512);
-
-  const plankH = 32;
-  const plankW = 128;
-  for (let r = 0; r < 512 / plankH; r++) {
-    const off = (r % 2) * (plankW * 0.5);
-    for (let c = -1; c < 512 / plankW + 1; c++) {
-      const shade = ((r * 7 + c * 11) % 5) * 4 - 8;
-      ctx.fillStyle =
-        shade >= 0
-          ? `rgba(255,245,220,${shade / 200})`
-          : `rgba(60,30,10,${-shade / 200})`;
-      ctx.fillRect(c * plankW + off + 1, r * plankH + 1, plankW - 2, plankH - 2);
-      ctx.strokeStyle = 'rgba(55, 30, 12, 0.28)';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(c * plankW + off, r * plankH, plankW, plankH);
-    }
-  }
-
-  return finalizeTexture(canvas, registry, maxAnisotropy, {
-    isColor: true,
-    repeatX,
-    repeatY,
-  });
+  return createWoodFloorPbrTextures(registry, maxAnisotropy, baseHex, repeatX, repeatY).map;
 }
 
 export function createWhiteboardTexture(
@@ -1016,41 +1356,90 @@ export function createBookshelfTexture(
   return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
 }
 
+export function createAvenueAsphaltPbrTextures(
+  registry: TextureRegistry,
+  maxAnisotropy: number,
+  repeatX = 12,
+  repeatY = 1
+): PbrTextureTriple {
+  const w = 512;
+  const h = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+
+  const rCanvas = document.createElement('canvas');
+  rCanvas.width = w;
+  rCanvas.height = h;
+  const rCtx = rCanvas.getContext('2d')!;
+
+  const bCanvas = document.createElement('canvas');
+  bCanvas.width = w;
+  bCanvas.height = h;
+  const bCtx = bCanvas.getContext('2d')!;
+
+  ctx.fillStyle = '#29323d';
+  ctx.fillRect(0, 0, w, h);
+  rCtx.fillStyle = 'rgb(225,225,225)';
+  rCtx.fillRect(0, 0, w, h);
+  bCtx.fillStyle = 'rgb(122,122,122)';
+  bCtx.fillRect(0, 0, w, h);
+
+  // Subtle smoother tire-wear wheel tracks in roughnessMap
+  rCtx.fillStyle = 'rgb(185,185,185)';
+  rCtx.fillRect(0, 56, w, 34);
+  rCtx.fillRect(0, 166, w, 34);
+
+  for (let i = 0; i < 4200; i++) {
+    const x = (i * 89) % w;
+    const y = (i * 149) % h;
+    const light = i % 2 === 0;
+    ctx.fillStyle = light ? 'rgba(210,220,235,0.05)' : 'rgba(10,16,26,0.11)';
+    ctx.fillRect(x, y, 2, 2);
+    rCtx.fillStyle = light ? 'rgb(206,206,206)' : 'rgb(240,240,240)';
+    rCtx.fillRect(x, y, 2, 2);
+    bCtx.fillStyle = light ? 'rgb(158,158,158)' : 'rgb(92,92,92)';
+    bCtx.fillRect(x, y, 2, 2);
+  }
+
+  // Outer shoulder solid white lines & double/dashed center divider
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.84)';
+  ctx.fillRect(0, 11, w, 5);
+  ctx.fillRect(0, 240, w, 5);
+
+  ctx.fillStyle = 'rgba(248, 250, 252, 0.88)';
+  for (let x = 20; x < w; x += 96) {
+    ctx.fillRect(x, 121, 52, 4);
+    ctx.fillRect(x, 130, 52, 4);
+  }
+
+  return {
+    map: finalizeTexture(canvas, registry, maxAnisotropy, {
+      isColor: true,
+      repeatX,
+      repeatY,
+    }),
+    roughnessMap: finalizeTexture(rCanvas, registry, maxAnisotropy, {
+      isColor: false,
+      repeatX,
+      repeatY,
+    }),
+    bumpMap: finalizeTexture(bCanvas, registry, maxAnisotropy, {
+      isColor: false,
+      repeatX,
+      repeatY,
+    }),
+  };
+}
+
 export function createAvenueAsphaltTexture(
   registry: TextureRegistry,
   maxAnisotropy: number,
   repeatX = 12,
   repeatY = 1
 ): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = '#2d3748';
-  ctx.fillRect(0, 0, 512, 256);
-
-  for (let i = 0; i < 4200; i++) {
-    ctx.fillStyle =
-      i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(15,23,42,0.08)';
-    ctx.fillRect((i * 89) % 512, (i * 149) % 256, 2, 2);
-  }
-
-  // Outer shoulder solid white lines & dashed center line
-  ctx.fillStyle = 'rgba(248, 250, 252, 0.72)';
-  ctx.fillRect(0, 12, 512, 5);
-  ctx.fillRect(0, 239, 512, 5);
-
-  ctx.fillStyle = 'rgba(251, 191, 36, 0.85)';
-  for (let x = 24; x < 512; x += 96) {
-    ctx.fillRect(x, 125, 52, 6);
-  }
-
-  return finalizeTexture(canvas, registry, maxAnisotropy, {
-    isColor: true,
-    repeatX,
-    repeatY,
-  });
+  return createAvenueAsphaltPbrTextures(registry, maxAnisotropy, repeatX, repeatY).map;
 }
 
 export function createBuildingSignTexture(

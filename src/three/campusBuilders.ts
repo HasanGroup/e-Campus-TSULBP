@@ -35,8 +35,8 @@ import {
 import {
   TextureRegistry,
   createArchitecturalBaseTexture,
-  createAsphaltTexture,
-  createAvenueAsphaltTexture,
+  createAsphaltPbrTextures,
+  createAvenueAsphaltPbrTextures,
   createBlueBannerTexture,
   createBuildingSignTexture,
   createCrosswalkTexture,
@@ -45,16 +45,16 @@ import {
   createGateOrnamentTexture,
   createGoalNetTexture,
   createNoticeboardTexture,
-  createPavingTileTexture,
+  createPavingTilePbrTextures,
   createPoolMosaicTexture,
   createPortalPlaqueTexture,
   createRectorateSignTexture,
   createRoofTileTexture,
   createRunningTrackRibbonTexture,
   createStadiumPitchTexture,
-  createStuccoWallTexture,
+  createStuccoWallPbrTextures,
   createTajikistanFlagTexture,
-  createTurfTexture,
+  createTurfPbrTextures,
   createUniversityFlagTexture,
 } from './textures';
 
@@ -119,7 +119,8 @@ export interface CampusBuildArtifacts {
     activeFloor: number | null,
     selectedFloor: FloorSelection,
     cutawayEnabled: boolean,
-    xrayEnabled: boolean
+    xrayEnabled: boolean,
+    isWalkMode?: boolean
   ) => void;
   dispose: () => void;
 }
@@ -446,10 +447,14 @@ export function buildCampusArchitecture(
       metalness: 0.06,
     })
   );
+  const stuccoBeigePbr = createStuccoWallPbrTextures(registry, maxAnisotropy, '#e8ce8e');
   const travertineBeigeMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: createStuccoWallTexture(registry, maxAnisotropy, '#e8ce8e'),
-      roughness: 0.78,
+      map: stuccoBeigePbr.map,
+      roughnessMap: stuccoBeigePbr.roughnessMap,
+      bumpMap: stuccoBeigePbr.bumpMap,
+      bumpScale: 0.018,
+      roughness: 1.0,
       metalness: 0.03,
     })
   );
@@ -469,62 +474,83 @@ export function buildCampusArchitecture(
   );
   const glassCyanMat = trackMat(
     new THREE.MeshPhysicalMaterial({
-      color: 0x5ba3d0,
-      roughness: 0.08,
-      metalness: 0.18,
+      color: 0x528db5,
+      roughness: 0.1,
+      metalness: 0.2,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.05,
+      clearcoatRoughness: 0.06,
       reflectivity: 0.96,
+      envMapIntensity: 1.45,
       emissive: new THREE.Color(0x93c5fd),
-      emissiveIntensity: 0.06,
+      emissiveIntensity: 0.02,
       transparent: true,
-      opacity: isSoftwareGl ? 0.46 : 0.54,
+      opacity: isSoftwareGl ? 0.44 : 0.5,
       depthWrite: false,
     })
   );
   glassReflectiveMaterials.push(glassCyanMat);
 
+  const pavingMainPbr = createPavingTilePbrTextures(registry, maxAnisotropy, 34, 28);
   const bruschatkaMainMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: createPavingTileTexture(registry, maxAnisotropy, 34, 28),
-      roughness: 0.88,
+      map: pavingMainPbr.map,
+      roughnessMap: pavingMainPbr.roughnessMap,
+      bumpMap: pavingMainPbr.bumpMap,
+      bumpScale: 0.022,
+      roughness: 1.0,
       metalness: 0.02,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     })
   );
+  const pavingWalkPbr = createPavingTilePbrTextures(registry, maxAnisotropy, 10, 10);
   const bruschatkaWalkMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: createPavingTileTexture(registry, maxAnisotropy, 10, 10),
-      roughness: 0.85,
+      map: pavingWalkPbr.map,
+      roughnessMap: pavingWalkPbr.roughnessMap,
+      bumpMap: pavingWalkPbr.bumpMap,
+      bumpScale: 0.02,
+      roughness: 1.0,
       metalness: 0.02,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
     })
   );
+  const asphaltPbr = createAsphaltPbrTextures(registry, maxAnisotropy);
   const asphaltMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: createAsphaltTexture(registry, maxAnisotropy),
-      roughness: 0.92,
+      map: asphaltPbr.map,
+      roughnessMap: asphaltPbr.roughnessMap,
+      bumpMap: asphaltPbr.bumpMap,
+      bumpScale: 0.02,
+      roughness: 1.0,
       metalness: 0.03,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
     })
   );
+  const avenueAsphaltPbr = createAvenueAsphaltPbrTextures(registry, maxAnisotropy, 18, 1);
   const avenueAsphaltMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: createAvenueAsphaltTexture(registry, maxAnisotropy, 18, 1),
-      roughness: 0.9,
+      map: avenueAsphaltPbr.map,
+      roughnessMap: avenueAsphaltPbr.roughnessMap,
+      bumpMap: avenueAsphaltPbr.bumpMap,
+      bumpScale: 0.018,
+      roughness: 1.0,
       metalness: 0.03,
     })
   );
+  const turfPbr = createTurfPbrTextures(registry, maxAnisotropy);
   const turfGreenMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: createTurfTexture(registry, maxAnisotropy),
-      roughness: 0.92,
+      map: turfPbr.map,
+      roughnessMap: turfPbr.roughnessMap,
+      bumpMap: turfPbr.bumpMap,
+      bumpScale: 0.025,
+      roughness: 1.0,
       metalness: 0.0,
     })
   );
@@ -686,11 +712,14 @@ export function buildCampusArchitecture(
     const mat = trackMat(
       new THREE.MeshStandardMaterial({
         map: tex.map,
+        roughnessMap: tex.roughnessMap,
+        metalnessMap: tex.metalnessMap,
         emissiveMap: tex.emissiveMap,
         emissive: new THREE.Color(0xffd27a),
         emissiveIntensity: 0,
-        roughness: 0.82,
-        metalness: 0.02,
+        roughness: 1.0,
+        metalness: 1.0,
+        envMapIntensity: 0.9,
       })
     );
     nightEmissiveMaterials.push(mat);
@@ -712,7 +741,7 @@ export function buildCampusArchitecture(
     );
     block.position.set(apt.x, h * 0.5, apt.z);
     if (apt.rot) block.rotation.y = apt.rot;
-    block.castShadow = true;
+    block.castShadow = false;
     block.receiveShadow = true;
     campusSiteGroup.add(block);
 
@@ -956,31 +985,40 @@ export function buildCampusArchitecture(
   const rectGroundMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: rectGroundTex.map,
+      roughnessMap: rectGroundTex.roughnessMap,
+      metalnessMap: rectGroundTex.metalnessMap,
       emissiveMap: rectGroundTex.emissiveMap,
       emissive: new THREE.Color(0xffd27a),
       emissiveIntensity: 0,
-      roughness: 0.72,
-      metalness: 0.04,
+      roughness: 1.0,
+      metalness: 1.0,
+      envMapIntensity: 1.15,
     })
   );
   const rectUpperMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: rectUpperTex.map,
+      roughnessMap: rectUpperTex.roughnessMap,
+      metalnessMap: rectUpperTex.metalnessMap,
       emissiveMap: rectUpperTex.emissiveMap,
       emissive: new THREE.Color(0xffd27a),
       emissiveIntensity: 0,
-      roughness: 0.72,
-      metalness: 0.04,
+      roughness: 1.0,
+      metalness: 1.0,
+      envMapIntensity: 1.15,
     })
   );
   const rectSideMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: rectSideTex.map,
+      roughnessMap: rectSideTex.roughnessMap,
+      metalnessMap: rectSideTex.metalnessMap,
       emissiveMap: rectSideTex.emissiveMap,
       emissive: new THREE.Color(0xffd27a),
       emissiveIntensity: 0,
-      roughness: 0.74,
-      metalness: 0.04,
+      roughness: 1.0,
+      metalness: 1.0,
+      envMapIntensity: 1.1,
     })
   );
   nightEmissiveMaterials.push(rectGroundMat, rectUpperMat, rectSideMat);
@@ -1036,6 +1074,14 @@ export function buildCampusArchitecture(
   portalArchMesh.castShadow = true;
   rectorateGroup.add(portalArchMesh);
 
+  // Ornamental inner archivolt & gold keystone highlighting the eastern-classical entrance arch
+  const portalArchKeystone = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.92, 1.05, 1.92)),
+    goldAccentMat
+  );
+  portalArchKeystone.position.set(0, 7.75, 9.95);
+  rectorateGroup.add(portalArchKeystone);
+
   const portalBackingDoor = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(6.6, 6.7, 0.35)),
     interiorKit.darkWoodMat
@@ -1069,7 +1115,7 @@ export function buildCampusArchitecture(
     ]
   );
   portalEntablature.position.set(0, 9.15, 9.95);
-  portalEntablature.castShadow = true;
+  portalEntablature.castShadow = false;
   rectorateGroup.add(portalEntablature);
 
   const portalPediment = new THREE.Mesh(
@@ -1107,7 +1153,7 @@ export function buildCampusArchitecture(
       stoneWhiteMat
     );
     colShaft.position.set(colX, 4.75, 10.78);
-    colShaft.castShadow = true;
+    colShaft.castShadow = false;
     rectorateGroup.add(colShaft);
 
     const colCap = new THREE.Mesh(
@@ -1285,7 +1331,7 @@ export function buildCampusArchitecture(
   );
   canopyDeck.rotation.y = Math.PI * 0.5;
   canopyDeck.position.set(20.5, 4.65, 9.2);
-  canopyDeck.castShadow = true;
+  canopyDeck.castShadow = false;
   rectorateGroup.add(canopyDeck);
 
   for (const colX of [16.4, 24.6]) {
@@ -1294,7 +1340,7 @@ export function buildCampusArchitecture(
       stoneWhiteMat
     );
     pillar.position.set(colX, 2.35, 12.6);
-    pillar.castShadow = true;
+    pillar.castShadow = false;
     rectorateGroup.add(pillar);
     addColliderCenter(spatial, -86 + colX, 20 + 12.6, 0.72, 0.72, 0, 5);
   }
@@ -1349,7 +1395,7 @@ export function buildCampusArchitecture(
     );
     const fMesh = new THREE.Mesh(fGeo, fMat);
     fMesh.position.set(px + 0.05, baseY + poleH - flagH * 0.52, pz);
-    fMesh.castShadow = true;
+    fMesh.castShadow = false;
     parent.add(fMesh);
     flagMeshes.push({ mesh: fMesh, basePositions: basePos, width: flagW });
   };
@@ -1390,7 +1436,7 @@ export function buildCampusArchitecture(
     ]
   );
   board.position.set(0, 2.0, 0);
-  board.castShadow = true;
+  board.castShadow = false;
   noticeGroup.add(board);
   campusSiteGroup.add(noticeGroup);
   addColliderCenter(spatial, -42, 18, 7.4, 0.8, 0, 4);
@@ -1408,7 +1454,7 @@ export function buildCampusArchitecture(
     stoneWhiteMat
   );
   poolOuter.position.set(poolRelX, 0.36, poolRelZ);
-  poolOuter.castShadow = true;
+  poolOuter.castShadow = false;
   gateGroup.add(poolOuter);
   addColliderCenter(spatial, -76 + poolRelX, 98 + poolRelZ, 34.5, 8.8, 0, 2);
 
@@ -1526,11 +1572,15 @@ export function buildCampusArchitecture(
   }
 
   // Monumental Yellow/Ochre Triple-Arched Portal (raised marble plinth + stepped approach)
+  const gatePortalPbr = createStuccoWallPbrTextures(registry, maxAnisotropy, '#dca02e');
   const gatePortalMat = trackMat(
     new THREE.MeshStandardMaterial({
-      map: createStuccoWallTexture(registry, maxAnisotropy, '#dca02e'),
-      roughness: 0.58,
-      metalness: 0.08,
+      map: gatePortalPbr.map,
+      roughnessMap: gatePortalPbr.roughnessMap,
+      bumpMap: gatePortalPbr.bumpMap,
+      bumpScale: 0.02,
+      roughness: 1.0,
+      metalness: 0.06,
     })
   );
   const gateFriezeMat = trackMat(
@@ -1614,16 +1664,28 @@ export function buildCampusArchitecture(
   centerCrown.position.set(0, 10.45, 0);
   gateGroup.add(centerCrown);
 
+  // Batch gate wrought-iron bars and wing posts via InstancedMesh (zero castShadow)
+  const gateBarCoords: number[] = [];
   for (let gx = -10.2; gx <= 10.2; gx += 0.85) {
     if (Math.abs(gx) < 4.1) continue;
-    const bar = new THREE.Mesh(
-      trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 4.0, 6)),
-      darkIronMat
-    );
-    bar.position.set(gx, 2.0, 0);
-    gateGroup.add(bar);
+    gateBarCoords.push(gx);
   }
+  const gateBarGeo = trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 4.0, 6));
+  const gateBarInst = new THREE.InstancedMesh(gateBarGeo, darkIronMat, gateBarCoords.length);
+  const instDummy = new THREE.Object3D();
+  gateBarCoords.forEach((gx, idx) => {
+    instDummy.position.set(gx, 2.0, 0);
+    instDummy.rotation.set(0, 0, 0);
+    instDummy.scale.setScalar(1);
+    instDummy.updateMatrix();
+    gateBarInst.setMatrixAt(idx, instDummy.matrix);
+  });
+  gateBarInst.instanceMatrix.needsUpdate = true;
+  gateBarInst.castShadow = false;
+  gateBarInst.computeBoundingSphere();
+  gateGroup.add(gateBarInst);
 
+  const gateWingPostXs: number[] = [];
   for (const [startX, endX] of [
     [-50, -13.2],
     [13.2, 44],
@@ -1635,7 +1697,7 @@ export function buildCampusArchitecture(
       gatePortalMat
     );
     base.position.set(mid, 0.45, 0);
-    base.castShadow = true;
+    base.castShadow = false;
     gateGroup.add(base);
 
     const rail = new THREE.Mesh(
@@ -1647,21 +1709,32 @@ export function buildCampusArchitecture(
 
     const count = Math.round(len / 5.5);
     for (let i = 0; i <= count; i++) {
-      const px = startX + (i / count) * len;
-      const post = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.65, 2.9, 0.65)),
-        gatePortalMat
-      );
-      post.position.set(px, 1.45, 0);
-      gateGroup.add(post);
+      gateWingPostXs.push(startX + (i / count) * len);
     }
     addColliderCenter(spatial, -76 + mid, 98, len, 0.8, 0, 4);
   }
+  const gateWingPostGeo = trackGeo(new THREE.BoxGeometry(0.65, 2.9, 0.65));
+  const gateWingPostInst = new THREE.InstancedMesh(
+    gateWingPostGeo,
+    gatePortalMat,
+    gateWingPostXs.length
+  );
+  gateWingPostXs.forEach((px, idx) => {
+    instDummy.position.set(px, 1.45, 0);
+    instDummy.rotation.set(0, 0, 0);
+    instDummy.scale.setScalar(1);
+    instDummy.updateMatrix();
+    gateWingPostInst.setMatrixAt(idx, instDummy.matrix);
+  });
+  gateWingPostInst.instanceMatrix.needsUpdate = true;
+  gateWingPostInst.castShadow = false;
+  gateWingPostInst.computeBoundingSphere();
+  gateGroup.add(gateWingPostInst);
 
   createFlagAssembly(gateGroup, -15.5, 0, 3.2, 8.6, 4.2, 2.1, 'tajikistan');
   createFlagAssembly(gateGroup, 15.5, 0, 3.2, 8.6, 4.2, 2.1, 'university');
 
-  // Zebra crosswalks on Tashkent Avenue (at Main Gate & Promenade)
+  // Zebra crosswalks + crisp white stop lines on Tashkent Avenue (at Main Gate & Promenade)
   const crosswalkMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: createCrosswalkTexture(registry, maxAnisotropy),
@@ -1672,21 +1745,25 @@ export function buildCampusArchitecture(
       polygonOffsetUnits: -2,
     })
   );
-  const crosswalk1 = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(11.5, 14.5)),
-    crosswalkMat
+  const stopBarMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.78, metalness: 0.02 })
   );
-  crosswalk1.rotation.x = -Math.PI * 0.5;
-  crosswalk1.position.set(0, 0.1, 19.5);
-  gateGroup.add(crosswalk1);
+  const stopBarGeo = trackGeo(new THREE.PlaneGeometry(0.42, 7.2));
+  stopBarGeo.rotateX(-Math.PI * 0.5);
+  for (const cx of [0, 87]) {
+    const cw = new THREE.Mesh(trackGeo(new THREE.PlaneGeometry(11.5, 14.5)), crosswalkMat);
+    cw.rotation.x = -Math.PI * 0.5;
+    cw.position.set(cx, 0.1, 19.5);
+    gateGroup.add(cw);
 
-  const crosswalk2 = new THREE.Mesh(
-    trackGeo(new THREE.PlaneGeometry(11.5, 14.5)),
-    crosswalkMat
-  );
-  crosswalk2.rotation.x = -Math.PI * 0.5;
-  crosswalk2.position.set(87, 0.1, 19.5);
-  gateGroup.add(crosswalk2);
+    const stopSouthLane = new THREE.Mesh(stopBarGeo, stopBarMat);
+    stopSouthLane.position.set(cx - 7.8, 0.105, 23.1);
+    gateGroup.add(stopSouthLane);
+
+    const stopNorthLane = new THREE.Mesh(stopBarGeo, stopBarMat);
+    stopNorthLane.position.set(cx + 7.8, 0.105, 15.9);
+    gateGroup.add(stopNorthLane);
+  }
 
   registerClickable(gateGroup, 'main_gate', clickableMeshes);
   campusSiteGroup.add(gateGroup);
@@ -1719,7 +1796,7 @@ export function buildCampusArchitecture(
     );
     wall.position.set(cx, wallH * 0.5, cz);
     wall.rotation.y = angle;
-    wall.castShadow = true;
+    wall.castShadow = false;
     wall.receiveShadow = true;
     fenceGroup.add(wall);
 
@@ -1733,6 +1810,9 @@ export function buildCampusArchitecture(
 
     addWallSegmentCollider(spatial, x1, z1, x2, z2, 0.9, wallH + 0.4);
   };
+
+  const fenceBarPositions: Array<[number, number]> = [];
+  const fencePierPositions: Array<[number, number]> = [];
 
   const addIronFenceSegment = (
     x1: number,
@@ -1770,24 +1850,13 @@ export function buildCampusArchitecture(
     const barCount = Math.floor(len / 1.1);
     for (let b = 1; b < barCount; b++) {
       const t = b / barCount;
-      const bar = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.035, 0.035, 2.0, 5)),
-        darkIronMat
-      );
-      bar.position.set(x1 + dx * t, 1.55, z1 + dz * t);
-      fenceGroup.add(bar);
+      fenceBarPositions.push([x1 + dx * t, z1 + dz * t]);
     }
 
     const piers = Math.max(1, Math.round(len / pierSpacing));
     for (let i = 0; i <= piers; i++) {
       const t = i / piers;
-      const pier = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.45, 2.8, 0.45)),
-        darkIronMat
-      );
-      pier.position.set(x1 + dx * t, 1.4, z1 + dz * t);
-      pier.castShadow = true;
-      fenceGroup.add(pier);
+      fencePierPositions.push([x1 + dx * t, z1 + dz * t]);
     }
 
     addWallSegmentCollider(spatial, x1, z1, x2, z2, 0.75, 3.0);
@@ -1802,6 +1871,37 @@ export function buildCampusArchitecture(
   addIronFenceSegment(-32, 98, 4, 98);
   addIronFenceSegment(18, 98, 52, 98);
   addIronFenceSegment(52, 98, 52, 34);
+
+  if (fenceBarPositions.length > 0) {
+    const fBarGeo = trackGeo(new THREE.CylinderGeometry(0.035, 0.035, 2.0, 5));
+    const fBarInst = new THREE.InstancedMesh(fBarGeo, darkIronMat, fenceBarPositions.length);
+    fenceBarPositions.forEach(([bx, bz], idx) => {
+      instDummy.position.set(bx, 1.55, bz);
+      instDummy.rotation.set(0, 0, 0);
+      instDummy.scale.setScalar(1);
+      instDummy.updateMatrix();
+      fBarInst.setMatrixAt(idx, instDummy.matrix);
+    });
+    fBarInst.instanceMatrix.needsUpdate = true;
+    fBarInst.castShadow = false;
+    fBarInst.computeBoundingSphere();
+    fenceGroup.add(fBarInst);
+  }
+  if (fencePierPositions.length > 0) {
+    const fPierGeo = trackGeo(new THREE.BoxGeometry(0.45, 2.8, 0.45));
+    const fPierInst = new THREE.InstancedMesh(fPierGeo, darkIronMat, fencePierPositions.length);
+    fencePierPositions.forEach(([px, pz], idx) => {
+      instDummy.position.set(px, 1.4, pz);
+      instDummy.rotation.set(0, 0, 0);
+      instDummy.scale.setScalar(1);
+      instDummy.updateMatrix();
+      fPierInst.setMatrixAt(idx, instDummy.matrix);
+    });
+    fPierInst.instanceMatrix.needsUpdate = true;
+    fPierInst.castShadow = false;
+    fPierInst.computeBoundingSphere();
+    fenceGroup.add(fPierInst);
+  }
 
   campusSiteGroup.add(fenceGroup);
 
@@ -1864,7 +1964,7 @@ export function buildCampusArchitecture(
         tier % 2 === 0 ? bleacherMat : travertinePlinthMat
       );
       bleacher.position.set(stepX, stepY, 0);
-      bleacher.castShadow = true;
+      bleacher.castShadow = false;
       bleacher.receiveShadow = true;
       stadiumGroup.add(bleacher);
     }
@@ -1886,6 +1986,8 @@ export function buildCampusArchitecture(
     [-25.8, 0, 0.75, 48.6], // West rim
     [25.8, 0, 0.75, 48.6], // East rim
   ];
+  const stadiumRailPosts: Array<[number, number]> = [];
+  const railH = 0.96;
   for (const [cx, cz, cw, cd] of stadiumRimSegments) {
     const rim = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(cw, 0.42, cd)),
@@ -1896,7 +1998,6 @@ export function buildCampusArchitecture(
     stadiumGroup.add(rim);
 
     // Perimeter Safety Railing atop concrete rim
-    const railH = 0.96;
     const topRail = new THREE.Mesh(
       trackGeo(new THREE.BoxGeometry(cw > cd ? cw : 0.08, 0.08, cd > cw ? cd : 0.08)),
       darkIronMat
@@ -1917,13 +2018,23 @@ export function buildCampusArchitecture(
       const t = p / postCount - 0.5;
       const px = cw > cd ? cx + t * (cw - 0.3) : cx;
       const pz = cd > cw ? cz + t * (cd - 0.3) : cz;
-      const post = new THREE.Mesh(
-        trackGeo(new THREE.CylinderGeometry(0.045, 0.055, railH, 6)),
-        darkIronMat
-      );
-      post.position.set(px, 0.35 + railH * 0.5, pz);
-      stadiumGroup.add(post);
+      stadiumRailPosts.push([px, pz]);
     }
+  }
+  if (stadiumRailPosts.length > 0) {
+    const stPostGeo = trackGeo(new THREE.CylinderGeometry(0.045, 0.055, railH, 6));
+    const stPostInst = new THREE.InstancedMesh(stPostGeo, darkIronMat, stadiumRailPosts.length);
+    stadiumRailPosts.forEach(([px, pz], idx) => {
+      instDummy.position.set(px, 0.35 + railH * 0.5, pz);
+      instDummy.rotation.set(0, 0, 0);
+      instDummy.scale.setScalar(1);
+      instDummy.updateMatrix();
+      stPostInst.setMatrixAt(idx, instDummy.matrix);
+    });
+    stPostInst.instanceMatrix.needsUpdate = true;
+    stPostInst.castShadow = false;
+    stPostInst.computeBoundingSphere();
+    stadiumGroup.add(stPostInst);
   }
 
   // Colliders along stadium rim & bleachers (leaving south staircase x: 5.5..16.5 open!)
@@ -2152,7 +2263,7 @@ export function buildCampusArchitecture(
       darkIronMat
     );
     mast.position.y = 7.6;
-    mast.castShadow = true;
+    mast.castShadow = false;
     mastGroup.add(mast);
 
     const headRack = new THREE.Mesh(
@@ -2250,11 +2361,14 @@ export function buildCampusArchitecture(
   const libFacadeMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: libFacadeTex.map,
+      roughnessMap: libFacadeTex.roughnessMap,
+      metalnessMap: libFacadeTex.metalnessMap,
       emissiveMap: libFacadeTex.emissiveMap,
       emissive: new THREE.Color(0xffd27a),
       emissiveIntensity: 0,
-      roughness: 0.72,
-      metalness: 0.04,
+      roughness: 1.0,
+      metalness: 1.0,
+      envMapIntensity: 1.1,
     })
   );
   nightEmissiveMaterials.push(libFacadeMat);
@@ -2314,7 +2428,7 @@ export function buildCampusArchitecture(
     glassCyanMat
   );
   southBay.position.set(0, 4.75, 12.5);
-  southBay.castShadow = true;
+  southBay.castShadow = false;
   libraryHallGroup.add(southBay);
   addColliderCenter(spatial, 44, -12 + 15.2, 9.5, 4.8, 0.9, 9);
 
@@ -2433,11 +2547,14 @@ export function buildCampusArchitecture(
   const singleStoryMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: singleStoryTex.map,
+      roughnessMap: singleStoryTex.roughnessMap,
+      metalnessMap: singleStoryTex.metalnessMap,
       emissiveMap: singleStoryTex.emissiveMap,
       emissive: new THREE.Color(0xffd27a),
       emissiveIntensity: 0,
-      roughness: 0.72,
-      metalness: 0.04,
+      roughness: 1.0,
+      metalness: 1.0,
+      envMapIntensity: 1.1,
     })
   );
   nightEmissiveMaterials.push(singleStoryMat);
@@ -2638,21 +2755,27 @@ export function buildCampusArchitecture(
   const neGroundMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: neGroundTex.map,
+      roughnessMap: neGroundTex.roughnessMap,
+      metalnessMap: neGroundTex.metalnessMap,
       emissiveMap: neGroundTex.emissiveMap,
       emissive: new THREE.Color(0xffd27a),
       emissiveIntensity: 0,
-      roughness: 0.72,
-      metalness: 0.04,
+      roughness: 1.0,
+      metalness: 1.0,
+      envMapIntensity: 1.15,
     })
   );
   const neUpperMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: neUpperTex.map,
+      roughnessMap: neUpperTex.roughnessMap,
+      metalnessMap: neUpperTex.metalnessMap,
       emissiveMap: neUpperTex.emissiveMap,
       emissive: new THREE.Color(0xffd27a),
       emissiveIntensity: 0,
-      roughness: 0.72,
-      metalness: 0.04,
+      roughness: 1.0,
+      metalness: 1.0,
+      envMapIntensity: 1.15,
     })
   );
   nightEmissiveMaterials.push(neGroundMat, neUpperMat);
@@ -2732,7 +2855,7 @@ export function buildCampusArchitecture(
       stoneWhiteMat
     );
     col.position.set(px, 2.35, 10.0);
-    col.castShadow = true;
+    col.castShadow = false;
     neHallGroup.add(col);
     addColliderCenter(spatial, 40 + px, -64 + 10.0, 0.65, 0.65, 0, 5);
   }
@@ -3100,7 +3223,7 @@ export function buildCampusArchitecture(
 
   const allTrees = [...cypresses, ...pines, ...deciduous];
   const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkMat, allTrees.length);
-  trunkInst.castShadow = !isSoftwareGl;
+  trunkInst.castShadow = false;
   for (let i = 0; i < allTrees.length; i++) {
     const t = allTrees[i];
     dummy.position.set(t.x, t.y + 1.05 * t.scale, t.z);
@@ -3123,8 +3246,8 @@ export function buildCampusArchitecture(
     const cy2 = new THREE.InstancedMesh(cy2Geo, foliageMat, cypresses.length);
     const cy3 = new THREE.InstancedMesh(cy3Geo, foliageMat, cypresses.length);
     const cy4 = new THREE.InstancedMesh(cy4Geo, foliageMat, cypresses.length);
-    cy1.castShadow = !isSoftwareGl;
-    cy2.castShadow = !isSoftwareGl;
+    cy1.castShadow = false;
+    cy2.castShadow = false;
     cy1.receiveShadow = true;
     const palette = [0x265c36, 0x2d6a3e, 0x1f4f2d];
     for (let i = 0; i < cypresses.length; i++) {
@@ -3172,8 +3295,8 @@ export function buildCampusArchitecture(
     const p2 = new THREE.InstancedMesh(p2Geo, foliageMat, pines.length);
     const p3 = new THREE.InstancedMesh(p3Geo, foliageMat, pines.length);
     const p4 = new THREE.InstancedMesh(p4Geo, foliageMat, pines.length);
-    p1.castShadow = !isSoftwareGl;
-    p2.castShadow = !isSoftwareGl;
+    p1.castShadow = false;
+    p2.castShadow = false;
     const palette = [0x327242, 0x3b804b, 0x2b6339];
     for (let i = 0; i < pines.length; i++) {
       const t = pines[i];
@@ -3219,8 +3342,8 @@ export function buildCampusArchitecture(
     const d1 = new THREE.InstancedMesh(d1Geo, foliageMat, deciduous.length);
     const d2 = new THREE.InstancedMesh(d2Geo, foliageMat, deciduous.length);
     const d3 = new THREE.InstancedMesh(d3Geo, foliageMat, deciduous.length);
-    d1.castShadow = !isSoftwareGl;
-    d2.castShadow = !isSoftwareGl;
+    d1.castShadow = false;
+    d2.castShadow = false;
     d1.receiveShadow = true;
     const palette = [0x4b8f48, 0x5ea352, 0x3f7f42];
     for (let i = 0; i < deciduous.length; i++) {
@@ -3271,7 +3394,7 @@ export function buildCampusArchitecture(
       hedgeMat
     );
     hMesh.position.set(hx, 0.44, hz);
-    hMesh.castShadow = true;
+    hMesh.castShadow = false;
     hMesh.receiveShadow = true;
     campusSiteGroup.add(hMesh);
     addColliderCenter(spatial, hx, hz, hw + 0.1, hd + 0.1, 0, 1.4);
@@ -3341,7 +3464,7 @@ export function buildCampusArchitecture(
   headInst.computeBoundingSphere();
   campusSiteGroup.add(poleInst, headInst);
 
-  // Wooden Benches + Trash Bins
+  // Wooden Benches + Trash Bins (Expanded along Forecourt, Promenade, East Plaza & Avenue)
   const benchList: Array<{ x: number; z: number; rot: number }> = [
     { x: 5.5, z: 82, rot: Math.PI * 0.5 },
     { x: 16.5, z: 82, rot: -Math.PI * 0.5 },
@@ -3351,8 +3474,13 @@ export function buildCampusArchitecture(
     { x: 16.5, z: 38, rot: -Math.PI * 0.5 },
     { x: -102, z: 50.8, rot: 0 },
     { x: -86, z: 50.8, rot: 0 },
+    { x: -70, z: 50.8, rot: 0 },
     { x: 24, z: -41, rot: 0 },
     { x: 40, z: -41, rot: 0 },
+    { x: 56, z: 4, rot: -Math.PI * 0.5 },
+    { x: 56, z: 24, rot: -Math.PI * 0.5 },
+    { x: -64, z: 105.5, rot: 0 },
+    { x: 24, z: 105.5, rot: 0 },
   ];
   const benchSeatGeo = trackGeo(new THREE.BoxGeometry(2.4, 0.14, 0.7));
   const benchBackGeo = trackGeo(new THREE.BoxGeometry(2.4, 0.48, 0.12));
@@ -3406,6 +3534,7 @@ export function buildCampusArchitecture(
     );
   }
   [bSeats, bBacks, bLegs, bins].forEach((m) => {
+    m.castShadow = false;
     m.instanceMatrix.needsUpdate = true;
     m.computeBoundingSphere();
   });
@@ -3446,7 +3575,7 @@ export function buildCampusArchitecture(
       stoneWhiteMat
     );
     gPost.position.set(gx, 1.82, gz);
-    gPost.castShadow = !isSoftwareGl;
+    gPost.castShadow = false;
     gazeboGroup.add(gPost);
   }
   const gazEave = new THREE.Mesh(
@@ -3461,7 +3590,7 @@ export function buildCampusArchitecture(
     redRoofMat
   );
   gazRoof.position.y = 4.42;
-  gazRoof.castShadow = !isSoftwareGl;
+  gazRoof.castShadow = false;
   gazeboGroup.add(gazRoof);
 
   const gazFinial = new THREE.Mesh(
@@ -3473,7 +3602,7 @@ export function buildCampusArchitecture(
   campusSiteGroup.add(gazeboGroup);
   addColliderCenter(spatial, -33, 50, 6.2, 6.2, 0, 4.5);
 
-  // Flowerbeds
+  // Layered Stone-Curbed Flowerbeds (Клумбы)
   const steleSiteCenter: [number, number] = [162, 117.5];
   const flowerList: Array<[number, number, number, number]> = [
     [-89, 92, 0.08, 1.15],
@@ -3485,6 +3614,10 @@ export function buildCampusArchitecture(
     [-38, 50, 0.08, 0.92],
     [32, 102, 0.08, 1.0],
     [46, 102, 0.08, 1.0],
+    [-76, 36, 0.08, 1.05],
+    [-108, 36, 0.08, 1.0],
+    [54, 14, 0.08, 0.95],
+    [54, -10, 0.08, 0.95],
   ];
   for (let a = 0; a < 8; a++) {
     const ang = (a / 8) * Math.PI * 2;
@@ -3497,6 +3630,7 @@ export function buildCampusArchitecture(
   }
   const planterGeo = trackGeo(new THREE.CylinderGeometry(1.3, 1.4, 0.4, 12));
   const bloomGeo = trackGeo(new THREE.CylinderGeometry(1.12, 1.12, 0.28, 12));
+  const shrubCapGeo = trackGeo(new THREE.SphereGeometry(0.75, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.5));
   const bloomMat = trackMat(
     new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 })
   );
@@ -3506,6 +3640,7 @@ export function buildCampusArchitecture(
     flowerList.length
   );
   const bloomInst = new THREE.InstancedMesh(bloomGeo, bloomMat, flowerList.length);
+  const shrubCapInst = new THREE.InstancedMesh(shrubCapGeo, hedgeMat, flowerList.length);
   const bloomPalette = [0xe11d48, 0xf59e0b, 0xdb2777, 0xf97316];
   for (let i = 0; i < flowerList.length; i++) {
     const [fx, fz, fy, fs] = flowerList[i];
@@ -3519,16 +3654,127 @@ export function buildCampusArchitecture(
     dummy.updateMatrix();
     bloomInst.setMatrixAt(i, dummy.matrix);
 
+    dummy.scale.set(fs * 0.9, 0.65, fs * 0.9);
+    dummy.position.set(fx, fy + 0.52, fz);
+    dummy.updateMatrix();
+    shrubCapInst.setMatrixAt(i, dummy.matrix);
+
     color.setHex(bloomPalette[i % bloomPalette.length]);
     bloomInst.setColorAt(i, color);
     spatial.treeColliders.push({ x: fx, z: fz, r: 1.4 * fs });
   }
-  planterInst.instanceMatrix.needsUpdate = true;
-  bloomInst.instanceMatrix.needsUpdate = true;
+  [planterInst, bloomInst, shrubCapInst].forEach((m) => {
+    m.castShadow = false;
+    m.instanceMatrix.needsUpdate = true;
+    m.computeBoundingSphere();
+  });
   if (bloomInst.instanceColor) bloomInst.instanceColor.needsUpdate = true;
-  planterInst.computeBoundingSphere();
-  bloomInst.computeBoundingSphere();
-  campusSiteGroup.add(planterInst, bloomInst);
+  campusSiteGroup.add(planterInst, bloomInst, shrubCapInst);
+
+  // Authentic Exterior TSULBP Architectural Details: Instanced Facade AC Units & Rainwater Downspouts
+  const extAcSpecs: Array<{ x: number; y: number; z: number; yaw: number }> = [];
+  // Rectorate (-86, 20): south & north facades under upper window bays (floors 2..6)
+  for (let fl = 2; fl <= 6; fl++) {
+    const ay = 0.9 + (fl - 1) * 3.45 + 0.55;
+    for (const ax of [-20.5, -13.5, 13.5, 20.5]) {
+      extAcSpecs.push({ x: -86 + ax, y: ay, z: 20 + 9.25, yaw: 0 });
+      extAcSpecs.push({ x: -86 + ax, y: ay, z: 20 - 9.25, yaw: Math.PI });
+    }
+  }
+  // 2nd Building (40, -64): south & north facades (floors 2..4)
+  for (let fl = 2; fl <= 4; fl++) {
+    const ay = 0.85 + (fl - 1) * 3.45 + 0.52;
+    for (const ax of [-19, -11, 11, 19]) {
+      extAcSpecs.push({ x: 40 + ax, y: ay, z: -64 + 7.55, yaw: 0 });
+      extAcSpecs.push({ x: 40 + ax, y: ay, z: -64 - 7.55, yaw: Math.PI });
+    }
+  }
+  // Library (44, -12), 5th Building (46, -94), Sports Hall (19, -94)
+  for (const az of [-8, 0, 8]) {
+    extAcSpecs.push({ x: 44 + 5.85, y: 5.5, z: -12 + az, yaw: Math.PI * 0.5 });
+    extAcSpecs.push({ x: 44 - 5.85, y: 5.5, z: -12 + az, yaw: -Math.PI * 0.5 });
+  }
+  for (const ax of [-9.5, -3.5, 3.5, 9.5]) {
+    extAcSpecs.push({ x: 46 + ax, y: 4.55, z: -94 + 7.55, yaw: 0 });
+    extAcSpecs.push({ x: 46 + ax, y: 4.55, z: -94 - 7.55, yaw: Math.PI });
+  }
+  for (const ax of [-7.5, 7.5]) {
+    extAcSpecs.push({ x: 19 + ax, y: 5.4, z: -94 + 7.95, yaw: 0 });
+    extAcSpecs.push({ x: 19 + ax, y: 5.4, z: -94 - 7.95, yaw: Math.PI });
+  }
+
+  const extAcBodyGeo = trackGeo(new THREE.BoxGeometry(0.84, 0.56, 0.32));
+  const extAcFanGeo = trackGeo(new THREE.CylinderGeometry(0.19, 0.19, 0.04, 10));
+  extAcFanGeo.rotateX(Math.PI * 0.5);
+  const extAcBodyInst = new THREE.InstancedMesh(extAcBodyGeo, stoneWhiteMat, extAcSpecs.length);
+  const extAcFanInst = new THREE.InstancedMesh(extAcFanGeo, darkIronMat, extAcSpecs.length);
+  extAcSpecs.forEach((ac, idx) => {
+    dummy.rotation.set(0, ac.yaw, 0);
+    dummy.scale.setScalar(1);
+    dummy.position.set(ac.x, ac.y, ac.z);
+    dummy.updateMatrix();
+    extAcBodyInst.setMatrixAt(idx, dummy.matrix);
+
+    dummy.position.set(
+      ac.x + Math.sin(ac.yaw) * 0.17 - Math.cos(ac.yaw) * 0.14,
+      ac.y,
+      ac.z + Math.cos(ac.yaw) * 0.17 + Math.sin(ac.yaw) * 0.14
+    );
+    dummy.updateMatrix();
+    extAcFanInst.setMatrixAt(idx, dummy.matrix);
+  });
+  [extAcBodyInst, extAcFanInst].forEach((m) => {
+    m.castShadow = false;
+    m.instanceMatrix.needsUpdate = true;
+    m.computeBoundingSphere();
+  });
+  campusSiteGroup.add(extAcBodyInst, extAcFanInst);
+
+  // Exterior Galvanized Rainwater Downspouts (Водосточные трубы)
+  const downspoutSpecs: Array<{ x: number; z: number; h: number }> = [
+    // Rectorate corners & facade bays
+    { x: -86 - 25.6, z: 20 + 9.2, h: 24.4 },
+    { x: -86 + 25.6, z: 20 + 9.2, h: 24.4 },
+    { x: -86 - 25.6, z: 20 - 9.2, h: 24.4 },
+    { x: -86 + 25.6, z: 20 - 9.2, h: 24.4 },
+    { x: -86 - 9.0, z: 20 + 9.2, h: 24.4 },
+    { x: -86 + 9.0, z: 20 + 9.2, h: 24.4 },
+    // 2nd Building
+    { x: 40 - 24.3, z: -64 + 7.5, h: 14.0 },
+    { x: 40 + 24.3, z: -64 + 7.5, h: 14.0 },
+    { x: 40 - 24.3, z: -64 - 7.5, h: 14.0 },
+    { x: 40 + 24.3, z: -64 - 7.5, h: 14.0 },
+    // Library
+    { x: 44 - 5.75, z: -12 - 15.2, h: 8.6 },
+    { x: 44 + 5.75, z: -12 - 15.2, h: 8.6 },
+    { x: 44 - 5.75, z: -12 + 10.5, h: 8.6 },
+    { x: 44 + 5.75, z: -12 + 10.5, h: 8.6 },
+    // 5th Building & Sports Hall
+    { x: 46 - 14.1, z: -94 + 7.45, h: 7.4 },
+    { x: 46 + 14.1, z: -94 + 7.45, h: 7.4 },
+    { x: 19 - 11.1, z: -94 + 7.85, h: 8.2 },
+    { x: 19 + 11.1, z: -94 + 7.85, h: 8.2 },
+  ];
+  const downspoutGeo = trackGeo(new THREE.CylinderGeometry(0.09, 0.09, 1, 8));
+  const downspoutMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.42, metalness: 0.55 })
+  );
+  const downspoutInst = new THREE.InstancedMesh(
+    downspoutGeo,
+    downspoutMat,
+    downspoutSpecs.length
+  );
+  downspoutSpecs.forEach((ds, idx) => {
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.set(1, ds.h, 1);
+    dummy.position.set(ds.x, ds.h * 0.5 + 0.4, ds.z);
+    dummy.updateMatrix();
+    downspoutInst.setMatrixAt(idx, dummy.matrix);
+  });
+  downspoutInst.castShadow = false;
+  downspoutInst.instanceMatrix.needsUpdate = true;
+  downspoutInst.computeBoundingSphere();
+  campusSiteGroup.add(downspoutInst);
 
   // =========================================================================
   // 15. ARTICULATED STYLIZED STUDENT PEDESTRIANS (Backpacks + Arm/Leg Swing)
@@ -3574,17 +3820,17 @@ export function buildCampusArchitecture(
 
     const torso = new THREE.Mesh(torsoGeo, jacketMat);
     torso.position.y = 1.06;
-    torso.castShadow = !isSoftwareGl;
+    torso.castShadow = false;
     group.add(torso);
 
     const backpack = new THREE.Mesh(packGeo, pedPackMat);
     backpack.position.set(0, 1.08, -0.19);
-    backpack.castShadow = !isSoftwareGl;
+    backpack.castShadow = false;
     group.add(backpack);
 
     const head = new THREE.Mesh(headGeo, pedSkinMat);
     head.position.y = 1.5;
-    head.castShadow = !isSoftwareGl;
+    head.castShadow = false;
     group.add(head);
 
     const hair = new THREE.Mesh(hairGeo, pedHairMat);
@@ -3596,7 +3842,7 @@ export function buildCampusArchitecture(
       pivot.position.set(lx, 0.78, 0);
       const legMesh = new THREE.Mesh(legGeo, pedPantsMat);
       legMesh.position.y = -0.34;
-      legMesh.castShadow = !isSoftwareGl;
+      legMesh.castShadow = false;
       pivot.add(legMesh);
 
       const shoeMesh = new THREE.Mesh(shoeGeo, pedShoeMat);
@@ -3614,7 +3860,7 @@ export function buildCampusArchitecture(
       pivot.position.set(ax, 1.32, 0);
       const armMesh = new THREE.Mesh(armGeo, jacketMat);
       armMesh.position.y = -0.25;
-      armMesh.castShadow = !isSoftwareGl;
+      armMesh.castShadow = false;
       pivot.add(armMesh);
       return pivot;
     };
@@ -3988,7 +4234,7 @@ export function buildCampusArchitecture(
     carGroup.rotation.y = direction === 1 ? 0 : Math.PI;
 
     const body = new THREE.Mesh(carBodyGeo, carPaintMats[paintIdx % carPaintMats.length]);
-    body.castShadow = !isSoftwareGl;
+    body.castShadow = false;
     carGroup.add(body);
 
     const glass = new THREE.Mesh(carCabinGlassGeo, glassCyanMat);
@@ -4340,76 +4586,118 @@ export function buildCampusArchitecture(
     activeFloor: number | null,
     selectedFloor: FloorSelection,
     cutawayEnabled: boolean,
-    xrayEnabled: boolean
+    xrayEnabled: boolean,
+    isWalkMode = true
   ) => {
     const isCutawayInspect = cutawayEnabled || (selectedFloor !== 'all' && selectedFloor !== 'roof');
     const maxSelF = typeof selectedFloor === 'number' ? selectedFloor : 7;
 
-    // 1. Rectorate (-86, 20, hw=26, hd=9)
-    const dRect = distToRect(playerSx, playerSz, -86, 20, 26, 9);
+    if (xrayEnabled || isCutawayInspect) {
+      const rectGround = interiorExtras.interiorGroupsByBuilding.rectorate_ground;
+      if (rectGround) rectGround.visible = true;
+      for (const f of multiStory.rectorateFloors) {
+        f.interiorGroup.visible = xrayEnabled ? true : f.floor <= maxSelF;
+      }
+      const b2Ground = interiorExtras.interiorGroupsByBuilding.northeast_main_hall_ground;
+      if (b2Ground) b2Ground.visible = true;
+      for (const f of multiStory.building2Floors) {
+        f.interiorGroup.visible = xrayEnabled ? true : f.floor <= Math.min(4, maxSelF);
+      }
+      const b5Ground = interiorExtras.interiorGroupsByBuilding.south_stadium_pavilion_ground;
+      if (b5Ground) b5Ground.visible = true;
+      fifthUpper.f2Slice.interiorGroup.visible = xrayEnabled || maxSelF >= 2;
+      for (const id of ['building_5_new', 'east_rotunda_hall', 'sports_gym']) {
+        const grp = interiorExtras.interiorGroupsByBuilding[id];
+        if (grp) grp.visible = true;
+      }
+      return;
+    }
+
+    // Outside Walk mode (Orbit / Drone), keep ALL building interiors hidden for maximum FPS
+    if (!isWalkMode) {
+      const rectGround = interiorExtras.interiorGroupsByBuilding.rectorate_ground;
+      if (rectGround) rectGround.visible = false;
+      for (const f of multiStory.rectorateFloors) f.interiorGroup.visible = false;
+      const b2Ground = interiorExtras.interiorGroupsByBuilding.northeast_main_hall_ground;
+      if (b2Ground) b2Ground.visible = false;
+      for (const f of multiStory.building2Floors) f.interiorGroup.visible = false;
+      const b5Ground = interiorExtras.interiorGroupsByBuilding.south_stadium_pavilion_ground;
+      if (b5Ground) b5Ground.visible = false;
+      fifthUpper.f2Slice.interiorGroup.visible = false;
+      for (const id of ['building_5_new', 'east_rotunda_hall', 'sports_gym']) {
+        const grp = interiorExtras.interiorGroupsByBuilding[id];
+        if (grp) grp.visible = false;
+      }
+      return;
+    }
+
+    // Walk mode aggressive culling: show ONLY the active floor inside the player's current building
+    // (or ground lobby within 7m of entrance doors; adjacent floor only within 5.5m of stairwell/lift)
+    const rectDoorProx =
+      Math.hypot(playerSx - -65.5, playerSz - 32.0) <= 7.0 ||
+      Math.hypot(playerSx - -86.0, playerSz - 30.0) <= 7.0;
+    const rectCurF = insideBuildingId === 'rectorate' ? (activeFloor ?? 1) : 0;
+    const rectNearStairs =
+      insideBuildingId === 'rectorate' &&
+      (Math.hypot(playerSx - -70.5, playerSz - 24.5) <= 5.5 ||
+        Math.hypot(playerSx - -76.0, playerSz - 14.5) <= 5.5);
+
     const rectGround = interiorExtras.interiorGroupsByBuilding.rectorate_ground;
     if (rectGround) {
-      rectGround.visible = xrayEnabled || isCutawayInspect || dRect <= 40;
+      rectGround.visible = rectCurF === 1 || (rectCurF === 2 && rectNearStairs) || (!insideBuildingId && rectDoorProx);
     }
     for (const f of multiStory.rectorateFloors) {
-      if (xrayEnabled) {
-        f.interiorGroup.visible = true;
-      } else if (isCutawayInspect) {
-        f.interiorGroup.visible = f.floor <= maxSelF;
-      } else if (insideBuildingId === 'rectorate') {
-        const curF = activeFloor ?? 1;
-        f.interiorGroup.visible = Math.abs(f.floor - curF) <= 1;
-      } else if (f.floor === 1) {
-        f.interiorGroup.visible = dRect <= 40;
+      if (insideBuildingId === 'rectorate') {
+        f.interiorGroup.visible =
+          f.floor === rectCurF || (rectNearStairs && Math.abs(f.floor - rectCurF) === 1);
       } else {
-        f.interiorGroup.visible = false;
+        f.interiorGroup.visible = f.floor === 1 && rectDoorProx;
       }
     }
 
-    // 2. 2nd Academic Building (40, -64, hw=24.5, hd=7.5)
-    const dB2 = distToRect(playerSx, playerSz, 40, -64, 24.5, 7.5);
+    const b2DoorProx = Math.hypot(playerSx - 40.0, playerSz - -55.0) <= 7.0;
+    const b2CurF = insideBuildingId === 'northeast_main_hall' ? (activeFloor ?? 1) : 0;
+    const b2NearStairs =
+      insideBuildingId === 'northeast_main_hall' &&
+      (Math.hypot(playerSx - 60.5, playerSz - -67.8) <= 5.5 ||
+        Math.hypot(playerSx - 56.8, playerSz - -69.8) <= 5.5);
+
     const b2Ground = interiorExtras.interiorGroupsByBuilding.northeast_main_hall_ground;
     if (b2Ground) {
-      b2Ground.visible = xrayEnabled || isCutawayInspect || dB2 <= 40;
+      b2Ground.visible = b2CurF === 1 || (b2CurF === 2 && b2NearStairs) || (!insideBuildingId && b2DoorProx);
     }
     for (const f of multiStory.building2Floors) {
-      if (xrayEnabled) {
-        f.interiorGroup.visible = true;
-      } else if (isCutawayInspect) {
-        f.interiorGroup.visible = f.floor <= Math.min(4, maxSelF);
-      } else if (insideBuildingId === 'northeast_main_hall') {
-        const curF = activeFloor ?? 1;
-        f.interiorGroup.visible = Math.abs(f.floor - curF) <= 1;
-      } else if (f.floor === 1) {
-        f.interiorGroup.visible = dB2 <= 40;
+      if (insideBuildingId === 'northeast_main_hall') {
+        f.interiorGroup.visible =
+          f.floor === b2CurF || (b2NearStairs && Math.abs(f.floor - b2CurF) === 1);
       } else {
-        f.interiorGroup.visible = false;
+        f.interiorGroup.visible = f.floor === 1 && b2DoorProx;
       }
     }
 
-    // 3. 5th Academic Building (46, -94, hw=14.2, hd=7.5)
-    const dB5 = distToRect(playerSx, playerSz, 46, -94, 14.2, 7.5);
+    const b5DoorProx = Math.hypot(playerSx - 46.0, playerSz - -86.0) <= 7.0;
+    const b5CurF = insideBuildingId === 'south_stadium_pavilion' ? (activeFloor ?? 1) : 0;
+    const b5NearStairs =
+      insideBuildingId === 'south_stadium_pavilion' &&
+      Math.hypot(playerSx - 57.0, playerSz - -97.5) <= 5.5;
     const b5Ground = interiorExtras.interiorGroupsByBuilding.south_stadium_pavilion_ground;
     if (b5Ground) {
-      b5Ground.visible = xrayEnabled || isCutawayInspect || dB5 <= 40;
+      b5Ground.visible = b5CurF === 1 || b5NearStairs || (!insideBuildingId && b5DoorProx);
     }
-    fifthUpper.f2Slice.interiorGroup.visible =
-      xrayEnabled ||
-      (isCutawayInspect && maxSelF >= 2) ||
-      insideBuildingId === 'south_stadium_pavilion';
+    fifthUpper.f2Slice.interiorGroup.visible = b5CurF === 2 || b5NearStairs;
 
-    // 4. Single-story buildings (40m proximity culling)
-    const singleMap: Array<[string, number, number, number, number]> = [
-      ['building_5_new', 44, -12, 6, 15],
-      ['east_rotunda_hall', 46, 19, 12.5, 6],
-      ['sports_gym', 19, -94, 11.2, 8],
+    const singleDoors: Array<[string, number, number]> = [
+      ['building_5_new', 49.4, -4.5],
+      ['east_rotunda_hall', 46.0, 24.5],
+      ['sports_gym', 19.0, -86.0],
     ];
-    for (const [id, cx, cz, hw, hd] of singleMap) {
+    for (const [id, dx, dz] of singleDoors) {
       const grp = interiorExtras.interiorGroupsByBuilding[id];
       if (grp) {
-        grp.visible = xrayEnabled || isCutawayInspect || distToRect(playerSx, playerSz, cx, cz, hw, hd) <= 40;
+        grp.visible = insideBuildingId === id || (!insideBuildingId && Math.hypot(playerSx - dx, playerSz - dz) <= 7.0);
       }
     }
+    void distToRect;
   };
 
   const simulation = buildCampusSimulation({

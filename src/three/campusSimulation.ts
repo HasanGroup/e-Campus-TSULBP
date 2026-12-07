@@ -80,7 +80,7 @@ interface FootballMatch {
   phaseOffset: number;
 }
 
-const CULL_DIST_SQ = 35 * 35;
+const CULL_DIST_SQ = 25 * 25;
 
 function createSoccerBallTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -706,7 +706,7 @@ export function buildCampusSimulation(
       if (a.root.visible !== visible) {
         a.root.visible = visible;
       }
-      if (!visible) continue;
+      if (!visible || !a.root.parent?.visible) continue;
 
       const dx = camSx - a.siteX;
       const dz = camSz - a.siteZ;
@@ -759,7 +759,7 @@ export function buildCampusSimulation(
           m.players[p].root.visible = matchVisible;
         }
       }
-      if (!matchVisible) continue;
+      if (!matchVisible || !m.ball.parent?.visible) continue;
 
       const dx = camSx - m.siteCenterX;
       const dz = camSz - m.siteCenterZ;

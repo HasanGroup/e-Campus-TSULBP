@@ -2,10 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import {
   AUTO_TOUR_STOPS,
   CAMPUS_BUILDINGS,
@@ -196,21 +192,21 @@ const SOLAR_KEYFRAMES: SolarKeyframe[] = [
   },
   {
     hour: 8.0,
-    skyHex: 0xbfd9f2,
-    skyTopHex: 0x5288cc,
-    sunHex: 0xffddb0,
-    sunIntensity: 1.85,
+    skyHex: 0xc2daf2,
+    skyTopHex: 0x4f84c8,
+    sunHex: 0xffdeb3,
+    sunIntensity: 1.9,
     sunPos: [148, 68, 112],
-    hemiSkyHex: 0x93c5fd,
-    hemiGroundHex: 0x7d6b52,
+    hemiSkyHex: 0x9ec5f0,
+    hemiGroundHex: 0x85745b,
     hemiIntensity: 0.72,
     rimHex: 0x93c5fd,
-    rimIntensity: 0.34,
-    envIntensity: 0.75,
+    rimIntensity: 0.3,
+    envIntensity: 0.78,
     windowEmissive: 0.0,
     lampEmissive: 0.08,
     plazaGlow: 0,
-    fogDensity: 0.0007,
+    fogDensity: 0.00088,
     exposure: 1.04,
     bloomStrength: 0.1,
     bloomThreshold: 0.96,
@@ -218,21 +214,21 @@ const SOLAR_KEYFRAMES: SolarKeyframe[] = [
   },
   {
     hour: 10.5,
-    skyHex: 0xc4ddf4,
-    skyTopHex: 0x4b87ce,
-    sunHex: 0xffecd2,
-    sunIntensity: 2.08,
+    skyHex: 0xc8e0f6,
+    skyTopHex: 0x4a86cd,
+    sunHex: 0xffefd2,
+    sunIntensity: 2.12,
     sunPos: [62, 140, 128],
-    hemiSkyHex: 0x8fc4fc,
-    hemiGroundHex: 0x7a684e,
+    hemiSkyHex: 0x9ec5f0,
+    hemiGroundHex: 0x85745b,
     hemiIntensity: 0.72,
     rimHex: 0x93c5fd,
-    rimIntensity: 0.34,
-    envIntensity: 0.74,
+    rimIntensity: 0.3,
+    envIntensity: 0.78,
     windowEmissive: 0.0,
     lampEmissive: 0.04,
     plazaGlow: 0,
-    fogDensity: 0.00068,
+    fogDensity: 0.00085,
     exposure: 1.04,
     bloomStrength: 0.08,
     bloomThreshold: 0.97,
@@ -240,21 +236,21 @@ const SOLAR_KEYFRAMES: SolarKeyframe[] = [
   },
   {
     hour: 13.0,
-    skyHex: 0xc7e0f6,
-    skyTopHex: 0x4582cb,
-    sunHex: 0xfff2dc,
-    sunIntensity: 2.18,
+    skyHex: 0xcce3f8,
+    skyTopHex: 0x4682ca,
+    sunHex: 0xfff3de,
+    sunIntensity: 2.2,
     sunPos: [-48, 178, 86],
-    hemiSkyHex: 0x93c5fd,
-    hemiGroundHex: 0x7f6c52,
+    hemiSkyHex: 0x9ec5f0,
+    hemiGroundHex: 0x85745b,
     hemiIntensity: 0.74,
     rimHex: 0x93c5fd,
-    rimIntensity: 0.32,
-    envIntensity: 0.72,
+    rimIntensity: 0.28,
+    envIntensity: 0.76,
     windowEmissive: 0.0,
     lampEmissive: 0.04,
     plazaGlow: 0,
-    fogDensity: 0.00065,
+    fogDensity: 0.00082,
     exposure: 1.03,
     bloomStrength: 0.06,
     bloomThreshold: 0.98,
@@ -262,21 +258,21 @@ const SOLAR_KEYFRAMES: SolarKeyframe[] = [
   },
   {
     hour: 16.0,
-    skyHex: 0xcbe0f2,
-    skyTopHex: 0x4e84c6,
-    sunHex: 0xffe2b3,
-    sunIntensity: 2.02,
+    skyHex: 0xd0e2f2,
+    skyTopHex: 0x4d82c4,
+    sunHex: 0xffe4ba,
+    sunIntensity: 2.04,
     sunPos: [-138, 108, 118],
-    hemiSkyHex: 0x93c5fd,
-    hemiGroundHex: 0x77624a,
+    hemiSkyHex: 0x9ec5f0,
+    hemiGroundHex: 0x806c53,
     hemiIntensity: 0.7,
     rimHex: 0xfdba74,
-    rimIntensity: 0.36,
-    envIntensity: 0.72,
+    rimIntensity: 0.32,
+    envIntensity: 0.75,
     windowEmissive: 0.0,
     lampEmissive: 0.08,
     plazaGlow: 0,
-    fogDensity: 0.00072,
+    fogDensity: 0.0009,
     exposure: 1.04,
     bloomStrength: 0.1,
     bloomThreshold: 0.95,
@@ -648,11 +644,6 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareWebGL();
-    const isMobileDevice =
-      /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
-      window.innerWidth < 768 ||
-      window.matchMedia('(pointer: coarse)').matches;
-    const usePostProcessing = !isSoftwareGl && !isMobileDevice;
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
@@ -678,7 +669,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     });
     renderer.setSize(width, height);
     renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.5 : 2)
+      isSoftwareGl ? 1 : Math.min(Math.max(window.devicePixelRatio || 1, 1), 1.5)
     );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -772,17 +763,16 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     );
     sunLight.position.copy(currentLighting.sunPos);
     sunLight.castShadow = !isSoftwareGl;
-    const shadowSize = isMobileDevice ? 1024 : 2048;
-    sunLight.shadow.mapSize.set(shadowSize, shadowSize);
-    sunLight.shadow.camera.near = 15;
-    sunLight.shadow.camera.far = 650;
-    sunLight.shadow.camera.left = -230;
-    sunLight.shadow.camera.right = 230;
-    sunLight.shadow.camera.top = 230;
-    sunLight.shadow.camera.bottom = -230;
-    sunLight.shadow.radius = 2.6;
-    sunLight.shadow.bias = -0.0004;
-    sunLight.shadow.normalBias = 0.02;
+    sunLight.shadow.mapSize.set(1024, 1024);
+    sunLight.shadow.camera.near = 20;
+    sunLight.shadow.camera.far = 480;
+    sunLight.shadow.camera.left = -165;
+    sunLight.shadow.camera.right = 165;
+    sunLight.shadow.camera.top = 165;
+    sunLight.shadow.camera.bottom = -165;
+    sunLight.shadow.radius = 2.4;
+    sunLight.shadow.bias = -0.0005;
+    sunLight.shadow.normalBias = 0.025;
     scene.add(sunLight);
 
     const rimLight = new THREE.DirectionalLight(
@@ -849,8 +839,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
 
     xraySyncRef.current = (enabled: boolean) => {
       campusArtifacts.setXrayMode(enabled);
+      const isWalk = navModeRef.current === 'walk';
       const [csx, csz] = worldToSite(camera.position.x, camera.position.z);
-      const inside = detectInsideBuildingAndFloor(csx, csz, camera.position.y);
+      const inside = isWalk ? detectInsideBuildingAndFloor(csx, csz, camera.position.y) : null;
       campusArtifacts.updateDynamicCulling(
         csx,
         csz,
@@ -858,15 +849,17 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         inside?.floor ?? null,
         selectedFloorRef.current,
         cutawayRef.current,
-        enabled
+        enabled,
+        isWalk
       );
     };
     campusArtifacts.setXrayMode(xrayRef.current);
 
     floorCutawaySyncRef.current = (fl: FloorSelection, cut: boolean) => {
       campusArtifacts.setFloorCutaway(fl, cut);
+      const isWalk = navModeRef.current === 'walk';
       const [csx, csz] = worldToSite(camera.position.x, camera.position.z);
-      const inside = detectInsideBuildingAndFloor(csx, csz, camera.position.y);
+      const inside = isWalk ? detectInsideBuildingAndFloor(csx, csz, camera.position.y) : null;
       campusArtifacts.updateDynamicCulling(
         csx,
         csz,
@@ -874,10 +867,21 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         inside?.floor ?? null,
         fl,
         cut,
-        xrayRef.current
+        xrayRef.current,
+        isWalk
       );
     };
     campusArtifacts.setFloorCutaway(selectedFloorRef.current, cutawayRef.current);
+    campusArtifacts.updateDynamicCulling(
+      0,
+      0,
+      null,
+      null,
+      selectedFloorRef.current,
+      cutawayRef.current,
+      xrayRef.current,
+      navModeRef.current === 'walk'
+    );
 
     // Interactive 3D Campus Navigation Path, Glowing Chevrons & Breadcrumb Beads
     const routeGroup = new THREE.Group();
@@ -1074,25 +1078,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     visibilitySyncRef.current = syncVisibilityAndSelection;
     syncVisibilityAndSelection();
 
-    // Post-processing Composer with Subtle Bloom on Desktop GPU (bypassed on software WebGL & mobile for smooth 60 FPS)
-    let composer: EffectComposer | null = null;
-    let renderPass: RenderPass | null = null;
-    let bloomPass: UnrealBloomPass | null = null;
-    let outputPass: OutputPass | null = null;
-    if (usePostProcessing) {
-      composer = new EffectComposer(renderer);
-      renderPass = new RenderPass(scene, camera);
-      bloomPass = new UnrealBloomPass(
-        new THREE.Vector2(width, height),
-        currentLighting.bloomStrength,
-        0.35,
-        currentLighting.bloomThreshold
-      );
-      outputPass = new OutputPass();
-      composer.addPass(renderPass);
-      composer.addPass(bloomPass);
-      composer.addPass(outputPass);
-    }
+    // Single-pass ACESFilmicToneMapping renderer (direct render without multi-pass composer for locked 60 FPS)
 
     // OrbitControls
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -1191,6 +1177,19 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         controls.enabled = true;
         controls.update();
       }
+      const [csx, csz] = worldToSite(camera.position.x, camera.position.z);
+      const isWalkNow = mode === 'walk';
+      const inside = isWalkNow ? detectInsideBuildingAndFloor(csx, csz, walkFeetY) : null;
+      campusArtifacts.updateDynamicCulling(
+        csx,
+        csz,
+        inside?.buildingId ?? null,
+        inside?.floor ?? null,
+        selectedFloorRef.current,
+        cutawayRef.current,
+        xrayRef.current,
+        isWalkNow
+      );
     };
     walkModeSyncRef.current = syncWalkMode;
     let activeInteractTarget: ActiveInteractPrompt | null = null;
@@ -1377,6 +1376,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     };
 
     let hoverPlaqueActive = false;
+    let lastHoverCheckMs = 0;
 
     const handlePointerMove = (e: PointerEvent) => {
       if (
@@ -1405,31 +1405,42 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         return;
       }
 
+      const nowMs = performance.now();
+      if (nowMs - lastHoverCheckMs < 48) return;
+      lastHoverCheckMs = nowMs;
+
       const rect = renderer.domElement.getBoundingClientRect();
       pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
 
-      const plaqueHits = raycaster.intersectObjects(
-        campusArtifacts.doorPlaqueMeshes,
-        false
-      );
-      const visiblePlaqueHit = plaqueHits.find((h) =>
-        isObjectVisibleInTree(h.object)
-      );
-      if (visiblePlaqueHit) {
-        const meta = visiblePlaqueHit.object.userData.doorPlaque as
-          | DoorPlaqueInfo
-          | undefined;
-        if (meta) {
-          hoverPlaqueActive = true;
-          renderer.domElement.style.cursor = 'pointer';
-          onDoorHoverRef.current?.({
-            ...meta,
-            screenX: e.clientX,
-            screenY: e.clientY,
-          });
-          return;
+      const allowPlaqueCheck =
+        navModeRef.current === 'walk' ||
+        cutawayRef.current ||
+        xrayRef.current ||
+        (selectedFloorRef.current !== 'all' && selectedFloorRef.current !== 'roof');
+      if (allowPlaqueCheck) {
+        const plaqueHits = raycaster.intersectObjects(
+          campusArtifacts.doorPlaqueMeshes,
+          false
+        );
+        const visiblePlaqueHit = plaqueHits.find((h) =>
+          isObjectVisibleInTree(h.object)
+        );
+        if (visiblePlaqueHit) {
+          const meta = visiblePlaqueHit.object.userData.doorPlaque as
+            | DoorPlaqueInfo
+            | undefined;
+          if (meta) {
+            hoverPlaqueActive = true;
+            renderer.domElement.style.cursor = 'pointer';
+            onDoorHoverRef.current?.({
+              ...meta,
+              screenX: e.clientX,
+              screenY: e.clientY,
+            });
+            return;
+          }
         }
       }
 
@@ -1457,11 +1468,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     // Register synchronous PNG screenshot capture handler (renders right before toDataURL)
     onRegisterCaptureRef.current?.(() => {
       if (disposed) return null;
-      if (composer && !isSoftwareGl) {
-        composer.render();
-      } else {
-        renderer.render(scene, camera);
-      }
+      renderer.render(scene, camera);
       return renderer.domElement.toDataURL('image/png');
     });
 
@@ -1470,18 +1477,12 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       if (!container) return;
       const w = container.clientWidth || window.innerWidth;
       const h = container.clientHeight || window.innerHeight;
-      const mobileNow =
-        /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) ||
-        w < 768 ||
-        window.matchMedia('(pointer: coarse)').matches;
       renderer.setPixelRatio(
-        isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, mobileNow ? 1.5 : 2)
+        isSoftwareGl ? 1 : Math.min(Math.max(window.devicePixelRatio || 1, 1), 1.5)
       );
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
-      composer?.setSize(w, h);
-      bloomPass?.resolution.set(w, h);
     };
     window.addEventListener('resize', handleResize);
 
@@ -1563,11 +1564,6 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
 
       scene.environmentIntensity = currentLighting.envIntensity;
       renderer.toneMappingExposure = currentLighting.exposure;
-
-      if (bloomPass) {
-        bloomPass.strength = currentLighting.bloomStrength;
-        bloomPass.threshold = currentLighting.bloomThreshold;
-      }
 
       sunLight.color.copy(currentLighting.sunColor);
       sunLight.intensity = currentLighting.sunIntensity;
@@ -2019,8 +2015,12 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
 
       skyDomeMesh.position.copy(camera.position);
 
-      // 3. Waving Flags Animation
+      // 3. Waving Flags Animation (distance-culled)
       for (const flagEntry of campusArtifacts.flagMeshes) {
+        flagEntry.mesh.getWorldPosition(_projVec);
+        const flagDistSq = _projVec.distanceToSquared(camera.position);
+        if (flagDistSq > 85 * 85) continue;
+        if (flagDistSq > 25 * 25 && labelFrameCounter % 3 !== 0) continue;
         const posAttr = flagEntry.mesh.geometry.attributes
           .position as THREE.BufferAttribute;
         const base = flagEntry.basePositions;
@@ -2038,22 +2038,24 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         posAttr.needsUpdate = true;
       }
 
-      // 4. Fountain Water Ripple, Jets & Ripples
-      campusArtifacts.waterMesh.position.y =
-        0.73 + Math.sin(elapsed * 2.4) * 0.02;
+      // 4. Fountain Water Ripple, Jets & Ripples (skip beyond 45m)
+      if (distFountain <= 45) {
+        campusArtifacts.waterMesh.position.y =
+          0.73 + Math.sin(elapsed * 2.4) * 0.02;
 
-      for (let i = 0; i < campusArtifacts.fountainJets.length; i++) {
-        const jet = campusArtifacts.fountainJets[i];
-        const sy = 0.86 + Math.sin(elapsed * 5.2 + i * 1.4) * 0.16;
-        jet.scale.set(1, sy, 1);
-        jet.position.y = 1.98 + sy * 0.12;
-      }
+        for (let i = 0; i < campusArtifacts.fountainJets.length; i++) {
+          const jet = campusArtifacts.fountainJets[i];
+          const sy = 0.86 + Math.sin(elapsed * 5.2 + i * 1.4) * 0.16;
+          jet.scale.set(1, sy, 1);
+          jet.position.y = 1.98 + sy * 0.12;
+        }
 
-      for (let i = 0; i < campusArtifacts.fountainRipples.length; i++) {
-        const ripple = campusArtifacts.fountainRipples[i];
-        const phase = (elapsed * 0.72 + i * 0.33) % 1;
-        const sc = 1 + phase * 3.8;
-        ripple.scale.set(sc, sc, 1);
+        for (let i = 0; i < campusArtifacts.fountainRipples.length; i++) {
+          const ripple = campusArtifacts.fountainRipples[i];
+          const phase = (elapsed * 0.72 + i * 0.33) % 1;
+          const sc = 1 + phase * 3.8;
+          ripple.scale.set(sc, sc, 1);
+        }
       }
 
       // 5. Smart Day/Night & Schedule-Aware Campus Simulation
@@ -2073,20 +2075,34 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         isBreakMode: isBreakTime,
       });
 
-      // 5B. Interactive Hinged Doors (Proximity + Manual [E] Toggle) & Working Elevators
+      // 5B. Interactive Hinged Doors (Proximity + Manual [E] Toggle, 25m range check)
       let closestWalkDoor: DoorPlaqueInfo | null = null;
       let closestWalkDist = 3.2;
       const isWalking = navModeRef.current === 'walk';
       for (let dIdx = 0; dIdx < campusArtifacts.interactiveDoors.length; dIdx++) {
         const door = campusArtifacts.interactiveDoors[dIdx];
-        const dist = isWalking
-          ? Math.hypot(door.siteX - playerSx, door.siteZ - playerSz)
-          : 999;
+        const dxD = door.siteX - playerSx;
+        const dzD = door.siteZ - playerSz;
+        const distSqD = dxD * dxD + dzD * dzD;
+        if (!isWalking || distSqD > 625) {
+          if (door.manualState) door.manualState = null;
+          if (Math.abs(door.currentAngle - door.closedAngle) > 0.002) {
+            door.currentAngle = THREE.MathUtils.damp(
+              door.currentAngle,
+              door.closedAngle,
+              9.0,
+              dt
+            );
+            door.hingeGroup.rotation.y = door.currentAngle;
+          }
+          continue;
+        }
+        const dist = Math.sqrt(distSqD);
         if (door.manualState && dist > 8.5) {
           door.manualState = null;
         }
         let wantOpen = false;
-        if (isWalking && Math.abs(door.siteY - walkFeetY) < 1.9) {
+        if (Math.abs(door.siteY - walkFeetY) < 1.9) {
           if (door.manualState === 'open') {
             wantOpen = true;
           } else if (door.manualState === 'closed') {
@@ -2268,8 +2284,16 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         ped.group.visible = showPed;
         if (!showPed) continue;
 
+        const dxCam = ped.currentX - playerSx;
+        const dzCam = ped.currentZ - playerSz;
+        const nearCam = dxCam * dxCam + dzCam * dzCam <= 625;
+        if (!nearCam && (labelFrameCounter + pIdx) % 4 !== 0) {
+          continue;
+        }
+        const stepDt = nearCam ? dt : dt * 4;
+
         const effSpeed = ped.speed * pedSpeedMult;
-        ped.distance = (ped.distance + effSpeed * dt) % ped.totalLength;
+        ped.distance = (ped.distance + effSpeed * stepDt) % ped.totalLength;
         let rem = ped.distance;
         let segIdx = 0;
         while (
@@ -2286,8 +2310,8 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         let px = a[0] + (b[0] - a[0]) * frac;
         let pz = a[1] + (b[1] - a[1]) * frac;
 
-        // Gentle steering around the player when in Walk mode
-        if (navModeRef.current === 'walk') {
+        // Gentle steering around the player when in Walk mode within 25m
+        if (nearCam && isWalking) {
           const dxP = px - playerSx;
           const dzP = pz - playerSz;
           const distSq = dxP * dxP + dzP * dzP;
@@ -2305,7 +2329,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         let diff = targetYaw - ped.currentYaw;
         while (diff > Math.PI) diff -= Math.PI * 2;
         while (diff < -Math.PI) diff += Math.PI * 2;
-        ped.currentYaw += diff * Math.min(1, dt * 8);
+        ped.currentYaw += diff * Math.min(1, stepDt * 8);
 
         const pedY = getWalkGroundHeight(campusArtifacts.spatial, px, pz);
         ped.currentX = px;
@@ -2313,12 +2337,14 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         ped.group.position.set(px, pedY, pz);
         ped.group.rotation.y = ped.currentYaw;
 
-        ped.walkPhase += effSpeed * dt * 4.2;
-        const swing = Math.sin(ped.walkPhase) * 0.52;
-        ped.leftLeg.rotation.x = swing;
-        ped.rightLeg.rotation.x = -swing;
-        ped.leftArm.rotation.x = -swing * 0.8;
-        ped.rightArm.rotation.x = swing * 0.8;
+        if (nearCam) {
+          ped.walkPhase += effSpeed * stepDt * 4.2;
+          const swing = Math.sin(ped.walkPhase) * 0.52;
+          ped.leftLeg.rotation.x = swing;
+          ped.rightLeg.rotation.x = -swing;
+          ped.leftArm.rotation.x = -swing * 0.8;
+          ped.rightArm.rotation.x = swing * 0.8;
+        }
       }
 
       // 6. Sleek Modern Cars on Tashkent Avenue (lighter traffic at night)
@@ -2367,11 +2393,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         }
       }
 
-      if (composer && usePostProcessing) {
-        composer.render();
-      } else {
-        renderer.render(scene, camera);
-      }
+      renderer.render(scene, camera);
 
       // 8. Throttled Screen-Projected Bilingual Building Labels
       labelFrameCounter++;
@@ -2411,15 +2433,15 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         navModeRef.current === 'orbit' ? controls.target.z : camera.position.z;
 
       if (labelFrameCounter % 4 === 0) {
+        const isWalkNow = navModeRef.current === 'walk';
         const cullRefX =
           navModeRef.current === 'orbit' ? controls.target.x : camera.position.x;
         const cullRefZ =
           navModeRef.current === 'orbit' ? controls.target.z : camera.position.z;
         const [cSx, cSz] = worldToSite(cullRefX, cullRefZ);
-        const insideCulling =
-          navModeRef.current === 'walk'
-            ? detectInsideBuildingAndFloor(cSx, cSz, walkFeetY)
-            : null;
+        const insideCulling = isWalkNow
+          ? detectInsideBuildingAndFloor(cSx, cSz, walkFeetY)
+          : null;
         campusArtifacts.updateDynamicCulling(
           cSx,
           cSz,
@@ -2427,7 +2449,8 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           insideCulling?.floor ?? null,
           selectedFloorRef.current,
           cutawayRef.current,
-          xrayRef.current
+          xrayRef.current,
+          isWalkNow
         );
       }
 
@@ -2523,8 +2546,6 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       onRegisterCaptureRef.current?.(null);
       clearActiveRouteMeshes();
       controls.dispose();
-      bloomPass?.dispose();
-      composer?.dispose();
       skyDomeGeo.dispose();
       skyDomeMat.dispose();
       campusArtifacts.dispose();
