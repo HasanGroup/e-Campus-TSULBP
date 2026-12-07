@@ -1,4 +1,8 @@
-import type { CampusLocatorItem, CampusRouteResult } from '../types/campus';
+import type {
+  CampusLocatorItem,
+  CampusRouteResult,
+  TeacherScheduleEntry,
+} from '../types/campus';
 
 export interface WalkwayNode {
   id: string;
@@ -180,15 +184,27 @@ const INDOOR_DOOR_TARGETS: Record<string, { localX: number; corridorZ: number; d
   loc_hr: { localX: -1.0, corridorZ: 0.3, doorZ: 2.8, floor: 2 },
   loc_legal_intl: { localX: -12.5, corridorZ: 0.3, doorZ: -2.2, floor: 3 },
   loc_law_faculty: { localX: 7.8, corridorZ: 0.3, doorZ: -2.2, floor: 3 },
+  loc_rect_306: { localX: 9.4, corridorZ: 0.3, doorZ: 2.8, floor: 3 },
+  loc_rect_401: { localX: -16.7, corridorZ: 0.3, doorZ: -2.2, floor: 4 },
   loc_rect_computer_lab: { localX: -1.0, corridorZ: 0.3, doorZ: -2.2, floor: 4 },
+  loc_rect_403: { localX: 10.9, corridorZ: 0.3, doorZ: -2.2, floor: 4 },
+  loc_rect_501: { localX: -16.7, corridorZ: 0.3, doorZ: -2.2, floor: 5 },
   loc_business_faculty: { localX: 10.9, corridorZ: 0.3, doorZ: -2.2, floor: 5 },
+  loc_rect_505: { localX: 7.4, corridorZ: 0.3, doorZ: 2.8, floor: 5 },
   loc_assembly_hall: { localX: 12.5, corridorZ: 0.0, doorZ: 0.0, floor: 6 },
   loc_masters: { localX: -1.0, corridorZ: 0.3, doorZ: -2.2, floor: 7 },
+  loc_rect_703: { localX: 10.9, corridorZ: 0.3, doorZ: -2.2, floor: 7 },
   loc_innov_tech: { localX: -15.0, corridorZ: 0.25, doorZ: -2.2, floor: 2 },
+  loc_b2_202: { localX: 0.0, corridorZ: 0.25, doorZ: -2.2, floor: 2 },
+  loc_b2_203: { localX: 10.6, corridorZ: 0.25, doorZ: -2.2, floor: 2 },
   loc_tajik_lang: { localX: -15.0, corridorZ: 0.25, doorZ: -2.2, floor: 3 },
+  loc_b2_302: { localX: 0.0, corridorZ: 0.25, doorZ: -2.2, floor: 3 },
+  loc_b2_303: { localX: 10.6, corridorZ: 0.25, doorZ: -2.2, floor: 3 },
   loc_b2_lab1: { localX: -13.5, corridorZ: 4.2, doorZ: 0.5, floor: 4 },
   loc_b2_lab_assistant: { localX: -0.4, corridorZ: 4.2, doorZ: 0.5, floor: 4 },
-  loc_b2_lab2: { localX: 10.2, corridorZ: 4.2, doorZ: 0.5, floor: 4 },
+  loc_b2_lab2: { localX: 9.0, corridorZ: 4.2, doorZ: 0.5, floor: 4 },
+  loc_b5_aud: { localX: -4.0, corridorZ: 1.5, doorZ: -1.5, floor: 1 },
+  loc_b5_201: { localX: -4.0, corridorZ: 1.5, doorZ: -1.5, floor: 2 },
 };
 
 export function buildIndoorWayfindingRoute(
@@ -227,8 +243,8 @@ export function buildIndoorWayfindingRoute(
   } else if (locator.buildingId === 'northeast_main_hall' && targetSpec) {
     const b2X = 40;
     const b2Z = -64;
-    indoorPts.push([b2X, 0.9, b2Z + 7.2]);   // Recessed portico
-    indoorPts.push([b2X, 0.9, b2Z + 2.5]);   // Lobby
+    indoorPts.push([b2X, 0.9, b2Z + 7.2]); // Recessed portico
+    indoorPts.push([b2X, 0.9, b2Z + 2.5]); // Lobby
     indoorPts.push([b2X + 19.6, 0.9, b2Z + 1.2]);
     for (let f = 1; f < targetSpec.floor; f++) {
       const y0 = f === 1 ? 0.9 : 4.3 + (f - 2) * 3.45;
@@ -243,6 +259,25 @@ export function buildIndoorWayfindingRoute(
     indoorPts.push([b2X + 19.6, destY + 0.1, b2Z + targetSpec.corridorZ]);
     indoorPts.push([b2X + targetSpec.localX, destY + 0.1, b2Z + targetSpec.corridorZ]);
     indoorPts.push([b2X + targetSpec.localX, destY + 0.1, b2Z + targetSpec.doorZ]);
+  } else if (locator.buildingId === 'south_stadium_pavilion') {
+    const b5X = 46;
+    const b5Z = -94;
+    indoorPts.push([b5X, 0.72, b5Z + 5.2]);
+    indoorPts.push([b5X, 0.72, b5Z + 1.5]);
+    if (targetFloor >= 2) {
+      indoorPts.push([b5X + 6.5, 0.72, b5Z + 0.5]);
+      indoorPts.push([b5X + 6.5, 4.15, b5Z - 2.0]);
+      indoorPts.push([b5X - 3.5, 4.15, b5Z + 1.0]);
+    }
+  } else if (locator.buildingId === 'building_5_new') {
+    indoorPts.push([46.5, 0.85, -5.5]);
+    indoorPts.push([44.0, 0.85, -12.0]);
+  } else if (locator.buildingId === 'east_rotunda_hall') {
+    indoorPts.push([46.0, 0.75, 22.5]);
+    indoorPts.push([46.0, 0.75, 18.5]);
+  } else if (locator.buildingId === 'sports_gym') {
+    indoorPts.push([19.0, 0.72, -88.5]);
+    indoorPts.push([19.0, 0.72, -93.0]);
   }
 
   let extraMeters = 0;
@@ -536,6 +571,271 @@ export const CAMPUS_LOCATOR_ITEMS: CampusLocatorItem[] = [
     kind: 'facility',
   },
 ];
+
+export const TEACHER_DIRECTORY: TeacherScheduleEntry[] = [
+  {
+    id: 't_kenjaev',
+    nameRu: 'Кенҷаев Ю.',
+    nameTj: 'Кенҷаев Ю.',
+    roleRu: 'Доцент · Заведующий кафедрой',
+    roleTj: 'Дотсент · Мудири кафедра',
+    facultyRu: 'Кафедра таджикского языка и литературы',
+    facultyTj: 'Кафедраи забон ва адабиёти тоҷик',
+    officeBuildingId: 'northeast_main_hall',
+    officeFloor: 3,
+    officeRoom: 'Каб. 312',
+    officeLocatorId: 'loc_tajik_lang',
+    classBuildingId: 'northeast_main_hall',
+    classFloor: 3,
+    classRoom: 'Ауд. 302',
+    classLocatorId: 'loc_b2_302',
+    subjectRu: 'Таджикский язык и деловая риторика',
+    subjectTj: 'Забони тоҷикӣ ва суханварӣ',
+    pairTime: '09:35 – 10:55',
+  },
+  {
+    id: 't_rahimov',
+    nameRu: 'Рахимов А.М.',
+    nameTj: 'Раҳимов А.М.',
+    roleRu: 'Профессор · Право и госуправление',
+    roleTj: 'Профессор · Ҳуқуқ ва идоракунӣ',
+    facultyRu: 'Юридический факультет',
+    facultyTj: 'Факултети ҳуқуқшиносӣ',
+    officeBuildingId: 'rectorate',
+    officeFloor: 3,
+    officeRoom: 'Деканат 305',
+    officeLocatorId: 'loc_law_faculty',
+    classBuildingId: 'rectorate',
+    classFloor: 3,
+    classRoom: 'Ауд. 306',
+    classLocatorId: 'loc_rect_306',
+    subjectRu: 'Конституционное право РТ',
+    subjectTj: 'Ҳуқуқи конститутсионии ҶТ',
+    pairTime: '08:00 – 09:20',
+  },
+  {
+    id: 't_mirzoev',
+    nameRu: 'Мирзоев Д.С.',
+    nameTj: 'Мирзоев Д.С.',
+    roleRu: 'Старший преподаватель · IT и AI',
+    roleTj: 'Омӯзгори калон · IT ва зеҳни сунъӣ',
+    facultyRu: 'Факультет инновационных технологий (ФТИиБ)',
+    facultyTj: 'Факултети технологияҳои инноватсионӣ (ФТИваБ)',
+    officeBuildingId: 'northeast_main_hall',
+    officeFloor: 4,
+    officeRoom: 'Лаб. 402',
+    officeLocatorId: 'loc_b2_lab_assistant',
+    classBuildingId: 'northeast_main_hall',
+    classFloor: 4,
+    classRoom: 'Комп. класс 401',
+    classLocatorId: 'loc_b2_lab1',
+    subjectRu: 'Веб-архитектура и алгоритмы ИИ',
+    subjectTj: 'Меъмории веб ва алгоритмҳои AI',
+    pairTime: '09:35 – 10:55',
+  },
+  {
+    id: 't_karimova',
+    nameRu: 'Каримова М.Ф.',
+    nameTj: 'Каримова М.Ф.',
+    roleRu: 'Доцент · Менеджмент и маркетинг',
+    roleTj: 'Дотсент · Менеҷмент ва маркетинг',
+    facultyRu: 'Факультет бизнеса и управления',
+    facultyTj: 'Факултети бизнес ва идоракунӣ',
+    officeBuildingId: 'rectorate',
+    officeFloor: 5,
+    officeRoom: 'Деканат 503',
+    officeLocatorId: 'loc_business_faculty',
+    classBuildingId: 'rectorate',
+    classFloor: 5,
+    classRoom: 'Ауд. 501',
+    classLocatorId: 'loc_rect_501',
+    subjectRu: 'Стратегический бизнес-менеджмент',
+    subjectTj: 'Менеҷменти стратегии бизнес',
+    pairTime: '11:10 – 12:30',
+  },
+  {
+    id: 't_navruzov',
+    nameRu: 'Наврузов Б.Х.',
+    nameTj: 'Наврӯзов Б.Х.',
+    roleRu: 'Доцент · Финансы и аудит',
+    roleTj: 'Дотсент · Молия ва аудит',
+    facultyRu: 'Факультет финансов и бухучёта',
+    facultyTj: 'Факултети молия ва баҳисобгирӣ',
+    officeBuildingId: 'northeast_main_hall',
+    officeFloor: 2,
+    officeRoom: 'Каф. 203',
+    officeLocatorId: 'loc_b2_203',
+    classBuildingId: 'northeast_main_hall',
+    classFloor: 2,
+    classRoom: 'Ауд. 202',
+    classLocatorId: 'loc_b2_202',
+    subjectRu: 'Цифровой банкинг и налоги',
+    subjectTj: 'Бонкдории рақамӣ ва андоз',
+    pairTime: '09:35 – 10:55',
+  },
+  {
+    id: 't_sultonova',
+    nameRu: 'Султонова З.Р.',
+    nameTj: 'Султонова З.Р.',
+    roleRu: 'Преподаватель · Веб-дизайн (1-31.03.04)',
+    roleTj: 'Омӯзгор · Веб-дизайн (1-31.03.04)',
+    facultyRu: 'Технопарк ДДҲБСТ',
+    facultyTj: 'Парки технологии ДДҲБСТ',
+    officeBuildingId: 'east_rotunda_hall',
+    officeFloor: 1,
+    officeRoom: 'Технопарк · Lab 2',
+    officeLocatorId: 'loc_web_design',
+    classBuildingId: 'northeast_main_hall',
+    classFloor: 4,
+    classRoom: 'Комп. класс 403',
+    classLocatorId: 'loc_b2_lab2',
+    subjectRu: '3D-графика и UX-проектирование',
+    subjectTj: 'Графикаи 3D ва тарроҳии UX',
+    pairTime: '11:10 – 12:30',
+  },
+  {
+    id: 't_boboev',
+    nameRu: 'Бобоев Ш.К.',
+    nameTj: 'Бобоев Ш.К.',
+    roleRu: 'Профессор · Политология',
+    roleTj: 'Профессор · Сиёсатшиносӣ',
+    facultyRu: 'Факультет политологии и международных отношений',
+    facultyTj: 'Факултети сиёсатшиносӣ ва муносибатҳои байналмилалӣ',
+    officeBuildingId: 'rectorate',
+    officeFloor: 7,
+    officeRoom: 'Каф. 703',
+    officeLocatorId: 'loc_rect_703',
+    classBuildingId: 'rectorate',
+    classFloor: 7,
+    classRoom: 'Ауд. 702',
+    classLocatorId: 'loc_masters',
+    subjectRu: 'Мировая политика и дипломатия',
+    subjectTj: 'Сиёсати ҷаҳонӣ ва дипломатия',
+    pairTime: '13:30 – 14:50',
+  },
+  {
+    id: 't_ahmadov',
+    nameRu: 'Ахмадов И.Т.',
+    nameTj: 'Аҳмадов И.Т.',
+    roleRu: 'Доцент · Кибербезопасность',
+    roleTj: 'Дотсент · Амнияти киберӣ',
+    facultyRu: 'Главный корпус · Центр ИКТ',
+    facultyTj: 'Бинои асосӣ · Маркази ТИК',
+    officeBuildingId: 'rectorate',
+    officeFloor: 4,
+    officeRoom: 'Каф. 403',
+    officeLocatorId: 'loc_rect_403',
+    classBuildingId: 'rectorate',
+    classFloor: 4,
+    classRoom: 'Комп. класс 402',
+    classLocatorId: 'loc_rect_computer_lab',
+    subjectRu: 'Защита информационных систем',
+    subjectTj: 'Ҳифзи низомҳои иттилоотӣ',
+    pairTime: '09:35 – 10:55',
+  },
+  {
+    id: 't_sharipov',
+    nameRu: 'Шарипов Ф.Н.',
+    nameTj: 'Шарипов Ф.Н.',
+    roleRu: 'Преподаватель · Иностранные языки',
+    roleTj: 'Омӯзгор · Забонҳои хориҷӣ',
+    facultyRu: '5-й учебный корпус',
+    facultyTj: 'Бинои таълимии 5-ум',
+    officeBuildingId: 'south_stadium_pavilion',
+    officeFloor: 1,
+    officeRoom: 'Каб. 105',
+    officeLocatorId: 'loc_b5_aud',
+    classBuildingId: 'south_stadium_pavilion',
+    classFloor: 2,
+    classRoom: 'Ауд. 201',
+    classLocatorId: 'loc_b5_201',
+    subjectRu: 'Академический английский язык',
+    subjectTj: 'Забони англисии академӣ',
+    pairTime: '08:00 – 09:20',
+  },
+  {
+    id: 't_usmonov',
+    nameRu: 'Усмонов Т.Дж.',
+    nameTj: 'Усмонов Т.Ҷ.',
+    roleRu: 'Старший тренер · Физвоспитание',
+    roleTj: 'Мураббии калон · Тарбияи ҷисмонӣ',
+    facultyRu: 'Спортивный комплекс ДДҲБСТ',
+    facultyTj: 'Маҷмааи варзишии ДДҲБСТ',
+    officeBuildingId: 'sports_gym',
+    officeFloor: 1,
+    officeRoom: 'Тренерская',
+    officeLocatorId: 'loc_sport_dept',
+    classBuildingId: 'sports_gym',
+    classFloor: 1,
+    classRoom: 'Зал мини-футбола',
+    classLocatorId: 'loc_sport_dept',
+    subjectRu: 'Спортивная подготовка и мини-футбол',
+    subjectTj: 'Омодагии варзишӣ ва мини-футбол',
+    pairTime: '15:05 – 16:25',
+  },
+];
+
+export function getTeacherActiveAssignment(
+  teacher: TeacherScheduleEntry,
+  isBreak: boolean
+): {
+  buildingId: string;
+  floor: number;
+  room: string;
+  locatorItem: CampusLocatorItem;
+  statusRu: string;
+  statusTj: string;
+} {
+  const buildingId = isBreak ? teacher.officeBuildingId : teacher.classBuildingId;
+  const floor = isBreak ? teacher.officeFloor : teacher.classFloor;
+  const room = isBreak ? teacher.officeRoom : teacher.classRoom;
+  const locatorId = isBreak ? teacher.officeLocatorId : teacher.classLocatorId;
+  const statusRu = isBreak
+    ? `На перемене: на кафедре (${room})`
+    : `Ведёт пару: ${teacher.subjectRu} (${room})`;
+  const statusTj = isBreak
+    ? `Дар танаффус: дар кафедра (${room})`
+    : `Дарс мегузаронад: ${teacher.subjectTj} (${room})`;
+
+  const existing = CAMPUS_LOCATOR_ITEMS.find((item) => item.id === locatorId);
+  const locatorItem: CampusLocatorItem = existing
+    ? {
+        ...existing,
+        buildingId,
+        floorNum: floor,
+        floorRu: `${floor}-й этаж`,
+        floorTj: `Ошёнаи ${floor}-ум`,
+        room,
+        titleRu: `${teacher.nameRu} · ${room}`,
+        titleTj: `${teacher.nameTj} · ${room}`,
+        personRu: statusRu,
+        personTj: statusTj,
+      }
+    : {
+        id: locatorId,
+        buildingId,
+        floorRu: `${floor}-й этаж`,
+        floorTj: `Ошёнаи ${floor}-ум`,
+        floorNum: floor,
+        room,
+        titleRu: `${teacher.nameRu} · ${room}`,
+        titleTj: `${teacher.nameTj} · ${room}`,
+        personRu: statusRu,
+        personTj: statusTj,
+        hoursRu: teacher.pairTime,
+        hoursTj: teacher.pairTime,
+        kind: 'department',
+      };
+
+  return {
+    buildingId,
+    floor,
+    room,
+    locatorItem,
+    statusRu,
+    statusTj,
+  };
+}
 
 /**
  * Identify the user's current campus zone or building interior from site-local [sx, sz].

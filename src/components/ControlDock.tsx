@@ -23,6 +23,7 @@ import { formatTimeHours } from '../data/campusSchedule';
 import type {
   AppLanguage,
   CameraPresetId,
+  CampusScheduleMode,
   LayerVisibility,
   LightingMode,
   NavigationMode,
@@ -42,6 +43,8 @@ interface ControlDockProps {
   onToggleXrayMode: () => void;
   lightingMode: LightingMode;
   timeOfDay: number;
+  scheduleMode: CampusScheduleMode;
+  onChangeScheduleMode: (mode: CampusScheduleMode) => void;
   onSelectLighting: (mode: LightingMode) => void;
   onChangeTimeOfDay: (hours: number) => void;
   layers: LayerVisibility;
@@ -62,6 +65,8 @@ export const ControlDock: React.FC<ControlDockProps> = ({
   onToggleXrayMode,
   lightingMode,
   timeOfDay,
+  scheduleMode,
+  onChangeScheduleMode,
   onSelectLighting,
   onChangeTimeOfDay,
   layers,
@@ -69,6 +74,16 @@ export const ControlDock: React.FC<ControlDockProps> = ({
 }) => {
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const isRu = lang === 'ru';
+
+  const scheduleOptions: Array<{
+    id: CampusScheduleMode;
+    labelRu: string;
+    labelTj: string;
+  }> = [
+    { id: 'auto', labelRu: 'Авто', labelTj: 'Авто' },
+    { id: 'break', labelRu: 'Перемена', labelTj: 'Танаффус' },
+    { id: 'class', labelRu: 'Пара', labelTj: 'Дарс' },
+  ];
 
   const lightingPresets: Array<{
     id: LightingMode;
@@ -161,6 +176,31 @@ export const ControlDock: React.FC<ControlDockProps> = ({
             <span className="px-2 py-0.5 rounded bg-slate-950 border border-white/15 text-[11px] font-semibold text-amber-300 font-mono-tabular">
               {formatTimeHours(timeOfDay)}
             </span>
+          </div>
+
+          {/* Mobile Schedule Mode Toggle (Авто / Перемена / Пара) */}
+          <div className="flex items-center gap-1">
+            {scheduleOptions.map((opt) => {
+              const active = scheduleMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onChangeScheduleMode(opt.id)}
+                  className={`flex-1 py-1 rounded text-[11px] font-semibold whitespace-nowrap cursor-pointer ${
+                    active
+                      ? opt.id === 'break'
+                        ? 'bg-amber-500 text-slate-950'
+                        : opt.id === 'class'
+                          ? 'bg-emerald-500 text-slate-950'
+                          : 'bg-sky-500 text-slate-950'
+                      : 'bg-slate-900/90 border border-white/10 text-slate-300'
+                  }`}
+                >
+                  {isRu ? opt.labelRu : opt.labelTj}
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
@@ -522,6 +562,32 @@ export const ControlDock: React.FC<ControlDockProps> = ({
               <span className="px-2 py-0.5 rounded bg-slate-950 border border-white/15 text-[11px] font-semibold text-amber-300 font-mono-tabular whitespace-nowrap">
                 {formatTimeHours(timeOfDay)}
               </span>
+            </div>
+
+            <div className="h-5 w-px bg-white/15" />
+
+            <div className="flex items-center gap-0.5 bg-slate-950/75 p-0.5 rounded-md border border-white/10">
+              {scheduleOptions.map((opt) => {
+                const active = scheduleMode === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onChangeScheduleMode(opt.id)}
+                    className={`px-2 py-0.5 rounded text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      active
+                        ? opt.id === 'break'
+                          ? 'bg-amber-500 text-slate-950'
+                          : opt.id === 'class'
+                            ? 'bg-emerald-500 text-slate-950'
+                            : 'bg-sky-500 text-slate-950'
+                        : 'text-slate-300 hover:text-white hover:bg-white/10'
+                    }`}
+                  >
+                    {isRu ? opt.labelRu : opt.labelTj}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

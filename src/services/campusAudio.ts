@@ -7,8 +7,14 @@ class CampusSoundEngine {
   private masterGain: GainNode | null = null;
   private breezeGain: GainNode | null = null;
   private fountainGain: GainNode | null = null;
+  private murmurGain: GainNode | null = null;
+  private conferenceGain: GainNode | null = null;
+  private stadiumGain: GainNode | null = null;
   private enabled = false;
   private curHour = 10.5;
+  private curConferenceProx = 0;
+  private curStadiumProx = 0;
+  private curCampusOpen = true;
   private ambientTimer: number | null = null;
   private lastStepTime = 0;
 
@@ -37,19 +43,50 @@ class CampusSoundEngine {
     }
   }
 
-  public updateEnvironment(timeHours: number, fountainProximity: number): void {
+  public updateEnvironment(
+    timeHours: number,
+    fountainProximity: number,
+    conferenceProximity = 0,
+    stadiumProximity = 0,
+    isCampusOpen = true,
+    isBreakMode = false
+  ): void {
     this.curHour = timeHours;
-    if (!this.enabled || !this.ctx || !this.breezeGain || !this.fountainGain) {
+    this.curConferenceProx = Math.max(0, Math.min(1, conferenceProximity));
+    this.curStadiumProx = Math.max(0, Math.min(1, stadiumProximity));
+    this.curCampusOpen = isCampusOpen;
+
+    if (
+      !this.enabled ||
+      !this.ctx ||
+      !this.breezeGain ||
+      !this.fountainGain ||
+      !this.murmurGain ||
+      !this.conferenceGain ||
+      !this.stadiumGain
+    ) {
       return;
     }
+
     const now = this.ctx.currentTime;
     const isDayBreeze = timeHours >= 6.5 && timeHours < 19.5;
-    const targetBreeze = isDayBreeze ? 0.055 : 0.022;
-    const clampedProx = Math.max(0, Math.min(1, fountainProximity));
-    const targetFountain = clampedProx * clampedProx * 0.22;
+    const targetBreeze = isDayBreeze ? 0.05 : 0.022;
+    const clampedFountain = Math.max(0, Math.min(1, fountainProximity));
+    const targetFountain = clampedFountain * clampedFountain * 0.22;
+
+    const targetMurmur = isCampusOpen ? (isBreakMode ? 0.042 : 0.018) : 0.0001;
+    const targetConf = isCampusOpen
+      ? this.curConferenceProx * this.curConferenceProx * 0.09
+      : 0.0001;
+    const targetStadium = isCampusOpen
+      ? this.curStadiumProx * this.curStadiumProx * 0.11
+      : 0.0001;
 
     this.breezeGain.gain.setTargetAtTime(targetBreeze, now, 0.35);
     this.fountainGain.gain.setTargetAtTime(targetFountain, now, 0.2);
+    this.murmurGain.gain.setTargetAtTime(targetMurmur, now, 0.4);
+    this.conferenceGain.gain.setTargetAtTime(targetConf, now, 0.25);
+    this.stadiumGain.gain.setTargetAtTime(targetStadium, now, 0.25);
   }
 
   public triggerFootstep(isRunning: boolean): void {
@@ -95,56 +132,52 @@ class CampusSoundEngine {
       master.connect(ctx.destination);
       this.masterGain = master;
 
-      // Create 2-second seamless noise buffer
       const bufferSize = ctx.sampleRate * 2;
       const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
       const data = noiseBuffer.getChannelData(0);
       let lastOut = 0;
       for (let i = 0; i < bufferSize; i++) {
         const white = Math.random() * 2 - 1;
-        // Soft pink/brown tilt
         data[i] = (lastOut + 0.05 * white) / 1.05;
         lastOut = data[i];
         data[i] *= 2.4;
       }
 
-      // 1. Daytime Gentle Breeze Node
-      const breezeSrc = ctx.createBufferSource();
-      breezeSrc.buffer = noiseBuffer;
-      breezeSrc.loop = true;
+      const createFilteredBed = (
+        type: BiquadFilterType,
+        freq: number,
+        q: number,
+        initialGain: number
+      ): GainNode => {
+        const src = ctx.createBufferSource();
+        src.buffer = noiseBuffer;
+        src.loop = true;
 
-      const breezeFilter = ctx.createBiquadFilter();
-      breezeFilter.type = 'lowpass';
-      breezeFilter.frequency.value = 440;
-      breezeFilter.Q.value = 0.7;
+        const filter = ctx.createBiquadFilter();
+        filter.type = type;
+        filter.frequency.value = freq;
+        filter.Q.value = q;
 
-      const breezeGain = ctx.createGain();
-      breezeGain.gain.value = 0.045;
+        const gain = ctx.createGain();
+        gain.gain.value = initialGain;
 
-      breezeSrc.connect(breezeFilter);
-      breezeFilter.connect(breezeGain);
-      breezeGain.connect(master);
-      breezeSrc.start();
-      this.breezeGain = breezeGain;
+        src.connect(filter);
+        filter.connect(gain);
+        gain.connect(master);
+        src.start();
+        return gain;
+      };
 
-      // 2. Water Fountain Splash Node (modulated by distance)
-      const fountainSrc = ctx.createBufferSource();
-      fountainSrc.buffer = noiseBuffer;
-      fountainSrc.loop = true;
-
-      const fountainFilter = ctx.createBiquadFilter();
-      fountainFilter.type = 'bandpass';
-      fountainFilter.frequency.value = 1150;
-      fountainFilter.Q.value = 0.75;
-
-      const fountainGain = ctx.createGain();
-      fountainGain.gain.value = 0.0;
-
-      fountainSrc.connect(fountainFilter);
-      fountainFilter.connect(fountainGain);
-      fountainGain.connect(master);
-      fountainSrc.start();
-      this.fountainGain = fountainGain;
+      // 1. Daytime Gentle Breeze
+      this.breezeGain = createFilteredBed('lowpass', 440, 0.7, 0.045);
+      // 2. Water Fountain Splash
+      this.fountainGain = createFilteredBed('bandpass', 1150, 0.75, 0.0);
+      // 3. Daytime Campus Student Murmur
+      this.murmurGain = createFilteredBed('bandpass', 620, 1.1, 0.0);
+      // 4. Rectorate F6 Conference Hall Room Tone
+      this.conferenceGain = createFilteredBed('bandpass', 480, 1.4, 0.0);
+      // 5. Stadium & Sports Hall Crowd Bed
+      this.stadiumGain = createFilteredBed('bandpass', 880, 0.9, 0.0);
     } catch {
       // Ignore Web Audio restriction errors
     }
@@ -155,6 +188,19 @@ class CampusSoundEngine {
     const scheduleNext = () => {
       if (!this.enabled) return;
       const isNightCrickets = this.curHour >= 19.5 || this.curHour < 6.5;
+
+      if (this.curCampusOpen && this.curStadiumProx > 0.2 && !isNightCrickets) {
+        if (Math.random() > 0.45) {
+          this.playRefereeWhistle(this.curStadiumProx);
+        } else {
+          this.playBallKick(this.curStadiumProx);
+        }
+      }
+
+      if (this.curCampusOpen && this.curConferenceProx > 0.25 && !isNightCrickets) {
+        this.playConferenceCadence(this.curConferenceProx);
+      }
+
       if (isNightCrickets) {
         this.playCricketPulse();
         this.ambientTimer = window.setTimeout(
@@ -165,11 +211,11 @@ class CampusSoundEngine {
         this.playDistantBird();
         this.ambientTimer = window.setTimeout(
           scheduleNext,
-          2600 + Math.random() * 4200
+          2200 + Math.random() * 3200
         );
       }
     };
-    this.ambientTimer = window.setTimeout(scheduleNext, 900);
+    this.ambientTimer = window.setTimeout(scheduleNext, 850);
   }
 
   private stopAmbientScheduler(): void {
@@ -177,6 +223,63 @@ class CampusSoundEngine {
       window.clearTimeout(this.ambientTimer);
       this.ambientTimer = null;
     }
+  }
+
+  private playRefereeWhistle(prox: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const vol = Math.min(0.036, 0.038 * prox);
+    for (const freq of [2840, 3060]) {
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      osc.frequency.linearRampToValueAtTime(freq + 90, now + 0.08);
+      osc.frequency.linearRampToValueAtTime(freq - 40, now + 0.24);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(vol, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 0.28);
+    }
+  }
+
+  private playBallKick(prox: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(120, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.09);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.055 * prox, now + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  }
+
+  private playConferenceCadence(prox: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    const base = 155 + Math.random() * 45;
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.linearRampToValueAtTime(base + 28, now + 0.24);
+    osc.frequency.linearRampToValueAtTime(base - 14, now + 0.55);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.018 * prox, now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.6);
+    osc.connect(gain);
+    gain.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.62);
   }
 
   private playDistantBird(): void {
@@ -198,7 +301,7 @@ class CampusSoundEngine {
       osc.frequency.exponentialRampToValueAtTime(baseFreq - 120, start + 0.11);
 
       gain.gain.setValueAtTime(0.0001, start);
-      gain.gain.linearRampToValueAtTime(0.018, start + 0.02);
+      gain.gain.linearRampToValueAtTime(0.016, start + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.115);
 
       osc.connect(gain);

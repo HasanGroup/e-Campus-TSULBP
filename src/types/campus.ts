@@ -102,6 +102,8 @@ export interface RouteLiveProgress {
   arrived: boolean;
 }
 
+export type CampusScheduleMode = 'auto' | 'break' | 'class';
+
 export interface CampusScheduleStatus {
   timeHours: number;
   formattedTime: string;
@@ -114,6 +116,27 @@ export interface CampusScheduleStatus {
   isNight: boolean;
   isBreak: boolean;
   occupancyPct: number;
+}
+
+export interface TeacherScheduleEntry {
+  id: string;
+  nameRu: string;
+  nameTj: string;
+  roleRu: string;
+  roleTj: string;
+  facultyRu: string;
+  facultyTj: string;
+  officeBuildingId: string;
+  officeFloor: number;
+  officeRoom: string;
+  officeLocatorId: string;
+  classBuildingId: string;
+  classFloor: number;
+  classRoom: string;
+  classLocatorId: string;
+  subjectRu: string;
+  subjectTj: string;
+  pairTime: string;
 }
 
 export interface CampusBuildingMeta {

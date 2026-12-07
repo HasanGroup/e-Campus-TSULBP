@@ -29,6 +29,10 @@ import {
   buildSpatialHash,
 } from './campusCollision';
 import {
+  type CampusSimulationRuntime,
+  buildCampusSimulation,
+} from './campusSimulation';
+import {
   TextureRegistry,
   createArchitecturalBaseTexture,
   createAsphaltTexture,
@@ -36,12 +40,14 @@ import {
   createBlueBannerTexture,
   createBuildingSignTexture,
   createCrosswalkTexture,
+  createEmblemCrestTexture,
   createFacadeTextures,
   createGateOrnamentTexture,
   createGoalNetTexture,
   createNoticeboardTexture,
   createPavingTileTexture,
   createPoolMosaicTexture,
+  createPortalPlaqueTexture,
   createRectorateSignTexture,
   createRoofTileTexture,
   createRunningTrackRibbonTexture,
@@ -49,6 +55,7 @@ import {
   createStuccoWallTexture,
   createTajikistanFlagTexture,
   createTurfTexture,
+  createUniversityFlagTexture,
 } from './textures';
 
 export interface PedestrianActor {
@@ -101,6 +108,7 @@ export interface CampusBuildArtifacts {
   interactableMeshes: THREE.Object3D[];
   elevators: ElevatorShaftRuntime[];
   indoorCharacters: THREE.Group[];
+  simulation: CampusSimulationRuntime;
   xrayGroup: THREE.Group;
   setXrayMode: (enabled: boolean) => void;
   setFloorCutaway: (selectedFloor: FloorSelection, cutawayEnabled: boolean) => void;
@@ -1019,7 +1027,120 @@ export function buildCampusArchitecture(
     }
   }
 
-  // Rooftop parapet + red Tajik signage board + blue facade banner (attached to rectorateRoof later)
+  // Grand Central Eastern-Classical Arched Entrance Portal (x = 0, z = +9.2, leaving right entrance x = +20.5 clear)
+  const portalArchMesh = new THREE.Mesh(
+    trackGeo(createArchSpanGeometry(11.4, 7.6, 3.25, 3.55, 1.75)),
+    stoneWhiteMat
+  );
+  portalArchMesh.position.set(0, 0.9, 9.85);
+  portalArchMesh.castShadow = true;
+  rectorateGroup.add(portalArchMesh);
+
+  const portalBackingDoor = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(6.6, 6.7, 0.35)),
+    interiorKit.darkWoodMat
+  );
+  portalBackingDoor.position.set(0, 4.25, 9.22);
+  rectorateGroup.add(portalBackingDoor);
+
+  const portalTransomGlass = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(5.6, 2.2, 0.42)),
+    glassCyanMat
+  );
+  portalTransomGlass.position.set(0, 5.65, 9.26);
+  rectorateGroup.add(portalTransomGlass);
+
+  const portalPlaqueMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: createPortalPlaqueTexture(registry, maxAnisotropy),
+      roughness: 0.38,
+      metalness: 0.14,
+    })
+  );
+  const portalEntablature = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(12.2, 1.35, 2.2)),
+    [
+      stoneWhiteMat,
+      stoneWhiteMat,
+      stoneWhiteMat,
+      stoneWhiteMat,
+      portalPlaqueMat,
+      stoneWhiteMat,
+    ]
+  );
+  portalEntablature.position.set(0, 9.15, 9.95);
+  portalEntablature.castShadow = true;
+  rectorateGroup.add(portalEntablature);
+
+  const portalPediment = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(12.8, 0.48, 2.55)),
+    stoneWhiteMat
+  );
+  portalPediment.position.set(0, 10.02, 10.0);
+  rectorateGroup.add(portalPediment);
+
+  const crestMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: createEmblemCrestTexture(registry, maxAnisotropy),
+      roughness: 0.32,
+      metalness: 0.35,
+    })
+  );
+  const crestMedallion = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.95, 0.95, 0.18, 24)),
+    crestMat
+  );
+  crestMedallion.rotation.x = Math.PI * 0.5;
+  crestMedallion.position.set(0, 7.6, 10.76);
+  rectorateGroup.add(crestMedallion);
+
+  for (const colX of [-5.2, -3.95, 3.95, 5.2]) {
+    const colBase = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.95, 0.65, 0.95)),
+      travertinePlinthMat
+    );
+    colBase.position.set(colX, 1.22, 10.78);
+    rectorateGroup.add(colBase);
+
+    const colShaft = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.28, 0.34, 6.45, 14)),
+      stoneWhiteMat
+    );
+    colShaft.position.set(colX, 4.75, 10.78);
+    colShaft.castShadow = true;
+    rectorateGroup.add(colShaft);
+
+    const colCap = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.46, 0.3, 0.48, 12)),
+      goldAccentMat
+    );
+    colCap.position.set(colX, 8.2, 10.78);
+    rectorateGroup.add(colCap);
+  }
+
+  for (let s = 0; s < 4; s++) {
+    const step = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(11.6, 0.22, 0.72 + s * 0.45)),
+      travertinePlinthMat
+    );
+    step.position.set(0, 0.11 + (3 - s) * 0.2, 10.8 + s * 0.45);
+    rectorateGroup.add(step);
+  }
+  addColliderCenter(spatial, -86, 20 + 10.4, 12.0, 2.5, 0, 9.5);
+
+  // Classical vertical corner pilasters on Rectorate
+  for (const cx of [-25.9, 25.9]) {
+    for (const cz of [-9.12, 9.12]) {
+      const cPil = new THREE.Mesh(
+        trackGeo(new THREE.BoxGeometry(0.95, 24.4, 0.65)),
+        stoneWhiteMat
+      );
+      cPil.position.set(cx, 13.0, cz);
+      rectorateGroup.add(cPil);
+    }
+  }
+
+  // Rooftop parapet + red Tajik signage board + blue facade banner + Classical Dome & Turret Cupola
   const rectRoofAttachments = new THREE.Group();
   const parapet = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(50.5, 2.2, 1.1)),
@@ -1035,6 +1156,87 @@ export function buildCampusArchitecture(
   );
   backParapet.position.set(0, 25.35, -8.4);
   rectRoofAttachments.add(backParapet);
+
+  // Central Architectural Dome + Ornamental Lantern Turret (купол и башенка)
+  const domePlinth = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(11.6, 0.7, 10.4)),
+    stoneWhiteMat
+  );
+  domePlinth.position.set(0, 25.4, 0.2);
+  rectRoofAttachments.add(domePlinth);
+
+  const domeDrum = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(4.35, 4.65, 2.2, 16)),
+    travertineBeigeMat
+  );
+  domeDrum.position.set(0, 26.8, 0.2);
+  domeDrum.castShadow = true;
+  rectRoofAttachments.add(domeDrum);
+
+  const domeCornice = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(4.7, 4.45, 0.35, 16)),
+    stoneWhiteMat
+  );
+  domeCornice.position.set(0, 27.95, 0.2);
+  rectRoofAttachments.add(domeCornice);
+
+  for (let a = 0; a < 12; a++) {
+    const ang = (a / 12) * Math.PI * 2;
+    const pil = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.28, 1.85, 0.36)),
+      stoneWhiteMat
+    );
+    pil.position.set(Math.cos(ang) * 4.45, 26.8, 0.2 + Math.sin(ang) * 4.45);
+    pil.rotation.y = -ang;
+    rectRoofAttachments.add(pil);
+  }
+
+  const domeShellMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xd4a648,
+      roughness: 0.34,
+      metalness: 0.42,
+    })
+  );
+  const mainDome = new THREE.Mesh(
+    trackGeo(new THREE.SphereGeometry(4.25, 24, 14, 0, Math.PI * 2, 0, Math.PI * 0.5)),
+    domeShellMat
+  );
+  mainDome.scale.set(1, 0.92, 1);
+  mainDome.position.set(0, 28.05, 0.2);
+  mainDome.castShadow = true;
+  rectRoofAttachments.add(mainDome);
+
+  // Ornamental Turret / Lantern Cupola on top of Dome
+  const turretDrum = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(1.15, 1.32, 1.85, 8)),
+    stoneWhiteMat
+  );
+  turretDrum.position.set(0, 32.35, 0.2);
+  turretDrum.castShadow = true;
+  rectRoofAttachments.add(turretDrum);
+
+  const turretCap = new THREE.Mesh(
+    trackGeo(new THREE.ConeGeometry(1.38, 1.65, 8)),
+    domeShellMat
+  );
+  turretCap.position.set(0, 34.05, 0.2);
+  turretCap.castShadow = true;
+  rectRoofAttachments.add(turretCap);
+
+  const turretSpire = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.05, 0.11, 1.4, 8)),
+    goldAccentMat
+  );
+  turretSpire.position.set(0, 35.4, 0.2);
+  rectRoofAttachments.add(turretSpire);
+
+  const turretFinial = new THREE.Mesh(
+    trackGeo(new THREE.SphereGeometry(0.24, 10, 10)),
+    goldAccentMat
+  );
+  turretFinial.position.set(0, 36.15, 0.2);
+  rectRoofAttachments.add(turretFinial);
 
   const signMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -1106,7 +1308,10 @@ export function buildCampusArchitecture(
     rectorateGroup.add(step);
   }
 
-  // Rooftop flagpole & waving Tajikistan flag
+  const tajikFlagTex = createTajikistanFlagTexture(registry, maxAnisotropy);
+  const univFlagTex = createUniversityFlagTexture(registry, maxAnisotropy);
+
+  // Rooftop & Plaza Flagpoles (Tajikistan State Flag + TSULBP University Flag)
   const createFlagAssembly = (
     parent: THREE.Group,
     px: number,
@@ -1114,7 +1319,8 @@ export function buildCampusArchitecture(
     pz: number,
     poleH: number,
     flagW: number,
-    flagH: number
+    flagH: number,
+    kind: 'tajikistan' | 'university' = 'tajikistan'
   ) => {
     const pole = new THREE.Mesh(
       trackGeo(new THREE.CylinderGeometry(0.08, 0.14, poleH, 10)),
@@ -1135,7 +1341,7 @@ export function buildCampusArchitecture(
     const basePos = Float32Array.from(fGeo.attributes.position.array as Float32Array);
     const fMat = trackMat(
       new THREE.MeshStandardMaterial({
-        map: createTajikistanFlagTexture(registry, maxAnisotropy),
+        map: kind === 'university' ? univFlagTex : tajikFlagTex,
         roughness: 0.58,
         metalness: 0.04,
         side: THREE.DoubleSide,
@@ -1148,7 +1354,8 @@ export function buildCampusArchitecture(
     flagMeshes.push({ mesh: fMesh, basePositions: basePos, width: flagW });
   };
 
-  createFlagAssembly(rectRoofAttachments, 0, 25.3, 8.2, 11.4, 7.2, 3.6);
+  createFlagAssembly(rectRoofAttachments, -12.5, 25.3, 8.2, 9.6, 5.8, 2.9, 'tajikistan');
+  createFlagAssembly(rectRoofAttachments, 12.5, 25.3, 8.2, 9.6, 5.8, 2.9, 'university');
   rectorateGroup.add(rectRoofAttachments);
 
   campusSiteGroup.add(rectorateGroup);
@@ -1451,8 +1658,8 @@ export function buildCampusArchitecture(
     addColliderCenter(spatial, -76 + mid, 98, len, 0.8, 0, 4);
   }
 
-  createFlagAssembly(gateGroup, -15.5, 0, 3.2, 8.2, 4.0, 2.0);
-  createFlagAssembly(gateGroup, 15.5, 0, 3.2, 8.2, 4.0, 2.0);
+  createFlagAssembly(gateGroup, -15.5, 0, 3.2, 8.6, 4.2, 2.1, 'tajikistan');
+  createFlagAssembly(gateGroup, 15.5, 0, 3.2, 8.6, 4.2, 2.1, 'university');
 
   // Zebra crosswalks on Tashkent Avenue (at Main Gate & Promenade)
   const crosswalkMat = trackMat(
@@ -3204,6 +3411,68 @@ export function buildCampusArchitecture(
   });
   campusSiteGroup.add(bSeats, bBacks, bLegs, bins);
 
+  // Student Rest Gazebo (Беседка) in Inner Courtyard Plaza (-33, 0, 50)
+  const gazeboGroup = new THREE.Group();
+  gazeboGroup.position.set(-33, 0, 50);
+  const gazBase = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(3.45, 3.65, 0.28, 8)),
+    travertinePlinthMat
+  );
+  gazBase.position.y = 0.14;
+  gazBase.receiveShadow = true;
+  gazeboGroup.add(gazBase);
+
+  const gazDeck = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(3.15, 3.15, 0.08, 8)),
+    bruschatkaWalkMat
+  );
+  gazDeck.position.y = 0.3;
+  gazDeck.receiveShadow = true;
+  gazeboGroup.add(gazDeck);
+
+  const gazBenchRing = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(2.35, 2.35, 0.42, 8, 1, true)),
+    benchWoodMat
+  );
+  gazBenchRing.position.y = 0.56;
+  gazeboGroup.add(gazBenchRing);
+
+  for (let i = 0; i < 8; i++) {
+    const ang = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    const gx = Math.cos(ang) * 2.85;
+    const gz = Math.sin(ang) * 2.85;
+    const gPost = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.11, 0.14, 3.05, 8)),
+      stoneWhiteMat
+    );
+    gPost.position.set(gx, 1.82, gz);
+    gPost.castShadow = !isSoftwareGl;
+    gazeboGroup.add(gPost);
+  }
+  const gazEave = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(3.4, 3.4, 0.24, 8)),
+    stoneWhiteMat
+  );
+  gazEave.position.y = 3.42;
+  gazeboGroup.add(gazEave);
+
+  const gazRoof = new THREE.Mesh(
+    trackGeo(new THREE.ConeGeometry(3.95, 1.75, 8)),
+    redRoofMat
+  );
+  gazRoof.position.y = 4.42;
+  gazRoof.castShadow = !isSoftwareGl;
+  gazeboGroup.add(gazRoof);
+
+  const gazFinial = new THREE.Mesh(
+    trackGeo(new THREE.SphereGeometry(0.22, 10, 10)),
+    goldAccentMat
+  );
+  gazFinial.position.y = 5.38;
+  gazeboGroup.add(gazFinial);
+  campusSiteGroup.add(gazeboGroup);
+  addColliderCenter(spatial, -33, 50, 6.2, 6.2, 0, 4.5);
+
   // Flowerbeds
   const steleSiteCenter: [number, number] = [162, 117.5];
   const flowerList: Array<[number, number, number, number]> = [
@@ -3212,6 +3481,10 @@ export function buildCampusArchitecture(
     [3.8, 92, 0.08, 1.0],
     [18.2, 92, 0.08, 1.0],
     [-62, 36, 0.08, 1.0],
+    [-28, 50, 0.08, 0.92],
+    [-38, 50, 0.08, 0.92],
+    [32, 102, 0.08, 1.0],
+    [46, 102, 0.08, 1.0],
   ];
   for (let a = 0; a < 8; a++) {
     const ang = (a / 8) * Math.PI * 2;
@@ -3770,6 +4043,39 @@ export function buildCampusArchitecture(
     createSleekCar(-135, 113.8, -1, 14.1, 2),
   ];
 
+  // Dedicated Tashkent Avenue Campus Parking Zone (east of main promenade fence, x: 64..108, z: 92..104)
+  const parkingLot = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(44, 0.1, 12.5)),
+    asphaltMat
+  );
+  parkingLot.position.set(86, 0.05, 98.2);
+  parkingLot.receiveShadow = true;
+  campusSiteGroup.add(parkingLot);
+
+  const bayLineMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.7 })
+  );
+  for (let bx = 66.5; bx <= 105.5; bx += 5.5) {
+    const line = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.18, 0.03, 5.4)),
+      bayLineMat
+    );
+    line.position.set(bx, 0.11, 97.6);
+    campusSiteGroup.add(line);
+  }
+  const parkedPositions: Array<[number, number]> = [
+    [69.25, 0],
+    [74.75, 1],
+    [85.75, 5],
+    [91.25, 2],
+    [102.25, 4],
+  ];
+  for (const [px, pIdx] of parkedPositions) {
+    const parked = createSleekCar(px, 97.5, 1, 0, pIdx);
+    parked.group.rotation.y = Math.PI * 0.5;
+    addColliderCenter(spatial, px, 97.5, 2.2, 4.6, 0, 1.8);
+  }
+
   // =========================================================================
   // 17. HOLOGRAPHIC X-RAY / BLUEPRINT CAD SCAN OVERLAY (Multi-Story Cutaway)
   // =========================================================================
@@ -4106,6 +4412,16 @@ export function buildCampusArchitecture(
     }
   };
 
+  const simulation = buildCampusSimulation({
+    campusSiteGroup,
+    rectorateFloors: multiStory.rectorateFloors,
+    building2Floors: multiStory.building2Floors,
+    fifthF2Group: fifthUpper.f2Slice.interiorGroup,
+    interiorGroupsByBuilding: interiorExtras.interiorGroupsByBuilding,
+    trackGeo,
+    trackMat,
+  });
+
   // Pre-build 5m Spatial Hash Collision Grid & enforce Frustum Culling across all scene meshes
   buildSpatialHash(spatial);
   campusRoot.traverse((obj) => {
@@ -4139,6 +4455,7 @@ export function buildCampusArchitecture(
     interactableMeshes: allInteractableMeshes,
     elevators: multiStory.elevators,
     indoorCharacters: multiStory.indoorCharacters,
+    simulation,
     xrayGroup,
     setXrayMode,
     setFloorCutaway,

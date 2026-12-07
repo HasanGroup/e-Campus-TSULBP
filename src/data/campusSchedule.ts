@@ -1,4 +1,8 @@
-import type { CampusScheduleStatus, LightingMode } from '../types/campus';
+import type {
+  CampusScheduleMode,
+  CampusScheduleStatus,
+  LightingMode,
+} from '../types/campus';
 
 export const LIGHTING_MODE_HOURS: Record<LightingMode, number> = {
   morning: 8.0,
@@ -27,8 +31,44 @@ export function formatTimeHours(hours: number): string {
 }
 
 export function getCampusScheduleStatus(
-  timeHours: number
+  timeHours: number,
+  scheduleMode: CampusScheduleMode = 'auto'
 ): CampusScheduleStatus {
+  const base = computeBaseScheduleStatus(timeHours);
+  if (base.isNight || scheduleMode === 'auto') {
+    return base;
+  }
+  if (scheduleMode === 'break') {
+    return {
+      ...base,
+      isCampusOpen: true,
+      isBreak: true,
+      occupancyPct: Math.max(base.occupancyPct, 88),
+      labelRu: base.isBreak ? base.labelRu : 'Перемена · Переход между парами',
+      labelTj: base.isBreak ? base.labelTj : 'Танаффус · Гузариш байни дарсҳо',
+      subLabelRu: 'Дворы и коридоры оживлены · Преподаватели на кафедрах',
+      subLabelTj: 'Саҳн ва долонҳо зиндаанд · Омӯзгорон дар кафедраҳо',
+    };
+  }
+  return {
+    ...base,
+    isCampusOpen: true,
+    isBreak: false,
+    occupancyPct: Math.max(base.occupancyPct, 94),
+    labelRu:
+      !base.isBreak && base.phaseId.startsWith('pair_')
+        ? base.labelRu
+        : 'Идёт пара · Занятия в аудиториях',
+    labelTj:
+      !base.isBreak && base.phaseId.startsWith('pair_')
+        ? base.labelTj
+        : 'Дарс рафта истодааст · Машғулият',
+    subLabelRu: 'Лекции, лаборатории и конференц-зал заполнены',
+    subLabelTj: 'Лексияҳо, лабораторияҳо ва маҷлисгоҳ пуранд',
+  };
+}
+
+function computeBaseScheduleStatus(timeHours: number): CampusScheduleStatus {
   const formattedTime = formatTimeHours(timeHours);
 
   if (timeHours < 7.5) {

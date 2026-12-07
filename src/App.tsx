@@ -62,6 +62,7 @@ import type {
   CameraPresetId,
   CampusBuildingMeta,
   CampusLocatorItem,
+  CampusScheduleMode,
   DoorPlaqueInfo,
   ElevatorHudState,
   FloorSelection,
@@ -128,6 +129,7 @@ export default function App() {
   const [isTouchDevice, setIsTouchDevice] = useState(false);
 
   const [timeOfDay, setTimeOfDay] = useState<number>(10.5);
+  const [scheduleMode, setScheduleMode] = useState<CampusScheduleMode>('auto');
   const [navigationMode, setNavigationMode] = useState<NavigationMode>('orbit');
   const [autoTourActive, setAutoTourActive] = useState(false);
   const [tourStopIndex, setTourStopIndex] = useState(0);
@@ -167,9 +169,8 @@ export default function App() {
   // Smart Campus Navigator & Live Turn-by-Turn Route State
   const [navPanelOpen, setNavPanelOpen] = useState(false);
   const [navPanelTab, setNavPanelTab] = useState<'locator' | 'route'>('locator');
-  const [selectedLocatorId, setSelectedLocatorId] = useState<string | null>(
-    null
-  );
+  const [selectedLocatorItem, setSelectedLocatorItem] =
+    useState<CampusLocatorItem | null>(null);
   const [routeFromId, setRouteFromId] = useState<string>('main_gate');
   const [routeToId, setRouteToId] = useState<string | null>(null);
   const [routeProgress, setRouteProgress] =
@@ -231,8 +232,8 @@ export default function App() {
     [timeOfDay]
   );
   const scheduleStatus = useMemo(
-    () => getCampusScheduleStatus(timeOfDay),
-    [timeOfDay]
+    () => getCampusScheduleStatus(timeOfDay, scheduleMode),
+    [timeOfDay, scheduleMode]
   );
 
   // Detect touch / mobile capability for virtual dual-thumb joysticks
@@ -289,7 +290,7 @@ export default function App() {
     if (locParam) {
       const loc = CAMPUS_LOCATOR_ITEMS.find((i) => i.id === locParam);
       if (loc) {
-        setSelectedLocatorId(loc.id);
+        setSelectedLocatorItem(loc);
         setRouteFromId('main_gate');
         setRouteToId(loc.buildingId);
         setNavPanelTab('locator');
@@ -318,16 +319,11 @@ export default function App() {
 
   const activeRoute = useMemo(() => {
     if (!routeToId) return null;
-    if (selectedLocatorId) {
-      const locator = CAMPUS_LOCATOR_ITEMS.find(
-        (i) => i.id === selectedLocatorId
-      );
-      if (locator) {
-        return buildIndoorWayfindingRoute(routeFromId, locator);
-      }
+    if (selectedLocatorItem) {
+      return buildIndoorWayfindingRoute(routeFromId, selectedLocatorItem);
     }
     return findCampusRoute(routeFromId, routeToId);
-  }, [routeFromId, routeToId, selectedLocatorId]);
+  }, [routeFromId, routeToId, selectedLocatorItem]);
 
   // Keyboard shortcuts: H dock, F Walk, V Drone, X 3D X-Ray Scan
   useEffect(() => {
@@ -554,7 +550,7 @@ export default function App() {
     (item: CampusLocatorItem) => {
       setAutoTourActive(false);
       setNavigationMode('orbit');
-      setSelectedLocatorId(item.id);
+      setSelectedLocatorItem(item);
       setRouteFromId('main_gate');
       setRouteToId(item.buildingId);
       setSelectedBuildingId(item.buildingId);
@@ -565,19 +561,21 @@ export default function App() {
       const b = CAMPUS_BUILDINGS.find(
         (building) => building.id === item.buildingId
       );
-    if (b) {
-      setCameraCommand({
-        position: b.cameraView.position,
-        target: b.cameraView.target,
-        nonce: Date.now(),
-      });
-    }
-  }, []);
+      if (b) {
+        setCameraCommand({
+          position: b.cameraView.position,
+          target: b.cameraView.target,
+          nonce: Date.now(),
+        });
+      }
+    },
+    [toFloorSelection]
+  );
 
   const handleChangeRouteEndpoints = useCallback(
     (fromId: string, toId: string) => {
       setAutoTourActive(false);
-      setSelectedLocatorId(null);
+      setSelectedLocatorItem(null);
       setRouteFromId(fromId);
       setRouteToId(toId);
       const dest = CAMPUS_BUILDINGS.find((b) => b.id === toId);
@@ -590,7 +588,7 @@ export default function App() {
 
   const handleRouteToBuilding = useCallback((building: CampusBuildingMeta) => {
     setAutoTourActive(false);
-    setSelectedLocatorId(null);
+    setSelectedLocatorItem(null);
     setRouteFromId('main_gate');
     setRouteToId(building.id);
     setNavPanelTab('route');
@@ -598,7 +596,7 @@ export default function App() {
   }, []);
 
   const handleClearRoute = useCallback(() => {
-    setSelectedLocatorId(null);
+    setSelectedLocatorItem(null);
     setRouteToId(null);
     setRouteProgress(null);
   }, []);
@@ -648,6 +646,7 @@ export default function App() {
         xrayMode={xrayMode}
         selectedFloor={selectedFloor}
         cutawayEnabled={cutawayEnabled}
+        scheduleMode={scheduleMode}
         bellRushActive={bellRushActive}
         photoMode={photoMode}
         layers={layers}
@@ -713,10 +712,10 @@ export default function App() {
             >
               <Navigation className="w-3.5 h-3.5 shrink-0" />
               <span className="hidden sm:inline">
-                {isRu ? 'Навигатор и кафедры' : 'Навигатор ва кафедраҳо'}
+                {isRu ? 'Найти преподавателя / Расписание' : 'Омӯзгор ва ҷадвал'}
               </span>
               <span className="sm:hidden">
-                {isRu ? 'Кафедры' : 'Кафедра'}
+                {isRu ? 'Преподаватели' : 'Омӯзгорон'}
               </span>
             </button>
 
@@ -846,6 +845,8 @@ export default function App() {
           <LiveScheduleBadge
             lang={lang}
             status={scheduleStatus}
+            scheduleMode={scheduleMode}
+            onChangeScheduleMode={setScheduleMode}
             bellRinging={bellRushActive}
             onRingBell={handleRingBell}
             onJumpToHour={setTimeOfDay}
@@ -928,8 +929,9 @@ export default function App() {
           lang={lang}
           activeTab={navPanelTab}
           onChangeTab={setNavPanelTab}
-          selectedLocatorId={selectedLocatorId}
+          selectedLocator={selectedLocatorItem}
           onSelectLocator={handleSelectLocator}
+          isBreakMode={scheduleStatus.isBreak}
           fromId={routeFromId}
           toId={routeToId ?? 'building_5_new'}
           onChangeRouteEndpoints={handleChangeRouteEndpoints}
@@ -1147,6 +1149,8 @@ export default function App() {
           onToggleXrayMode={() => setXrayMode((prev) => !prev)}
           lightingMode={lightingMode}
           timeOfDay={timeOfDay}
+          scheduleMode={scheduleMode}
+          onChangeScheduleMode={setScheduleMode}
           onSelectLighting={handleSelectLighting}
           onChangeTimeOfDay={setTimeOfDay}
           layers={layers}

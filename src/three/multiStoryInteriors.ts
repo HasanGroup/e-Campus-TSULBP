@@ -100,6 +100,16 @@ export class FloorInstanceBatch {
   private bookshelves: THREE.Matrix4[] = [];
   private ceilingLeds: THREE.Matrix4[] = [];
   private acUnits: THREE.Matrix4[] = [];
+  private laptopBases: THREE.Matrix4[] = [];
+  private laptopScreens: THREE.Matrix4[] = [];
+  private notebooks: THREE.Matrix4[] = [];
+  private extinguishers: THREE.Matrix4[] = [];
+  private extinguisherHeads: THREE.Matrix4[] = [];
+  private coolerBodies: THREE.Matrix4[] = [];
+  private coolerJugs: THREE.Matrix4[] = [];
+  private plantPots: THREE.Matrix4[] = [];
+  private plantLeaves: THREE.Matrix4[] = [];
+  private wallClocks: THREE.Matrix4[] = [];
 
   private dummy = new THREE.Object3D();
 
@@ -171,6 +181,46 @@ export class FloorInstanceBatch {
     this.push(this.monitors, cx, y, cz, yaw, sx, sy, 1);
   }
 
+  addLaptop(cx: number, deskTopY: number, cz: number, yaw = 0) {
+    this.push(this.laptopBases, cx, deskTopY + 0.014, cz, yaw);
+    const sin = Math.sin(yaw);
+    const cos = Math.cos(yaw);
+    this.push(
+      this.laptopScreens,
+      cx - 0.13 * sin,
+      deskTopY + 0.13,
+      cz - 0.13 * cos,
+      yaw,
+      1,
+      1,
+      1,
+      -0.32
+    );
+  }
+
+  addNotebook(cx: number, deskTopY: number, cz: number, yaw = 0) {
+    this.push(this.notebooks, cx, deskTopY + 0.012, cz, yaw);
+  }
+
+  addExtinguisher(cx: number, floorY: number, cz: number) {
+    this.push(this.extinguishers, cx, floorY + 0.3, cz, 0);
+    this.push(this.extinguisherHeads, cx, floorY + 0.64, cz, 0);
+  }
+
+  addWaterCooler(cx: number, floorY: number, cz: number, yaw = 0) {
+    this.push(this.coolerBodies, cx, floorY + 0.48, cz, yaw);
+    this.push(this.coolerJugs, cx, floorY + 1.15, cz, yaw);
+  }
+
+  addPlantPot(cx: number, floorY: number, cz: number, scale = 1) {
+    this.push(this.plantPots, cx, floorY + 0.22 * scale, cz, 0, scale, scale, scale);
+    this.push(this.plantLeaves, cx, floorY + 0.62 * scale, cz, 0, scale, scale * 1.15, scale);
+  }
+
+  addWallClock(cx: number, wallY: number, cz: number, yaw = 0) {
+    this.push(this.wallClocks, cx, wallY, cz, yaw, 1, 1, 1, Math.PI * 0.5);
+  }
+
   addConfSeat(cx: number, floorY: number, cz: number, yaw = 0) {
     this.push(this.confSeats, cx, floorY + 0.45, cz, yaw);
     const sin = Math.sin(yaw);
@@ -228,6 +278,16 @@ export class FloorInstanceBatch {
     emit(this.bookshelves, () => new THREE.BoxGeometry(2.0, 2.05, 0.46), kit.bookshelfMat);
     emit(this.ceilingLeds, () => new THREE.PlaneGeometry(2.2, 0.85), kit.ceilingLightMat);
     emit(this.acUnits, () => new THREE.BoxGeometry(1.15, 0.32, 0.24), ctx.stoneWhiteMat);
+    emit(this.laptopBases, () => new THREE.BoxGeometry(0.36, 0.024, 0.26), ctx.darkIronMat);
+    emit(this.laptopScreens, () => new THREE.BoxGeometry(0.35, 0.23, 0.018), kit.techScreenMat);
+    emit(this.notebooks, () => new THREE.BoxGeometry(0.28, 0.02, 0.21), kit.propPaperMat);
+    emit(this.extinguishers, () => new THREE.CylinderGeometry(0.11, 0.11, 0.58, 10), kit.propRedMat);
+    emit(this.extinguisherHeads, () => new THREE.CylinderGeometry(0.04, 0.07, 0.1, 8), ctx.darkIronMat);
+    emit(this.coolerBodies, () => new THREE.BoxGeometry(0.38, 0.96, 0.38), ctx.stoneWhiteMat);
+    emit(this.coolerJugs, () => new THREE.CylinderGeometry(0.14, 0.15, 0.42, 10), kit.propJugMat);
+    emit(this.plantPots, () => new THREE.CylinderGeometry(0.22, 0.16, 0.44, 10), kit.propPotMat);
+    emit(this.plantLeaves, () => new THREE.SphereGeometry(0.34, 8, 8), kit.propFoliageMat);
+    emit(this.wallClocks, () => new THREE.CylinderGeometry(0.22, 0.22, 0.05, 16), ctx.stoneWhiteMat);
   }
 }
 
@@ -945,14 +1005,24 @@ function populateClassroom(
 
   const podZ = wbNorth ? wbZ + 1.25 : wbZ - 1.25;
   batch.addDeskSet(cx + 1.4, floorY, podZ, wbNorth ? Math.PI : 0, true, false);
+  batch.addLaptop(cx + 1.4, floorY + 0.78, podZ, wbNorth ? Math.PI : 0);
   addColliderCenter(ctx.spatial, siteX + cx + 1.4, siteZ + podZ, 1.7, 0.75, floorY, floorY + 1.1);
 
   const cols = roomW >= 14 ? [-4.2, -1.4, 1.4, 4.2] : roomW >= 10 ? [-2.4, 0, 2.4] : [-1.8, 1.8];
   const rowZs = wbNorth ? [cz - 0.6, cz + 1.15] : [cz + 0.6, cz - 1.15];
   const yaw = wbNorth ? 0 : Math.PI;
+  let cellIdx = 0;
   for (const rz of rowZs) {
     for (const ox of cols) {
       batch.addDeskSet(cx + ox, floorY, rz, yaw, true, true);
+      if (cellIdx % 2 === 0) {
+        batch.addLaptop(cx + ox - 0.36, floorY + 0.78, rz, yaw);
+        batch.addNotebook(cx + ox + 0.36, floorY + 0.78, rz, yaw);
+      } else {
+        batch.addNotebook(cx + ox - 0.36, floorY + 0.78, rz, yaw);
+        batch.addLaptop(cx + ox + 0.36, floorY + 0.78, rz, yaw);
+      }
+      cellIdx++;
       addColliderCenter(ctx.spatial, siteX + cx + ox, siteZ + rz, 1.72, 0.72, floorY, floorY + 1.0);
     }
   }
@@ -987,9 +1057,12 @@ function populateOfficeRoom(
   if (roomW > 9) {
     batch.addBookshelf(cx + roomW * 0.38, floorY, cz - 2.9, 0);
   }
+  batch.addPlantPot(cx - roomW * 0.41, floorY, cz + 2.3, 0.85);
   if (withMeetingTable) {
     batch.addDeskSet(cx, floorY, cz + 1.25, 0, true, true);
+    batch.addNotebook(cx - 0.35, floorY + 0.78, cz + 1.25, 0);
     batch.addDeskSet(cx, floorY, cz + 1.95, Math.PI, true, true);
+    batch.addNotebook(cx + 0.35, floorY + 0.78, cz + 1.95, Math.PI);
     addColliderCenter(ctx.spatial, siteX + cx, siteZ + cz + 1.6, 1.8, 1.5, floorY, floorY + 1.1);
   }
   batch.addCeilingLed(cx, floorY + 3.16, cz);
@@ -1440,6 +1513,11 @@ export function buildMultiStoryCampusInteriors(
 
       addIndoorBox(interiorGroup, ctx, rX, rZ, -21.8, floorY + 0.56 + 0.42, 0, 1.1, 0.84, 5.4, kit.darkWoodMat, true);
       addIndoorBox(interiorGroup, ctx, rX, rZ, -18.5, floorY + 0.56 + 0.62, 2.4, 0.78, 1.24, 0.85, kit.darkWoodMat, true);
+      batch.addLaptop(-18.5, floorY + 0.56 + 1.24, 2.4, -Math.PI * 0.5);
+      batch.addLaptop(-21.8, floorY + 0.56 + 0.84, -0.8, -Math.PI * 0.5);
+      batch.addNotebook(-21.8, floorY + 0.56 + 0.84, 0.8, -Math.PI * 0.5);
+      batch.addPlantPot(-24.2, floorY + 0.56, -7.2, 1.0);
+      batch.addPlantPot(-24.2, floorY + 0.56, 7.2, 1.0);
 
       for (let r = 0; r < 10; r++) {
         const seatX = -14.2 + r * 2.7;
@@ -1454,19 +1532,6 @@ export function buildMultiStoryCampusInteriors(
       for (let lx = -20; lx <= 12; lx += 8) {
         batch.addCeilingLed(lx, floorY + 3.18, -4.0);
         batch.addCeilingLed(lx, floorY + 3.18, 4.0);
-      }
-
-      const chars = [
-        createIndoorCharacter(ctx, -19.1, floorY + 0.56, 2.4, Math.PI * 0.5, false, 0x1e293b),
-        createIndoorCharacter(ctx, -22.6, floorY + 0.56, -0.8, Math.PI * 0.5, true, 0x991b1b),
-        createIndoorCharacter(ctx, -22.6, floorY + 0.56, 0.8, Math.PI * 0.5, true, 0x1d4ed8),
-        createIndoorCharacter(ctx, -11.5, floorY, -2.6, -Math.PI * 0.5, true, 0x0f766e),
-        createIndoorCharacter(ctx, -8.8, floorY, 3.6, -Math.PI * 0.5, true, 0x374151),
-        createIndoorCharacter(ctx, -6.1, floorY, -4.6, -Math.PI * 0.5, true, 0x7c2d12),
-      ];
-      for (const c of chars) {
-        interiorGroup.add(c);
-        indoorCharacters.push(c);
       }
     } else {
       addIndoorBox(interiorGroup, ctx, rX, rZ, -8.0, midY, -4.8, 0.18, wallH, 7.6, kit.plasterWallMat);
@@ -1584,6 +1649,34 @@ export function buildMultiStoryCampusInteriors(
           indoorCharacters.push(c);
         }
       }
+    }
+
+    // Hallway University Props & Directional Signs on every Rectorate upper floor
+    batch.addExtinguisher(15.6, floorY, -8.1);
+    batch.addWaterCooler(24.9, floorY, 7.6, -Math.PI * 0.5);
+    batch.addPlantPot(-24.4, floorY, 0.3, 0.85);
+    batch.addWallClock(17.3, floorY + 2.65, -8.35, 0);
+
+    const signMat =
+      fl === 2
+        ? kit.hallSignMats.rectorate
+        : fl === 3 || fl === 5
+          ? kit.hallSignMats.dekanat
+          : fl === 4
+            ? kit.hallSignMats.lab
+            : fl === 6
+              ? kit.hallSignMats.hall
+              : kit.hallSignMats.kafedra;
+    const hSign = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(1.75, 0.48, 0.06)), signMat);
+    hSign.position.set(17.3, floorY + 2.58, -5.7);
+    hSign.castShadow = false;
+    interiorGroup.add(hSign);
+
+    if (fl === 2 || fl === 3) {
+      const hBoard = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(2.2, 1.35, 0.1)), kit.honorBoardMat);
+      hBoard.position.set(12.2, floorY + 1.75, -0.82);
+      hBoard.castShadow = false;
+      interiorGroup.add(hBoard);
     }
 
     batch.flushToGroup(interiorGroup, ctx, kit, confFabricMat);
@@ -1961,6 +2054,23 @@ export function buildMultiStoryCampusInteriors(
       }
     }
 
+    // Hallway University Props & Directional Signs on every 2nd Bldg upper floor
+    batch.addExtinguisher(15.2, floorY, -6.5);
+    batch.addWaterCooler(23.1, floorY, 6.2, -Math.PI * 0.5);
+    batch.addPlantPot(-22.8, floorY, 0.25, 0.85);
+    batch.addWallClock(16.8, floorY + 2.62, -6.85, 0);
+
+    const b2SignMat =
+      fl === 2
+        ? kit.hallSignMats.dekanat
+        : fl === 3
+          ? kit.hallSignMats.kafedra
+          : kit.hallSignMats.lab;
+    const b2FloorSign = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(1.65, 0.46, 0.06)), b2SignMat);
+    b2FloorSign.position.set(16.8, floorY + 2.55, -4.3);
+    b2FloorSign.castShadow = false;
+    interiorGroup.add(b2FloorSign);
+
     batch.flushToGroup(interiorGroup, ctx, kit, confFabricMat);
     building2Floors.push({ floor: fl, group: fg, shellGroup, interiorGroup });
   }
@@ -2149,6 +2259,15 @@ export function buildFifthBuildingUpperFloor(
   const f2Char = createIndoorCharacter(ctx, 3.2, floor2Y, -4.4, 0, true, 0x1d4ed8);
   interiorGroup.add(f2Char);
   indoorCharacters.push(f2Char);
+
+  batch.addExtinguisher(7.8, floor2Y, -6.4);
+  batch.addWaterCooler(12.9, floor2Y, 6.4, -Math.PI * 0.5);
+  batch.addPlantPot(-12.6, floor2Y, 1.3, 0.85);
+  batch.addWallClock(3.2, floor2Y + 2.6, 1.35, 0);
+
+  const b5FloorSign = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(1.65, 0.46, 0.06)), kit.hallSignMats.kafedra);
+  b5FloorSign.position.set(5.5, floor2Y + 2.5, 1.35);
+  interiorGroup.add(b5FloorSign);
 
   batch.flushToGroup(interiorGroup, ctx, kit);
 

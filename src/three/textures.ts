@@ -305,6 +305,61 @@ export function createTajikistanFlagTexture(
   return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
 }
 
+export function createUniversityFlagTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 512, 256);
+  grad.addColorStop(0, '#0c2d6b');
+  grad.addColorStop(0.55, '#17489e');
+  grad.addColorStop(1, '#092150');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 256);
+
+  // Gold horizontal ceremonial trim bands
+  ctx.fillStyle = '#eab308';
+  ctx.fillRect(0, 0, 512, 12);
+  ctx.fillRect(0, 244, 512, 12);
+
+  // Circular emblem ring
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(196, 128, 62, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(254, 240, 138, 0.5)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.arc(196, 128, 50, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = '#fef08a';
+  ctx.font = '800 28px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('ДДҲБСТ', 196, 136);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'left';
+  ctx.font = '800 32px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText('TSULBP', 284, 108);
+
+  ctx.fillStyle = '#fde047';
+  ctx.font = '700 20px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText('ТГУПБП · 1993', 284, 142);
+
+  ctx.fillStyle = '#bae6fd';
+  ctx.font = '600 16px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText('ХУҶАНД · ХУДЖАНД', 284, 174);
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
+}
+
 export function createGateOrnamentTexture(
   registry: TextureRegistry,
   maxAnisotropy: number
@@ -1261,25 +1316,32 @@ export function createConferenceScreenTexture(
   ctx.fillText('ДДҲБСТ', 512, 140);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = '700 42px "Plus Jakarta Sans", Arial, sans-serif';
-  ctx.fillText('АКТОВЫЙ ЗАЛ · ТОЛОРИ МАҶЛИСГОҲ', 512, 240);
+  ctx.font = '800 42px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText('КОНФЕРЕНЦИЯ ДДҲБСТ · ТГУПБП', 512, 232);
 
-  ctx.fillStyle = '#7dd3fc';
-  ctx.font = '600 24px "Plus Jakarta Sans", Arial, sans-serif';
-  ctx.fillText('ТАДЖИКСКИЙ ГОСУДАРСТВЕННЫЙ УНИВЕРСИТЕТ ПРАВА, БИЗНЕСА И ПОЛИТИКИ', 512, 292);
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = '700 28px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText('INNOVATION & AI · ЦИФРОВОЙ КАМПУС 2026', 512, 282);
 
   // Presentation slides grid at bottom
-  const cards = ['ПРАВО / ҲУҚУҚ', 'БИЗНЕС / ЭКОНОМИКА', 'IT & ИННОВАЦИИ'];
-  cards.forEach((label, idx) => {
-    const cx = 132 + idx * 276;
+  const cards = [
+    ['INNOVATION & AI', 'Модели ИИ и кампус'],
+    ['DIGITAL LAW', 'Цифровое право РТ'],
+    ['SMART ECONOMY', 'Финтех и аналитика'],
+  ];
+  cards.forEach(([title, sub], idx) => {
+    const cx = 112 + idx * 278;
     ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
-    ctx.fillRect(cx, 344, 232, 106);
-    ctx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
-    ctx.lineWidth = 2;
-    ctx.strokeRect(cx, 344, 232, 106);
+    ctx.fillRect(cx, 336, 244, 114);
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(cx, 336, 244, 114);
     ctx.fillStyle = '#fde68a';
-    ctx.font = '700 18px "Plus Jakarta Sans", Arial, sans-serif';
-    ctx.fillText(label, cx + 116, 404);
+    ctx.font = '700 20px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx.fillText(title, cx + 122, 384);
+    ctx.fillStyle = '#e0f2fe';
+    ctx.font = '500 15px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx.fillText(sub, cx + 122, 418);
   });
 
   return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
@@ -1384,6 +1446,165 @@ export function createDoorPlaqueTexture(
   ctx.fillStyle = '#e2e8f0';
   ctx.font = '600 17px "Plus Jakarta Sans", Arial, sans-serif';
   ctx.fillText(subtitle.slice(0, 22), 128, 74);
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
+}
+
+export function createEmblemCrestTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#0c2d6b';
+  ctx.beginPath();
+  ctx.arc(128, 128, 122, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#eab308';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.arc(128, 128, 114, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#fef08a';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.arc(128, 128, 92, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Stylized book + star crest
+  ctx.fillStyle = '#fef08a';
+  ctx.beginPath();
+  ctx.moveTo(86, 146);
+  ctx.lineTo(128, 134);
+  ctx.lineTo(170, 146);
+  ctx.lineTo(170, 174);
+  ctx.lineTo(128, 162);
+  ctx.lineTo(86, 174);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 32px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('ДДҲБСТ', 128, 108);
+
+  ctx.fillStyle = '#fde047';
+  ctx.font = '700 20px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText('1993', 128, 206);
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
+}
+
+export function createPortalPlaqueTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#0f2756';
+  ctx.fillRect(0, 0, 1024, 192);
+
+  ctx.strokeStyle = '#eab308';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(8, 8, 1008, 176);
+
+  ctx.fillStyle = '#fde047';
+  ctx.font = '800 44px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('ДДҲБСТ · ТГУПБП · TSULBP', 512, 86);
+
+  ctx.fillStyle = '#e0f2fe';
+  ctx.font = '600 26px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText('ДОНИШГОҲИ ДАВЛАТИИ ҲУҚУҚ, БИЗНЕС ВА СИЁСАТИ ТОҶИКИСТОН', 512, 140);
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
+}
+
+export function createHonorBoardTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 320;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#1e293b';
+  ctx.fillRect(0, 0, 512, 320);
+
+  ctx.fillStyle = '#7f1d1d';
+  ctx.fillRect(14, 14, 484, 54);
+  ctx.strokeStyle = '#eab308';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(10, 10, 492, 300);
+
+  ctx.fillStyle = '#fef08a';
+  ctx.font = '800 22px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('ДОСКА ПОЧЁТА · ЛАВҲАИ ШАРАФ', 256, 48);
+
+  const slots = 6;
+  for (let i = 0; i < slots; i++) {
+    const col = i % 3;
+    const row = Math.floor(i / 3);
+    const sx = 42 + col * 150;
+    const sy = 86 + row * 110;
+    ctx.fillStyle = '#f8fafc';
+    ctx.fillRect(sx, sy, 128, 94);
+    ctx.strokeStyle = '#cbd5e1';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(sx, sy, 128, 94);
+
+    // Stylized silhouette portrait
+    ctx.fillStyle = '#1e3a8a';
+    ctx.beginPath();
+    ctx.arc(sx + 64, sy + 32, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(sx + 40, sy + 52, 48, 20);
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(sx + 20, sy + 78, 88, 6);
+  }
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
+}
+
+export function createInteriorWayfindingSignTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number,
+  titleRu: string,
+  titleTj: string,
+  accentHex = '#0284c7'
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 384;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, 384, 128);
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(0, 0, 18, 128);
+
+  ctx.strokeStyle = '#eab308';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 4, 376, 120);
+
+  ctx.fillStyle = '#fde047';
+  ctx.font = '800 28px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.fillText(titleRu.toUpperCase(), 34, 54);
+
+  ctx.fillStyle = '#bae6fd';
+  ctx.font = '600 20px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText(titleTj, 34, 92);
 
   return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
 }

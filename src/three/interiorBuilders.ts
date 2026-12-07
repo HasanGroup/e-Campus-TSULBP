@@ -16,6 +16,8 @@ import {
   createBookshelfTexture,
   createBuildingSignTexture,
   createGoalNetTexture,
+  createHonorBoardTexture,
+  createInteriorWayfindingSignTexture,
   createMarbleFloorTexture,
   createNoticeboardTexture,
   createSportsCourtTexture,
@@ -60,6 +62,19 @@ export interface SharedInteriorKit {
   sportsCourtMat: THREE.MeshStandardMaterial;
   ceilingLightMat: THREE.MeshStandardMaterial;
   lampShadeMat: THREE.MeshStandardMaterial;
+  propRedMat: THREE.MeshStandardMaterial;
+  propJugMat: THREE.MeshStandardMaterial;
+  propPotMat: THREE.MeshStandardMaterial;
+  propFoliageMat: THREE.MeshStandardMaterial;
+  propPaperMat: THREE.MeshStandardMaterial;
+  honorBoardMat: THREE.MeshStandardMaterial;
+  hallSignMats: {
+    rectorate: THREE.MeshStandardMaterial;
+    dekanat: THREE.MeshStandardMaterial;
+    kafedra: THREE.MeshStandardMaterial;
+    hall: THREE.MeshStandardMaterial;
+    lab: THREE.MeshStandardMaterial;
+  };
 }
 
 export function createSharedInteriorKit(
@@ -170,6 +185,50 @@ export function createSharedInteriorKit(
       roughness: 0.35,
     })
   );
+  const propRedMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.35, metalness: 0.25 })
+  );
+  const propJugMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      roughness: 0.14,
+      metalness: 0.08,
+      transparent: true,
+      opacity: 0.78,
+    })
+  );
+  const propPotMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.72, metalness: 0.04 })
+  );
+  const propFoliageMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.84, metalness: 0.02 })
+  );
+  const propPaperMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.88, metalness: 0.01 })
+  );
+  const honorBoardMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: createHonorBoardTexture(registry, maxAnisotropy),
+      roughness: 0.42,
+      metalness: 0.08,
+    })
+  );
+  const makeHallSignMat = (ru: string, tj: string, hex: string) =>
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        map: createInteriorWayfindingSignTexture(registry, maxAnisotropy, ru, tj, hex),
+        roughness: 0.34,
+        metalness: 0.14,
+      })
+    );
+  const hallSignMats = {
+    rectorate: makeHallSignMat('← Ректорат · Лифт', '← Раёсат · Лифт', '#eab308'),
+    dekanat: makeHallSignMat('Деканат →', 'Деканат →', '#0284c7'),
+    kafedra: makeHallSignMat('← Кафедра', '← Кафедра', '#16a34a'),
+    hall: makeHallSignMat('Актовый зал · 601', 'Толори маҷлисгоҳ', '#9333ea'),
+    lab: makeHallSignMat('Компьютерный класс', 'Синфхонаи компютерӣ', '#0ea5e9'),
+  };
+
   nightEmissiveMaterials.push(ceilingLightMat, lampShadeMat, techScreenMat);
 
   return {
@@ -187,6 +246,13 @@ export function createSharedInteriorKit(
     sportsCourtMat,
     ceilingLightMat,
     lampShadeMat,
+    propRedMat,
+    propJugMat,
+    propPotMat,
+    propFoliageMat,
+    propPaperMat,
+    honorBoardMat,
+    hallSignMats,
   };
 }
 
@@ -395,10 +461,21 @@ function addFurnishedClassroom(
     : [roomCz + 0.5, roomCz - 1.45];
   const yaw = whiteboardFacingSouth ? 0 : Math.PI;
 
+  batch.addLaptop(roomCx + 1.2, floorY + 0.78, podiumZ, whiteboardFacingSouth ? Math.PI : 0);
+
+  let idx = 0;
   for (const dz of rowZs) {
-    for (const dxOffset of rowCols) {
-      const dx = roomCx + dxOffset;
+    for (const ox of rowCols) {
+      const dx = roomCx + ox;
       batch.addDeskSet(dx, floorY, dz, yaw, true, true, 1.15, 1.0);
+      if (idx % 2 === 0) {
+        batch.addLaptop(dx - 0.38, floorY + 0.78, dz, yaw);
+        batch.addNotebook(dx + 0.36, floorY + 0.78, dz, yaw);
+      } else {
+        batch.addNotebook(dx - 0.36, floorY + 0.78, dz, yaw);
+        batch.addLaptop(dx + 0.38, floorY + 0.78, dz, yaw);
+      }
+      idx++;
       addColliderCenter(
         ctx.spatial,
         siteOffsetX + dx,
@@ -602,6 +679,30 @@ export function buildMainBuildingGroundFloor(
   addFurnishedClassroom(batch, detailGroup, ctx, kit, siteX, siteZ, -6.0, -3.3, 11.4, 10.2, floorY, true);
   addFurnishedClassroom(batch, detailGroup, ctx, kit, siteX, siteZ, 6.0, -3.3, 11.4, 10.2, floorY, true);
 
+  // Honor Board, directional sign, extinguisher, water cooler, potted plants, wall clock in Rectorate F1 Lobby
+  const honorBoard = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(2.6, 1.5, 0.1)),
+    kit.honorBoardMat
+  );
+  honorBoard.position.set(16.5, floorY + 1.8, -8.46);
+  honorBoard.castShadow = false;
+  detailGroup.add(honorBoard);
+
+  const f1DirSign = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(1.7, 0.52, 0.06)),
+    kit.hallSignMats.rectorate
+  );
+  f1DirSign.position.set(17.3, floorY + 2.55, -5.8);
+  f1DirSign.castShadow = false;
+  detailGroup.add(f1DirSign);
+
+  batch.addExtinguisher(15.3, floorY, -8.1);
+  batch.addWaterCooler(24.9, floorY, 6.8, -Math.PI * 0.5);
+  batch.addPlantPot(16.2, floorY, 7.6);
+  batch.addPlantPot(24.8, floorY, 7.6);
+  batch.addPlantPot(-24.4, floorY, 5.2);
+  batch.addWallClock(19.6, floorY + 2.65, -8.48, 0);
+
   batch.flushToGroup(detailGroup, ctx, kit);
 }
 
@@ -748,6 +849,26 @@ export function buildSecondBuildingGroundFloor(
 
   addFurnishedClassroom(batch, detailGroup, ctx, kit, siteX, siteZ, -15.6, -2.7, 14.5, 8.6, floorY, true);
   addFurnishedClassroom(batch, detailGroup, ctx, kit, siteX, siteZ, 12.1, -2.7, 10.0, 8.6, floorY, true);
+
+  const b2Honor = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(2.4, 1.4, 0.1)),
+    kit.honorBoardMat
+  );
+  b2Honor.position.set(-4.6, floorY + 1.75, -6.96);
+  detailGroup.add(b2Honor);
+
+  const b2Sign = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(1.6, 0.48, 0.06)),
+    kit.hallSignMats.dekanat
+  );
+  b2Sign.position.set(16.8, floorY + 2.55, -4.4);
+  detailGroup.add(b2Sign);
+
+  batch.addExtinguisher(15.1, floorY, -6.6);
+  batch.addWaterCooler(22.9, floorY, 5.8, -Math.PI * 0.5);
+  batch.addPlantPot(-3.8, floorY, 5.8);
+  batch.addPlantPot(3.8, floorY, 5.8);
+  batch.addWallClock(-1.6, floorY + 2.6, -6.98, 0);
 
   batch.flushToGroup(detailGroup, ctx, kit);
 }
@@ -903,6 +1024,12 @@ export function buildLibraryHallGroundFloor(
 
     addColliderCenter(ctx.spatial, siteX + tx, siteZ + tz, 2.6, 1.5, floorY, floorY + 1.2);
   }
+
+  batch.addExtinguisher(4.8, floorY, 11.4);
+  batch.addWaterCooler(4.6, floorY, -14.0, -Math.PI * 0.5);
+  batch.addPlantPot(-4.4, floorY, 12.2);
+  batch.addPlantPot(4.2, floorY, 12.2);
+  batch.addWallClock(0.0, floorY + 2.9, -15.02, 0);
 
   batch.flushToGroup(detailGroup, ctx, kit);
 }
@@ -1240,6 +1367,12 @@ export function buildTechnoparkBuilding(
     addColliderCenter(ctx.spatial, siteX + sx, siteZ - 3.6, 1.0, 0.35, floorY, floorY + 1.8);
   }
 
+  batch.addExtinguisher(-11.0, floorY, 4.4);
+  batch.addWaterCooler(10.8, floorY, 4.4, -Math.PI * 0.5);
+  batch.addPlantPot(-10.8, floorY, -1.2);
+  batch.addPlantPot(10.8, floorY, -4.2);
+  batch.addWallClock(0.0, floorY + 3.1, -5.05, 0);
+
   batch.flushToGroup(detailGroup, ctx, kit);
 }
 
@@ -1338,6 +1471,19 @@ export function buildFifthBuildingGroundFloor(
 
   addFurnishedClassroom(batch, detailGroup, ctx, kit, siteX, siteZ, -7.5, -3.0, 11.4, 8.0, floorY, true);
   addFurnishedClassroom(batch, detailGroup, ctx, kit, siteX, siteZ, 3.2, -3.0, 8.6, 8.0, floorY, true);
+
+  const b5Honor = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(2.2, 1.35, 0.1)),
+    kit.honorBoardMat
+  );
+  b5Honor.position.set(11.1, floorY + 1.75, 1.32);
+  detailGroup.add(b5Honor);
+
+  batch.addExtinguisher(7.6, floorY, 6.4);
+  batch.addWaterCooler(-12.9, floorY, 6.2, Math.PI * 0.5);
+  batch.addPlantPot(-3.4, floorY, 6.4);
+  batch.addPlantPot(3.4, floorY, 6.4);
+  batch.addWallClock(0.0, floorY + 2.7, 1.32, 0);
 
   batch.flushToGroup(detailGroup, ctx, kit);
 }
@@ -1506,25 +1652,7 @@ export function buildSportsHallGroundFloor(
     detailGroup.add(goalGrp);
   }
 
-  // Indoor Volleyball Net & Posts across mid-court (x = 0)
-  for (const vz of [-4.9, 4.9]) {
-    const vPost = new THREE.Mesh(
-      ctx.trackGeo(new THREE.CylinderGeometry(0.06, 0.07, 2.45, 8)),
-      ctx.darkIronMat
-    );
-    vPost.position.set(0, floorY + 1.22, vz);
-    detailGroup.add(vPost);
-  }
-  const vNet = new THREE.Mesh(
-    ctx.trackGeo(new THREE.PlaneGeometry(0.08, 0.95)),
-    ctx.stoneWhiteMat
-  );
-  vNet.rotation.y = Math.PI * 0.5;
-  vNet.scale.set(120, 1, 1);
-  vNet.position.set(0, floorY + 1.95, 0);
-  detailGroup.add(vNet);
-
-  // Spectator benches + Wall Scoreboard
+  // Spectator benches + Wall Scoreboard + Safety/Court Props (Clear Center for Indoor Mini-Football)
   for (const bx of [-5.2, 5.2]) {
     const bench = new THREE.Mesh(
       ctx.trackGeo(new THREE.BoxGeometry(4.4, 0.48, 0.72)),
@@ -1542,6 +1670,10 @@ export function buildSportsHallGroundFloor(
   );
   scoreboard.position.set(0, floorY + 2.85, -7.35);
   detailGroup.add(scoreboard);
+
+  batch.addExtinguisher(-9.9, floorY, -6.9);
+  batch.addWaterCooler(9.9, floorY, -6.9, 0);
+  batch.addWallClock(6.2, floorY + 2.85, -7.38, 0);
 
   batch.flushToGroup(detailGroup, ctx, kit);
 }

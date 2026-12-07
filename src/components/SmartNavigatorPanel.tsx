@@ -15,7 +15,9 @@ import {
 import { CAMPUS_BUILDINGS, getBuildingShareSlug } from '../data/campusData';
 import {
   CAMPUS_LOCATOR_ITEMS,
+  TEACHER_DIRECTORY,
   WALKWAY_NODES,
+  getTeacherActiveAssignment,
 } from '../data/campusNavigation';
 import type {
   AppLanguage,
@@ -28,8 +30,9 @@ interface SmartNavigatorPanelProps {
   lang: AppLanguage;
   activeTab: 'locator' | 'route';
   onChangeTab: (tab: 'locator' | 'route') => void;
-  selectedLocatorId: string | null;
+  selectedLocator: CampusLocatorItem | null;
   onSelectLocator: (item: CampusLocatorItem) => void;
+  isBreakMode: boolean;
   fromId: string;
   toId: string;
   onChangeRouteEndpoints: (fromId: string, toId: string) => void;
@@ -50,8 +53,9 @@ export const SmartNavigatorPanel: React.FC<SmartNavigatorPanelProps> = ({
   lang,
   activeTab,
   onChangeTab,
-  selectedLocatorId,
+  selectedLocator,
   onSelectLocator,
+  isBreakMode,
   fromId,
   toId,
   onChangeRouteEndpoints,
@@ -119,10 +123,28 @@ export const SmartNavigatorPanel: React.FC<SmartNavigatorPanelProps> = ({
     });
   }, [query, buildingById]);
 
-  const selectedLocator = useMemo(
-    () => CAMPUS_LOCATOR_ITEMS.find((i) => i.id === selectedLocatorId) ?? null,
-    [selectedLocatorId]
-  );
+  const filteredTeachers = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return TEACHER_DIRECTORY;
+    return TEACHER_DIRECTORY.filter((t) => {
+      const haystack = [
+        t.nameRu,
+        t.nameTj,
+        t.roleRu,
+        t.roleTj,
+        t.facultyRu,
+        t.facultyTj,
+        t.subjectRu,
+        t.subjectTj,
+        t.officeRoom,
+        t.classRoom,
+        t.pairTime,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [query]);
 
   if (!isOpen) return null;
 
@@ -231,8 +253,8 @@ export const SmartNavigatorPanel: React.FC<SmartNavigatorPanelProps> = ({
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder={
                   isRu
-                    ? 'Кафедра, факультет, кабинет...'
-                    : 'Кафедра, факултет, ҳуҷра...'
+                    ? 'ФИО преподавателя, предмет, кафедра, ауд...'
+                    : 'Номи омӯзгор, фан, кафедра, ҳуҷра...'
                 }
                 className="w-full pl-8 pr-7 py-1.5 rounded-md bg-slate-950/85 border border-white/15 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-amber-400"
               />
@@ -320,46 +342,127 @@ export const SmartNavigatorPanel: React.FC<SmartNavigatorPanelProps> = ({
             </div>
           )}
 
-          <div className="px-3.5 py-2.5 space-y-1.5 overflow-y-auto inspector-scroll">
-            {filteredItems.length === 0 ? (
+          <div className="px-3.5 py-2.5 space-y-2.5 overflow-y-auto inspector-scroll">
+            {/* Teacher Directory with live Перемена / Пара assignment */}
+            {filteredTeachers.length > 0 && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  <span>
+                    {isRu
+                      ? 'Преподаватели и расписание'
+                      : 'Омӯзгорон ва ҷадвал'}
+                  </span>
+                  <span
+                    className={
+                      isBreakMode ? 'text-amber-300' : 'text-emerald-300'
+                    }
+                  >
+                    {isBreakMode
+                      ? isRu
+                        ? 'Перемена'
+                        : 'Танаффус'
+                      : isRu
+                        ? 'Идёт пара'
+                        : 'Дарс'}
+                  </span>
+                </div>
+                {filteredTeachers.map((teacher) => {
+                  const assignment = getTeacherActiveAssignment(
+                    teacher,
+                    isBreakMode
+                  );
+                  const b = buildingById.get(assignment.buildingId);
+                  const isSelected =
+                    selectedLocator?.id === assignment.locatorItem.id &&
+                    selectedLocator?.room === assignment.room;
+                  return (
+                    <button
+                      key={teacher.id}
+                      type="button"
+                      onClick={() => onSelectLocator(assignment.locatorItem)}
+                      className={`w-full text-left p-2.5 rounded-md border transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-amber-500/15 border-amber-400/50 text-white'
+                          : 'bg-slate-900/80 border-white/10 hover:border-white/25 hover:bg-slate-800/80 text-slate-100'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tabular">
+                        <span className="px-1.5 py-0.5 rounded bg-slate-950 border border-white/10 text-amber-300 font-semibold">
+                          {b?.code ?? ''} · {assignment.floor}{' '}
+                          {isRu ? 'эт.' : 'ош.'}
+                        </span>
+                        <span className="text-slate-400 shrink-0">
+                          {teacher.pairTime}
+                        </span>
+                      </div>
+                      <div className="mt-1 flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold truncate">
+                          {isRu ? teacher.nameRu : teacher.nameTj}
+                        </span>
+                        <span className="text-[10.5px] text-sky-300 font-mono-tabular shrink-0">
+                          {assignment.room}
+                        </span>
+                      </div>
+                      <div
+                        className={`mt-0.5 text-[11px] truncate ${
+                          isBreakMode ? 'text-amber-200/90' : 'text-emerald-300/90'
+                        }`}
+                      >
+                        {isRu ? assignment.statusRu : assignment.statusTj}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Departments, Faculties & Facilities */}
+            {filteredItems.length > 0 && (
+              <div className="space-y-1.5 pt-1 border-t border-white/10">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                  {isRu ? 'Кафедры и объекты' : 'Кафедраҳо ва иншоот'}
+                </div>
+                {filteredItems.map((item) => {
+                  const b = buildingById.get(item.buildingId);
+                  const isSelected = item.id === selectedLocator?.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => onSelectLocator(item)}
+                      className={`w-full text-left p-2.5 rounded-md border transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-amber-500/15 border-amber-400/50 text-white'
+                          : 'bg-slate-900/75 border-white/10 hover:border-white/25 hover:bg-slate-800/80 text-slate-100'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tabular">
+                        <span className="px-1.5 py-0.5 rounded bg-slate-950 border border-white/10 text-amber-300 font-semibold">
+                          {b?.code ?? ''}
+                        </span>
+                        <span className="text-slate-400 truncate">
+                          {isRu
+                            ? KIND_LABELS[item.kind].ru
+                            : KIND_LABELS[item.kind].tj}{' '}
+                          · {isRu ? item.floorRu : item.floorTj}, {item.room}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-xs font-semibold leading-snug">
+                        {isRu ? item.titleRu : item.titleTj}
+                      </div>
+                      <div className="mt-0.5 text-[11px] text-slate-400 truncate">
+                        {isRu ? item.personRu : item.personTj}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {filteredTeachers.length === 0 && filteredItems.length === 0 && (
               <div className="py-6 text-center text-xs text-slate-400">
                 {isRu ? 'Ничего не найдено' : 'Ҳеҷ чиз ёфт нашуд'}
               </div>
-            ) : (
-              filteredItems.map((item) => {
-                const b = buildingById.get(item.buildingId);
-                const isSelected = item.id === selectedLocatorId;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => onSelectLocator(item)}
-                    className={`w-full text-left p-2.5 rounded-md border transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'bg-amber-500/15 border-amber-400/50 text-white'
-                        : 'bg-slate-900/75 border-white/10 hover:border-white/25 hover:bg-slate-800/80 text-slate-100'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2 text-[10px] font-mono-tabular">
-                      <span className="px-1.5 py-0.5 rounded bg-slate-950 border border-white/10 text-amber-300 font-semibold">
-                        {b?.code ?? ''}
-                      </span>
-                      <span className="text-slate-400 truncate">
-                        {isRu
-                          ? KIND_LABELS[item.kind].ru
-                          : KIND_LABELS[item.kind].tj}{' '}
-                        · {isRu ? item.floorRu : item.floorTj}, {item.room}
-                      </span>
-                    </div>
-                    <div className="mt-1 text-xs font-semibold leading-snug">
-                      {isRu ? item.titleRu : item.titleTj}
-                    </div>
-                    <div className="mt-0.5 text-[11px] text-slate-400 truncate">
-                      {isRu ? item.personRu : item.personTj}
-                    </div>
-                  </button>
-                );
-              })
             )}
           </div>
         </div>

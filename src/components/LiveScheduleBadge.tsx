@@ -1,10 +1,16 @@
 import React, { useState } from 'react';
 import { Bell, ChevronDown, Clock } from 'lucide-react';
-import type { AppLanguage, CampusScheduleStatus } from '../types/campus';
+import type {
+  AppLanguage,
+  CampusScheduleMode,
+  CampusScheduleStatus,
+} from '../types/campus';
 
 interface LiveScheduleBadgeProps {
   lang: AppLanguage;
   status: CampusScheduleStatus;
+  scheduleMode: CampusScheduleMode;
+  onChangeScheduleMode: (mode: CampusScheduleMode) => void;
   bellRinging: boolean;
   onRingBell: () => void;
   onJumpToHour: (hour: number) => void;
@@ -29,6 +35,8 @@ const BELL_SCHEDULE_ITEMS: Array<{
 export const LiveScheduleBadge: React.FC<LiveScheduleBadgeProps> = ({
   lang,
   status,
+  scheduleMode,
+  onChangeScheduleMode,
   bellRinging,
   onRingBell,
   onJumpToHour,
@@ -43,6 +51,16 @@ export const LiveScheduleBadge: React.FC<LiveScheduleBadgeProps> = ({
       : status.isCampusOpen
         ? '#10b981'
         : '#38bdf8';
+
+  const modeOptions: Array<{
+    id: CampusScheduleMode;
+    labelRu: string;
+    labelTj: string;
+  }> = [
+    { id: 'auto', labelRu: 'Авто', labelTj: 'Авто' },
+    { id: 'break', labelRu: 'Перемена', labelTj: 'Танаффус' },
+    { id: 'class', labelRu: 'Идёт пара', labelTj: 'Дарс' },
+  ];
 
   return (
     <div className="fixed top-3 right-4 z-30 flex flex-col items-end">
@@ -96,7 +114,7 @@ export const LiveScheduleBadge: React.FC<LiveScheduleBadgeProps> = ({
       </div>
 
       {open && (
-        <div className="mt-1.5 w-[268px] rounded-lg border border-white/15 bg-[rgba(11,18,34,0.96)] p-2.5 shadow-2xl text-xs text-slate-200 space-y-2">
+        <div className="mt-1.5 w-[278px] rounded-lg border border-white/15 bg-[rgba(11,18,34,0.96)] p-2.5 shadow-2xl text-xs text-slate-200 space-y-2">
           <div className="pb-1.5 border-b border-white/10">
             <div className="text-[11px] font-semibold text-white">
               {isRu ? 'Расписание звонков ДДҲБСТ' : 'Ҷадвали зангҳои ДДҲБСТ'}
@@ -104,6 +122,30 @@ export const LiveScheduleBadge: React.FC<LiveScheduleBadgeProps> = ({
             <div className="text-[10.5px] text-slate-400 mt-0.5">
               {isRu ? status.subLabelRu : status.subLabelTj}
             </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1 p-0.5 rounded-md bg-slate-950/90 border border-white/10">
+            {modeOptions.map((opt) => {
+              const active = scheduleMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => onChangeScheduleMode(opt.id)}
+                  className={`px-1.5 py-1 rounded text-[10.5px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                    active
+                      ? opt.id === 'break'
+                        ? 'bg-amber-500 text-slate-950'
+                        : opt.id === 'class'
+                          ? 'bg-emerald-500 text-slate-950'
+                          : 'bg-sky-500 text-slate-950'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {isRu ? opt.labelRu : opt.labelTj}
+                </button>
+              );
+            })}
           </div>
 
           <div className="grid grid-cols-2 gap-1">

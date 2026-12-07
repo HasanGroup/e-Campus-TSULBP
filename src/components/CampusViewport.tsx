@@ -34,6 +34,7 @@ import type {
   ActiveInteractPrompt,
   AppLanguage,
   CampusRouteResult,
+  CampusScheduleMode,
   DoorPlaqueInfo,
   ElevatorHudState,
   FloorSelection,
@@ -67,6 +68,7 @@ interface CampusViewportProps {
     nonce: number;
   } | null;
   interactPulse?: number;
+  scheduleMode: CampusScheduleMode;
   bellRushActive: boolean;
   photoMode: boolean;
   layers: LayerVisibility;
@@ -493,6 +495,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   walkTeleportTarget,
   elevatorCommand,
   interactPulse,
+  scheduleMode,
   bellRushActive,
   photoMode,
   layers,
@@ -525,6 +528,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   const xrayRef = useRef<boolean>(xrayMode);
   const selectedFloorRef = useRef<FloorSelection>(selectedFloor);
   const cutawayRef = useRef<boolean>(cutawayEnabled);
+  const scheduleModeRef = useRef<CampusScheduleMode>(scheduleMode);
   const bellRushRef = useRef<boolean>(bellRushActive);
   const layersRef = useRef<LayerVisibility>(layers);
   const selectedIdRef = useRef<string | null>(selectedBuildingId);
@@ -549,6 +553,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   xrayRef.current = xrayMode;
   selectedFloorRef.current = selectedFloor;
   cutawayRef.current = cutawayEnabled;
+  scheduleModeRef.current = scheduleMode;
   bellRushRef.current = bellRushActive;
   layersRef.current = layers;
   selectedIdRef.current = selectedBuildingId;
@@ -1596,14 +1601,47 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         lt.intensity = floodIntensity;
       }
 
-      // 2. Camera Navigation: Walk Mode, FPV Drone Flight Mode, Auto-Tour, or Orbit
+      // 2. Camera Navigation & Zone-Aware Campus Soundscape
       const [playerSx, playerSz] = worldToSite(
         camera.position.x,
         camera.position.z
       );
+      const isNightEmpty = curHour >= 20.0 || curHour < 7.0;
+      const isTwilightThin = curHour >= 19.0 && curHour < 20.0;
+      const autoBreakTime =
+        (curHour >= 9.33 && curHour < 9.58) ||
+        (curHour >= 10.91 && curHour < 11.17) ||
+        (curHour >= 12.5 && curHour < 13.5) ||
+        (curHour >= 14.83 && curHour < 15.08);
+      const isBreakTime =
+        !isNightEmpty &&
+        (scheduleModeRef.current === 'break'
+          ? true
+          : scheduleModeRef.current === 'class'
+            ? false
+            : autoBreakTime);
+
       const distFountain = Math.hypot(playerSx - -94, playerSz - 44);
       const fountainProximity = Math.max(0, 1 - distFountain / 45);
-      campusAudio.updateEnvironment(curHour, fountainProximity);
+      const distRectF6 = Math.hypot(playerSx - -86, playerSz - 20);
+      const nearF6 =
+        distRectF6 < 34 &&
+        (camera.position.y > 16 || selectedFloorRef.current === 6);
+      const conferenceProximity = nearF6 ? Math.max(0, 1 - distRectF6 / 34) : 0;
+      const stadiumDist = Math.hypot(playerSx - 2, playerSz - -10);
+      const gymDist = Math.hypot(playerSx - 19, playerSz - -94);
+      const stadiumProximity = Math.max(
+        Math.max(0, 1 - stadiumDist / 42),
+        Math.max(0, 1 - gymDist / 24)
+      );
+      campusAudio.updateEnvironment(
+        curHour,
+        fountainProximity,
+        conferenceProximity,
+        stadiumProximity,
+        !isNightEmpty,
+        isBreakTime
+      );
 
       const vInput = virtualInputRef?.current;
 
@@ -2018,16 +2056,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         ripple.scale.set(sc, sc, 1);
       }
 
-      // 5. Smart Day/Night Campus Life (Students by day, 0 pedestrians at night)
-      const isNightEmpty = curHour >= 20.0 || curHour < 7.0;
-      const isTwilightThin = curHour >= 19.0 && curHour < 20.0;
-      const isBreakTime =
-        (curHour >= 9.33 && curHour < 9.58) ||
-        (curHour >= 10.91 && curHour < 11.17) ||
-        (curHour >= 12.5 && curHour < 13.5) ||
-        (curHour >= 14.83 && curHour < 15.08);
+      // 5. Smart Day/Night & Schedule-Aware Campus Simulation
       const pedSpeedMult =
-        bellRushRef.current || isBreakTime ? 1.48 : 1.0;
+        bellRushRef.current || isBreakTime ? 1.42 : 1.0;
 
       for (let sIdx = 0; sIdx < campusArtifacts.seatedStudents.length; sIdx++) {
         campusArtifacts.seatedStudents[sIdx].visible =
@@ -2036,6 +2067,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       for (let icIdx = 0; icIdx < campusArtifacts.indoorCharacters.length; icIdx++) {
         campusArtifacts.indoorCharacters[icIdx].visible = !isNightEmpty;
       }
+      campusArtifacts.simulation.update(dt, elapsed, playerSx, playerSz, {
+        isNight: isNightEmpty,
+        isTwilightThin,
+        isBreakMode: isBreakTime,
+      });
 
       // 5B. Interactive Hinged Doors (Proximity + Manual [E] Toggle) & Working Elevators
       let closestWalkDoor: DoorPlaqueInfo | null = null;
