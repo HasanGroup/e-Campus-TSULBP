@@ -357,8 +357,8 @@ function addReceptionDeskAndStair(
   siteOffsetZ: number,
   deskX: number,
   deskZ: number,
-  stairX: number,
-  stairZ: number,
+  _stairX: number,
+  _stairZ: number,
   floorY: number
 ): void {
   // Reception counter
@@ -393,34 +393,6 @@ function addReceptionDeskAndStair(
     1.3,
     floorY,
     floorY + 1.6
-  );
-
-  // Grand interior staircase ascending toward upper floors
-  const steps = 10;
-  for (let s = 0; s < steps; s++) {
-    const step = new THREE.Mesh(
-      ctx.trackGeo(new THREE.BoxGeometry(2.8, 0.3, 0.48)),
-      ctx.stoneWhiteMat
-    );
-    step.position.set(stairX, floorY + 0.15 + s * 0.28, stairZ - s * 0.38);
-    group.add(step);
-  }
-  const handrail = new THREE.Mesh(
-    ctx.trackGeo(new THREE.BoxGeometry(0.1, 0.12, 4.2)),
-    ctx.darkIronMat
-  );
-  handrail.position.set(stairX - 1.35, floorY + 2.1, stairZ - 1.7);
-  handrail.rotation.x = 0.62;
-  group.add(handrail);
-
-  addColliderCenter(
-    ctx.spatial,
-    siteOffsetX + stairX,
-    siteOffsetZ + stairZ - 1.6,
-    3.0,
-    4.0,
-    floorY,
-    floorY + 3.2
   );
 }
 
@@ -466,13 +438,19 @@ export function buildMainBuildingGroundFloor(
   floorMesh.receiveShadow = true;
   group.add(floorMesh);
 
-  // Interior ceiling slab separating open ground floor from floors 2..7
-  const ceilingMesh = new THREE.Mesh(
-    ctx.trackGeo(new THREE.BoxGeometry(51.6, 0.3, 17.6)),
+  // Interior ceiling slab split around East Stairwell opening (x: 19.0..25.6, z: -8.6..-1.0)
+  const ceilingMain = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(44.8, 0.3, 17.6)),
     kit.plasterWallMat
   );
-  ceilingMesh.position.set(0, floorY + wallH, 0);
-  group.add(ceilingMesh);
+  ceilingMain.position.set(-3.4, floorY + wallH, 0);
+  group.add(ceilingMain);
+  const ceilingSe = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(6.8, 0.3, 9.8)),
+    kit.plasterWallMat
+  );
+  ceilingSe.position.set(22.4, floorY + wallH, 3.9);
+  group.add(ceilingSe);
 
   // Warm illuminated ceiling panels along lobby & corridor
   for (let lx = -20; lx <= 22; lx += 8.4) {
@@ -617,12 +595,19 @@ export function buildSecondBuildingGroundFloor(
   porticoFloor.receiveShadow = true;
   group.add(porticoFloor);
 
-  const ceilingMesh = new THREE.Mesh(
-    ctx.trackGeo(new THREE.BoxGeometry(48.0, 0.3, 14.6)),
+  // Interior ceiling slab split around East Stairwell opening (x: 18.0..24.1, z: -7.2..-0.4)
+  const ceilingMain = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(42.2, 0.3, 14.6)),
     kit.plasterWallMat
   );
-  ceilingMesh.position.set(0, floorY + wallH, 0);
-  group.add(ceilingMesh);
+  ceilingMain.position.set(-3.0, floorY + wallH, 0);
+  group.add(ceilingMain);
+  const ceilingSe = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(6.0, 0.3, 7.6)),
+    kit.plasterWallMat
+  );
+  ceilingSe.position.set(21.1, floorY + wallH, 3.4);
+  group.add(ceilingSe);
 
   for (let lx = -18; lx <= 18; lx += 9) {
     const panel = new THREE.Mesh(

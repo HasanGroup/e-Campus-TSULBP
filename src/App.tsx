@@ -24,6 +24,8 @@ import { BuildingInspector } from './components/BuildingInspector';
 import { CampusViewport } from './components/CampusViewport';
 import { ControlDock } from './components/ControlDock';
 import { ControlsHelpPopover } from './components/ControlsHelpPopover';
+import { DoorPlaqueOverlay } from './components/DoorPlaqueOverlay';
+import { FloorSelectorPanel } from './components/FloorSelectorPanel';
 import {
   LegalFeedbackModal,
   type LegalModalTab,
@@ -42,6 +44,7 @@ import {
   resolveBuildingIdFromSlug,
 } from './data/campusData';
 import {
+  buildIndoorWayfindingRoute,
   CAMPUS_LOCATOR_ITEMS,
   findCampusRoute,
 } from './data/campusNavigation';
@@ -56,6 +59,8 @@ import type {
   CameraPresetId,
   CampusBuildingMeta,
   CampusLocatorItem,
+  DoorPlaqueInfo,
+  FloorSelection,
   LayerVisibility,
   LightingMode,
   NavigationMode,
@@ -123,6 +128,15 @@ export default function App() {
   const [activePreset, setActivePreset] = useState<CameraPresetId>('overview');
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [xrayMode, setXrayMode] = useState(false);
+  const [selectedFloor, setSelectedFloor] = useState<FloorSelection>('all');
+  const [cutawayEnabled, setCutawayEnabled] = useState(false);
+  const [hoveredDoor, setHoveredDoor] = useState<DoorPlaqueInfo | null>(null);
+  const [walkTeleportTarget, setWalkTeleportTarget] = useState<{
+    siteX: number;
+    siteY: number;
+    siteZ: number;
+    nonce: number;
+  } | null>(null);
   const [bellRushActive, setBellRushActive] = useState(false);
   const [selectedBuildingId, setSelectedBuildingId] = useState<string | null>(
     null
@@ -282,8 +296,16 @@ export default function App() {
 
   const activeRoute = useMemo(() => {
     if (!routeToId) return null;
+    if (selectedLocatorId) {
+      const locator = CAMPUS_LOCATOR_ITEMS.find(
+        (i) => i.id === selectedLocatorId
+      );
+      if (locator) {
+        return buildIndoorWayfindingRoute(routeFromId, locator);
+      }
+    }
     return findCampusRoute(routeFromId, routeToId);
-  }, [routeFromId, routeToId]);
+  }, [routeFromId, routeToId, selectedLocatorId]);
 
   // Keyboard shortcuts: H dock, F Walk, V Drone, X 3D X-Ray Scan
   useEffect(() => {
@@ -428,14 +450,71 @@ export default function App() {
     }
   }, []);
 
-  const handleSelectLocator = useCallback((item: CampusLocatorItem) => {
-    setAutoTourActive(false);
-    setNavigationMode('orbit');
-    setSelectedLocatorId(item.id);
-    setRouteFromId('main_gate');
-    setRouteToId(item.buildingId);
-    setSelectedBuildingId(item.buildingId);
-    const b = CAMPUS_BUILDINGS.find((building) => building.id === item.buildingId);
+  const handleSelectFloor = useCallback((floor: FloorSelection) => {
+    setSelectedFloor(floor);
+    if (typeof floor === 'number') {
+      setCutawayEnabled(true);
+    } else if (floor === 'roof') {
+      setCutawayEnabled(false);
+    }
+  }, []);
+
+  const handleToggleCutaway = useCallback(() => {
+    setCutawayEnabled((prev) => !prev);
+  }, []);
+
+  const toFloorSelection = useCallback(
+    (num: number): 1 | 2 | 3 | 4 | 5 | 6 | 7 => {
+      const clamped = Math.max(1, Math.min(7, Math.round(num)));
+      return clamped as 1 | 2 | 3 | 4 | 5 | 6 | 7;
+    },
+    []
+  );
+
+  const handleEnterFloorWalk = useCallback(
+    (floor: number) => {
+      setAutoTourActive(false);
+      const isB2 = selectedBuildingId === 'northeast_main_hall' && floor <= 4;
+      const clampedFloor = toFloorSelection(isB2 ? Math.min(4, floor) : floor);
+      setSelectedFloor(clampedFloor);
+      setCutawayEnabled(true);
+      setNavigationMode('walk');
+      if (isB2) {
+        const y = clampedFloor === 1 ? 0.85 : 4.3 + (clampedFloor - 2) * 3.45;
+        setWalkTeleportTarget({
+          siteX: 40 + 16.5,
+          siteY: y,
+          siteZ: -64 + (clampedFloor === 4 ? 4.4 : 0.2),
+          nonce: Date.now(),
+        });
+      } else {
+        const y = clampedFloor === 1 ? 0.9 : 4.35 + (clampedFloor - 2) * 3.45;
+        setWalkTeleportTarget({
+          siteX: -86 + 18.0,
+          siteY: y,
+          siteZ: 20 + 0.3,
+          nonce: Date.now(),
+        });
+      }
+    },
+    [selectedBuildingId, toFloorSelection]
+  );
+
+  const handleSelectLocator = useCallback(
+    (item: CampusLocatorItem) => {
+      setAutoTourActive(false);
+      setNavigationMode('orbit');
+      setSelectedLocatorId(item.id);
+      setRouteFromId('main_gate');
+      setRouteToId(item.buildingId);
+      setSelectedBuildingId(item.buildingId);
+      if (item.floorNum) {
+        setSelectedFloor(toFloorSelection(item.floorNum));
+        setCutawayEnabled(true);
+      }
+      const b = CAMPUS_BUILDINGS.find(
+        (building) => building.id === item.buildingId
+      );
     if (b) {
       setCameraCommand({
         position: b.cameraView.position,
@@ -517,17 +596,21 @@ export default function App() {
         navigationMode={navigationMode}
         autoTourActive={autoTourActive}
         xrayMode={xrayMode}
+        selectedFloor={selectedFloor}
+        cutawayEnabled={cutawayEnabled}
         bellRushActive={bellRushActive}
         photoMode={photoMode}
         layers={layers}
         selectedBuildingId={selectedBuildingId}
         activeRoute={activeRoute}
         cameraCommand={cameraCommand}
+        walkTeleportTarget={walkTeleportTarget}
         virtualInputRef={virtualInputRef}
         onSelectBuilding={handleSelectBuildingFromViewport}
         onCameraTargetChange={() => {}}
         onTelemetryChange={setTelemetry}
         onRouteProgressChange={setRouteProgress}
+        onDoorHoverChange={setHoveredDoor}
         onExitWalkMode={() => setNavigationMode('orbit')}
         onStopAutoTour={handleStopAutoTour}
         onTourStopChange={setTourStopIndex}
@@ -556,8 +639,10 @@ export default function App() {
               <QuickBuildingSearch
                 lang={lang}
                 buildings={CAMPUS_BUILDINGS}
+                locators={CAMPUS_LOCATOR_ITEMS}
                 selectedBuildingId={selectedBuildingId}
                 onSelectBuilding={handleSelectBuildingFromSearch}
+                onSelectLocator={handleSelectLocator}
               />
             </div>
 
@@ -820,7 +905,9 @@ export default function App() {
                 ? isRu
                   ? 'Вы прибыли в пункт назначения'
                   : 'Шумо ба макони таъиншуда расидед'
-                : `${routeProgress?.remainingMeters ?? activeRoute.distanceMeters} м · ~${routeProgress?.walkMinutes ?? activeRoute.walkMinutes} ${isRu ? 'мин' : 'дақ'}`}
+                : activeRoute.targetRoomLabelRu
+                  ? `${isRu ? activeRoute.targetRoomLabelRu : activeRoute.targetRoomLabelTj ?? activeRoute.targetRoomLabelRu} · ${routeProgress?.remainingMeters ?? activeRoute.distanceMeters} м`
+                  : `${routeProgress?.remainingMeters ?? activeRoute.distanceMeters} м · ~${routeProgress?.walkMinutes ?? activeRoute.walkMinutes} ${isRu ? 'мин' : 'дақ'}`}
             </div>
           </div>
           {!navPanelOpen && (
@@ -854,6 +941,28 @@ export default function App() {
             onRouteToBuilding={handleRouteToBuilding}
           />
         </div>
+      )}
+
+      {/* Multi-Story Floor Selector & Cutaway Panel */}
+      {!photoMode && (
+        <FloorSelectorPanel
+          lang={lang}
+          selectedFloor={selectedFloor}
+          cutawayEnabled={cutawayEnabled}
+          hasInspectorOpen={Boolean(selectedBuilding)}
+          onSelectFloor={handleSelectFloor}
+          onToggleCutaway={handleToggleCutaway}
+          onEnterFloorWalk={handleEnterFloorWalk}
+        />
+      )}
+
+      {/* Interactive Glassmorphism Door Plaque Tooltip (Hover / Walk Proximity) */}
+      {!photoMode && (
+        <DoorPlaqueOverlay
+          lang={lang}
+          door={hoveredDoor}
+          scheduleStatus={scheduleStatus}
+        />
       )}
 
       {/* Auto-Tour Subtitle Banner */}

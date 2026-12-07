@@ -173,12 +173,284 @@ export function findCampusRoute(
   };
 }
 
+// Indoor door coordinates [localX, localZ, floorNum] inside multi-story buildings
+const INDOOR_DOOR_TARGETS: Record<string, { localX: number; corridorZ: number; doorZ: number; floor: number }> = {
+  loc_rectorate: { localX: -16.5, corridorZ: 0.3, doorZ: -2.2, floor: 2 },
+  loc_accounting: { localX: -16.5, corridorZ: 0.3, doorZ: 2.8, floor: 2 },
+  loc_hr: { localX: -1.0, corridorZ: 0.3, doorZ: 2.8, floor: 2 },
+  loc_legal_intl: { localX: -12.5, corridorZ: 0.3, doorZ: -2.2, floor: 3 },
+  loc_law_faculty: { localX: 7.8, corridorZ: 0.3, doorZ: -2.2, floor: 3 },
+  loc_rect_computer_lab: { localX: -1.0, corridorZ: 0.3, doorZ: -2.2, floor: 4 },
+  loc_business_faculty: { localX: 10.9, corridorZ: 0.3, doorZ: -2.2, floor: 5 },
+  loc_assembly_hall: { localX: 12.5, corridorZ: 0.0, doorZ: 0.0, floor: 6 },
+  loc_masters: { localX: -1.0, corridorZ: 0.3, doorZ: -2.2, floor: 7 },
+  loc_innov_tech: { localX: -15.0, corridorZ: 0.25, doorZ: -2.2, floor: 2 },
+  loc_tajik_lang: { localX: -15.0, corridorZ: 0.25, doorZ: -2.2, floor: 3 },
+  loc_b2_lab1: { localX: -13.5, corridorZ: 4.2, doorZ: 0.5, floor: 4 },
+  loc_b2_lab_assistant: { localX: -0.4, corridorZ: 4.2, doorZ: 0.5, floor: 4 },
+  loc_b2_lab2: { localX: 10.2, corridorZ: 4.2, doorZ: 0.5, floor: 4 },
+};
+
+export function buildIndoorWayfindingRoute(
+  fromBuildingId: string,
+  locator: CampusLocatorItem
+): CampusRouteResult | null {
+  const baseRoute = findCampusRoute(fromBuildingId, locator.buildingId);
+  if (!baseRoute) return null;
+
+  const targetSpec = INDOOR_DOOR_TARGETS[locator.id];
+  const targetFloor = locator.floorNum ?? targetSpec?.floor ?? 1;
+  const indoorPts: Array<[number, number, number]> = baseRoute.pointsSite.map(
+    ([sx, sz]) => [sx, 0.28, sz]
+  );
+
+  if (locator.buildingId === 'rectorate' && targetSpec) {
+    const rX = -86;
+    const rZ = 20;
+    indoorPts.push([rX + 20.5, 0.95, rZ + 9.4]); // Portico entrance
+    indoorPts.push([rX + 20.5, 0.95, rZ + 2.5]); // Ground lobby
+    for (let f = 1; f < targetSpec.floor; f++) {
+      const y0 = f === 1 ? 0.95 : 4.35 + (f - 2) * 3.45;
+      const y1 = 4.35 + (f - 1) * 3.45;
+      const yMid = (y0 + y1) * 0.5;
+      indoorPts.push([rX + 20.8, y0 + 0.1, rZ - 1.5]);
+      indoorPts.push([rX + 20.8, yMid + 0.1, rZ - 6.8]);
+      indoorPts.push([rX + 23.8, yMid + 0.1, rZ - 6.8]);
+      indoorPts.push([rX + 23.8, y1 + 0.1, rZ - 1.4]);
+    }
+    const destY = targetSpec.floor === 1 ? 0.95 : 4.35 + (targetSpec.floor - 2) * 3.45;
+    indoorPts.push([rX + 20.5, destY + 0.1, rZ + targetSpec.corridorZ]);
+    indoorPts.push([rX + targetSpec.localX, destY + 0.1, rZ + targetSpec.corridorZ]);
+    if (targetSpec.doorZ !== targetSpec.corridorZ) {
+      indoorPts.push([rX + targetSpec.localX, destY + 0.1, rZ + targetSpec.doorZ]);
+    }
+  } else if (locator.buildingId === 'northeast_main_hall' && targetSpec) {
+    const b2X = 40;
+    const b2Z = -64;
+    indoorPts.push([b2X, 0.9, b2Z + 7.2]);   // Recessed portico
+    indoorPts.push([b2X, 0.9, b2Z + 2.5]);   // Lobby
+    indoorPts.push([b2X + 19.6, 0.9, b2Z + 1.2]);
+    for (let f = 1; f < targetSpec.floor; f++) {
+      const y0 = f === 1 ? 0.9 : 4.3 + (f - 2) * 3.45;
+      const y1 = 4.3 + (f - 1) * 3.45;
+      const yMid = (y0 + y1) * 0.5;
+      indoorPts.push([b2X + 19.6, y0 + 0.1, b2Z - 0.8]);
+      indoorPts.push([b2X + 19.6, yMid + 0.1, b2Z - 6.0]);
+      indoorPts.push([b2X + 22.4, yMid + 0.1, b2Z - 6.0]);
+      indoorPts.push([b2X + 22.4, y1 + 0.1, b2Z - 0.8]);
+    }
+    const destY = targetSpec.floor === 1 ? 0.9 : 4.3 + (targetSpec.floor - 2) * 3.45;
+    indoorPts.push([b2X + 19.6, destY + 0.1, b2Z + targetSpec.corridorZ]);
+    indoorPts.push([b2X + targetSpec.localX, destY + 0.1, b2Z + targetSpec.corridorZ]);
+    indoorPts.push([b2X + targetSpec.localX, destY + 0.1, b2Z + targetSpec.doorZ]);
+  }
+
+  let extraMeters = 0;
+  for (let i = baseRoute.pointsSite.length - 1; i < indoorPts.length - 1; i++) {
+    if (i < 0) continue;
+    const a = indoorPts[i];
+    const b = indoorPts[i + 1];
+    extraMeters += Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  }
+  const totalMeters = Math.round(baseRoute.distanceMeters + extraMeters);
+  return {
+    ...baseRoute,
+    indoorPointsSite: indoorPts.length >= 2 ? indoorPts : undefined,
+    targetFloor,
+    targetRoomLabelRu: `${locator.titleRu} (${locator.floorRu}, ${locator.room})`,
+    targetRoomLabelTj: `${locator.titleTj} (${locator.floorTj}, ${locator.room})`,
+    distanceMeters: totalMeters,
+    walkMinutes: Math.max(1, Math.round(totalMeters / 72)),
+  };
+}
+
 export const CAMPUS_LOCATOR_ITEMS: CampusLocatorItem[] = [
+  {
+    id: 'loc_assembly_hall',
+    buildingId: 'rectorate',
+    floorRu: '6-й этаж',
+    floorTj: 'Ошёнаи 6-ум',
+    floorNum: 6,
+    room: '601 (Зал)',
+    titleRu: 'Актовый зал (Конференц-зал)',
+    titleTj: 'Толори маҷлисгоҳ (Актовый зал)',
+    personRu: 'Сцена, трибуна, экран и зрительный зал',
+    personTj: 'Саҳна, минбар, экран ва толори нишаст',
+    hoursRu: 'Пн–Сб · 08:00–18:00',
+    hoursTj: 'Дш–Шб · 08:00–18:00',
+    kind: 'facility',
+  },
+  {
+    id: 'loc_rect_computer_lab',
+    buildingId: 'rectorate',
+    floorRu: '4-й этаж',
+    floorTj: 'Ошёнаи 4-ум',
+    floorNum: 4,
+    room: '402',
+    titleRu: 'Компьютерный класс (Главный корпус)',
+    titleTj: 'Синфхонаи компютерӣ (Бинои асосӣ)',
+    personRu: 'ПК, серверная стойка, проектор и кондиционер',
+    personTj: 'Компютерҳо, сервер, проектор ва кондитсионер',
+    hoursRu: 'Пн–Сб · 08:00–17:30',
+    hoursTj: 'Дш–Шб · 08:00–17:30',
+    kind: 'facility',
+  },
+  {
+    id: 'loc_b2_lab1',
+    buildingId: 'northeast_main_hall',
+    floorRu: '4-й этаж',
+    floorTj: 'Ошёнаи 4-ум',
+    floorNum: 4,
+    room: '401 (Лаб. №1)',
+    titleRu: 'Компьютерный класс №1 (Лаборатория №1)',
+    titleTj: 'Синфхонаи компютерии №1 (Лабораторияи №1)',
+    personRu: 'IT-блок 2-го корпуса · Сетевые рабочие станции',
+    personTj: 'Бахши IT-и бинои 2-юм · Пойгоҳҳои компютерӣ',
+    hoursRu: 'Пн–Сб · 08:00–18:00',
+    hoursTj: 'Дш–Шб · 08:00–18:00',
+    kind: 'facility',
+  },
+  {
+    id: 'loc_b2_lab2',
+    buildingId: 'northeast_main_hall',
+    floorRu: '4-й этаж',
+    floorTj: 'Ошёнаи 4-ум',
+    floorNum: 4,
+    room: '403 (Лаб. №2)',
+    titleRu: 'Компьютерный класс №2 (Лаборатория №2)',
+    titleTj: 'Синфхонаи компютерии №2 (Лабораторияи №2)',
+    personRu: 'IT-блок 2-го корпуса · Практические занятия',
+    personTj: 'Бахши IT-и бинои 2-юм · Дарсҳои амалӣ',
+    hoursRu: 'Пн–Сб · 08:00–18:00',
+    hoursTj: 'Дш–Шб · 08:00–18:00',
+    kind: 'facility',
+  },
+  {
+    id: 'loc_b2_lab_assistant',
+    buildingId: 'northeast_main_hall',
+    floorRu: '4-й этаж',
+    floorTj: 'Ошёнаи 4-ум',
+    floorNum: 4,
+    room: '402 (Лаборантская)',
+    titleRu: 'Лаборантская комната (2-й корпус)',
+    titleTj: 'Лаборантхона (Бинои 2-юм)',
+    personRu: 'Сетевое оборудование, серверная и техподдержка',
+    personTj: 'Таҷҳизоти шабакавӣ ва дастгирии техникӣ',
+    hoursRu: 'Пн–Сб · 08:00–17:30',
+    hoursTj: 'Дш–Шб · 08:00–17:30',
+    kind: 'facility',
+  },
+  {
+    id: 'loc_rectorate',
+    buildingId: 'rectorate',
+    floorRu: '2-й этаж',
+    floorTj: 'Ошёнаи 2-юм',
+    floorNum: 2,
+    room: '201–202',
+    titleRu: 'Ректорат и приёмная ректора',
+    titleTj: 'Раёсати донишгоҳ ва қабулгоҳи ректор',
+    personRu: 'Администрация ТГУПБП (ДДҲБСТ)',
+    personTj: 'Маъмурияти ДДҲБСТ',
+    hoursRu: 'Пн–Пт · 08:00–17:00',
+    hoursTj: 'Дш–Ҷм · 08:00–17:00',
+    kind: 'admin',
+  },
+  {
+    id: 'loc_accounting',
+    buildingId: 'rectorate',
+    floorRu: '2-й этаж',
+    floorTj: 'Ошёнаи 2-юм',
+    floorNum: 2,
+    room: '204',
+    titleRu: 'Бухгалтерия университета',
+    titleTj: 'Муҳосиботи донишгоҳ',
+    personRu: 'Финансово-расчётный отдел · Каб. 204',
+    personTj: 'Шӯъбаи молия ва ҳисобдорӣ · Ҳуҷраи 204',
+    hoursRu: 'Пн–Пт · 08:00–17:00',
+    hoursTj: 'Дш–Ҷм · 08:00–17:00',
+    kind: 'admin',
+  },
+  {
+    id: 'loc_hr',
+    buildingId: 'rectorate',
+    floorRu: '2-й этаж',
+    floorTj: 'Ошёнаи 2-юм',
+    floorNum: 2,
+    room: '205',
+    titleRu: 'Отдел кадров и Учёный совет',
+    titleTj: 'Шӯъбаи кадрҳо ва Шӯрои олимон',
+    personRu: 'Административный блок · Каб. 205–206',
+    personTj: 'Бахши маъмурӣ · Ҳуҷраҳои 205–206',
+    hoursRu: 'Пн–Пт · 08:00–17:00',
+    hoursTj: 'Дш–Ҷм · 08:00–17:00',
+    kind: 'admin',
+  },
+  {
+    id: 'loc_legal_intl',
+    buildingId: 'rectorate',
+    floorRu: '3-й этаж',
+    floorTj: 'Ошёнаи 3-юм',
+    floorNum: 3,
+    room: '301–302',
+    titleRu: 'Юридический и международный отделы',
+    titleTj: 'Шӯъбаҳои ҳуқуқӣ ва байналмилалӣ',
+    personRu: 'Западное крыло 3-го этажа · Канцелярия (303)',
+    personTj: 'Қисми ғарбии ошёнаи 3 · Дафтардорӣ (303)',
+    hoursRu: 'Пн–Пт · 08:00–17:00',
+    hoursTj: 'Дш–Ҷм · 08:00–17:00',
+    kind: 'admin',
+  },
+  {
+    id: 'loc_law_faculty',
+    buildingId: 'rectorate',
+    floorRu: '3-й этаж',
+    floorTj: 'Ошёнаи 3-юм',
+    floorNum: 3,
+    room: '305',
+    titleRu: 'Юридический факультет (Деканат)',
+    titleTj: 'Факултети ҳуқуқшиносӣ (Деканат)',
+    personRu: 'Восточное крыло 3-го этажа · Кафедры права',
+    personTj: 'Қисми шарқии ошёнаи 3 · Кафедраҳои ҳуқуқ',
+    hoursRu: 'Пн–Сб · 08:00–16:30',
+    hoursTj: 'Дш–Шб · 08:00–16:30',
+    kind: 'faculty',
+  },
+  {
+    id: 'loc_business_faculty',
+    buildingId: 'rectorate',
+    floorRu: '5-й этаж',
+    floorTj: 'Ошёнаи 5-ум',
+    floorNum: 5,
+    room: '503',
+    titleRu: 'Факультет бизнеса и управления',
+    titleTj: 'Факултети бизнес ва идоракунӣ',
+    personRu: 'Деканат и кафедра менеджмента',
+    personTj: 'Деканат ва кафедраи менеҷмент',
+    hoursRu: 'Пн–Сб · 08:00–16:30',
+    hoursTj: 'Дш–Шб · 08:00–16:30',
+    kind: 'faculty',
+  },
+  {
+    id: 'loc_masters',
+    buildingId: 'rectorate',
+    floorRu: '7-й этаж',
+    floorTj: 'Ошёнаи 7-ум',
+    floorNum: 7,
+    room: '701–705',
+    titleRu: 'Аудитории магистратуры и политологии',
+    titleTj: 'Синфхонаҳои магистратура ва сиёсатшиносӣ',
+    personRu: 'Верхний учебный этаж Главного корпуса',
+    personTj: 'Ошёнаи болоии таълимии Бинои асосӣ',
+    hoursRu: 'Пн–Сб · 08:00–16:30',
+    hoursTj: 'Дш–Шб · 08:00–16:30',
+    kind: 'department',
+  },
   {
     id: 'loc_tajik_lang',
     buildingId: 'northeast_main_hall',
     floorRu: '3-й этаж',
     floorTj: 'Ошёнаи 3-юм',
+    floorNum: 3,
     room: '312',
     titleRu: 'Кафедра таджикского языка и литературы',
     titleTj: 'Кафедраи забон ва адабиёти тоҷик',
@@ -193,11 +465,12 @@ export const CAMPUS_LOCATOR_ITEMS: CampusLocatorItem[] = [
     buildingId: 'northeast_main_hall',
     floorRu: '2-й этаж',
     floorTj: 'Ошёнаи 2-юм',
-    room: '204',
+    floorNum: 2,
+    room: '201',
     titleRu: 'Факультет инновационных технологий и бухгалтерии (Деканат)',
     titleTj: 'Факултети технологияҳои инноватсионӣ ва баҳисобгирӣ (Деканат)',
-    personRu: 'Деканат ФТИиБ · Каб. 204',
-    personTj: 'Деканати факултет · Ҳуҷраи 204',
+    personRu: 'Деканат ФТИиБ · Каб. 201',
+    personTj: 'Деканати факултет · Ҳуҷраи 201',
     hoursRu: 'Пн–Сб · 08:00–17:00',
     hoursTj: 'Дш–Шб · 08:00–17:00',
     kind: 'faculty',
@@ -207,6 +480,7 @@ export const CAMPUS_LOCATOR_ITEMS: CampusLocatorItem[] = [
     buildingId: 'east_rotunda_hall',
     floorRu: '1-й этаж',
     floorTj: 'Ошёнаи 1-ум',
+    floorNum: 1,
     room: 'Lab 2',
     titleRu: 'Лаборатория веб-дизайна и IT (1-31.03.04.08)',
     titleTj: 'Лабораторияи веб-дизайн ва IT (1-31.03.04.08)',
@@ -217,66 +491,11 @@ export const CAMPUS_LOCATOR_ITEMS: CampusLocatorItem[] = [
     kind: 'department',
   },
   {
-    id: 'loc_rectorate',
-    buildingId: 'rectorate',
-    floorRu: '2-й этаж',
-    floorTj: 'Ошёнаи 2-юм',
-    room: '201',
-    titleRu: 'Ректорат и приёмная ректора',
-    titleTj: 'Раёсати донишгоҳ ва қабулгоҳи ректор',
-    personRu: 'Администрация ТГУПБП (ДДҲБСТ)',
-    personTj: 'Маъмурияти ДДҲБСТ',
-    hoursRu: 'Пн–Пт · 08:00–17:00',
-    hoursTj: 'Дш–Ҷм · 08:00–17:00',
-    kind: 'admin',
-  },
-  {
-    id: 'loc_law_faculty',
-    buildingId: 'rectorate',
-    floorRu: '4-й этаж',
-    floorTj: 'Ошёнаи 4-ум',
-    room: '405',
-    titleRu: 'Юридический факультет (Деканат)',
-    titleTj: 'Факултети ҳуқуқшиносӣ (Деканат)',
-    personRu: 'Зал судебных заседаний и кафедры права',
-    personTj: 'Толори мурофиаи судӣ ва кафедраҳои ҳуқуқ',
-    hoursRu: 'Пн–Сб · 08:00–16:30',
-    hoursTj: 'Дш–Шб · 08:00–16:30',
-    kind: 'faculty',
-  },
-  {
-    id: 'loc_business_faculty',
-    buildingId: 'rectorate',
-    floorRu: '5-й этаж',
-    floorTj: 'Ошёнаи 5-ум',
-    room: '508',
-    titleRu: 'Факультет бизнеса и управления',
-    titleTj: 'Факултети бизнес ва идоракунӣ',
-    personRu: 'Деканат и кафедра менеджмента',
-    personTj: 'Деканат ва кафедраи менеҷмент',
-    hoursRu: 'Пн–Сб · 08:00–16:30',
-    hoursTj: 'Дш–Шб · 08:00–16:30',
-    kind: 'faculty',
-  },
-  {
-    id: 'loc_finance_faculty',
-    buildingId: 'northeast_main_hall',
-    floorRu: '4-й этаж',
-    floorTj: 'Ошёнаи 4-ум',
-    room: '410',
-    titleRu: 'Финансовый факультет',
-    titleTj: 'Факултети молия',
-    personRu: 'Деканат и кафедра финансов и кредита',
-    personTj: 'Деканат ва кафедраи молия ва қарз',
-    hoursRu: 'Пн–Сб · 08:00–16:30',
-    hoursTj: 'Дш–Шб · 08:00–16:30',
-    kind: 'faculty',
-  },
-  {
     id: 'loc_library_hall',
     buildingId: 'building_5_new',
     floorRu: '1–2 этажи',
     floorTj: 'Ошёнаи 1–2',
+    floorNum: 1,
     room: 'Читальный зал 1',
     titleRu: 'Научная и электронная библиотека',
     titleTj: 'Китобхонаи илмӣ ва электронӣ',
@@ -291,6 +510,7 @@ export const CAMPUS_LOCATOR_ITEMS: CampusLocatorItem[] = [
     buildingId: 'south_stadium_pavilion',
     floorRu: '1-й этаж',
     floorTj: 'Ошёнаи 1-ум',
+    floorNum: 1,
     room: '105',
     titleRu: 'Семинарские аудитории 5-го корпуса',
     titleTj: 'Синфхонаҳои семинарии бинои 5-ум',
@@ -305,6 +525,7 @@ export const CAMPUS_LOCATOR_ITEMS: CampusLocatorItem[] = [
     buildingId: 'sports_gym',
     floorRu: '1-й этаж',
     floorTj: 'Ошёнаи 1-ум',
+    floorNum: 1,
     room: 'Зал 1',
     titleRu: 'Кафедра физического воспитания',
     titleTj: 'Кафедраи тарбияи ҷисмонӣ',

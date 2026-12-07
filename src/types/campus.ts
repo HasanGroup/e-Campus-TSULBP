@@ -131,11 +131,31 @@ export interface CampusSearchResult {
   sources: CampusSearchSource[];
 }
 
+export type FloorSelection = 'all' | 'roof' | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+export interface DoorPlaqueInfo {
+  id: string;
+  buildingId: string;
+  floor: number;
+  roomNumber: string;
+  titleRu: string;
+  titleTj: string;
+  departmentRu: string;
+  departmentTj: string;
+  statusMode: 'lecture' | 'office' | 'lab' | 'hall';
+  siteX: number;
+  siteY: number;
+  siteZ: number;
+  screenX?: number;
+  screenY?: number;
+}
+
 export interface CampusLocatorItem {
   id: string;
   buildingId: string;
   floorRu: string;
   floorTj: string;
+  floorNum?: number;
   room: string;
   titleRu: string;
   titleTj: string;
@@ -150,7 +170,12 @@ export interface CampusRouteResult {
   fromId: string;
   toId: string;
   pointsSite: Array<[number, number]>;
+  indoorPointsSite?: Array<[number, number, number]>;
+  targetFloor?: number;
+  targetRoomLabelRu?: string;
+  targetRoomLabelTj?: string;
   distanceMeters: number;
   walkMinutes: number;
 }
+
 

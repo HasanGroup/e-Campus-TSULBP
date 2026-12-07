@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { CAMPUS_TILT_RAD, siteToWorld } from '../data/campusData';
+import type { FloorSelection } from '../types/campus';
 import {
   type CampusSpatialMap,
   addColliderCenter,
@@ -17,6 +18,10 @@ import {
   buildTechnoparkBuilding,
   createSharedInteriorKit,
 } from './interiorBuilders';
+import {
+  type InteractiveDoorEntry,
+  buildMultiStoryCampusInteriors,
+} from './multiStoryInteriors';
 import {
   TextureRegistry,
   createArchitecturalBaseTexture,
@@ -85,8 +90,12 @@ export interface CampusBuildArtifacts {
   pedestrians: PedestrianActor[];
   seatedStudents: THREE.Group[];
   cars: DrivingCarActor[];
+  interactiveDoors: InteractiveDoorEntry[];
+  doorPlaqueMeshes: THREE.Object3D[];
+  indoorCharacters: THREE.Group[];
   xrayGroup: THREE.Group;
   setXrayMode: (enabled: boolean) => void;
+  setFloorCutaway: (selectedFloor: FloorSelection, cutawayEnabled: boolean) => void;
   dispose: () => void;
 }
 
@@ -965,60 +974,41 @@ export function buildCampusArchitecture(
     rectSideMat
   );
 
-  // Upper 6 Stories (Floors 2..7: height = 20.70m -> y = 4.10..24.80)
-  const rectUpperBody = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(52, 20.7, 18)),
-    [
-      rectSideMat,
-      rectSideMat,
-      rectRoofSlabMat,
-      travertinePlinthMat,
-      rectUpperMat,
-      rectUpperMat,
-    ]
+  // Ground-floor cornice ledge & Ground-floor pilasters (upper floors sliced per-floor)
+  const rectF1Ledge = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(52.8, 0.32, 18.7)),
+    stoneWhiteMat
   );
-  rectUpperBody.position.set(0, 4.1 + 10.35, 0);
-  rectUpperBody.castShadow = true;
-  rectorateGroup.add(rectUpperBody);
+  rectF1Ledge.position.set(0, 4.1, 0);
+  rectorateGroup.add(rectF1Ledge);
 
-  // 7 Protruding white inter-floor cornice ledges across all 7 stories
-  for (let i = 1; i <= 7; i++) {
-    const cy = i === 1 ? 4.1 : 4.1 + (i - 1) * 3.45;
-    const ledge = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(52.8, 0.36, 18.7)),
-      stoneWhiteMat
-    );
-    ledge.position.set(0, cy, 0);
-    rectorateGroup.add(ledge);
-  }
-
-  // Full-height 3D pilasters on front & back facades
   for (let px = -22; px <= 22; px += 8.8) {
     for (const pz of [9.18, -9.18]) {
       const pilaster = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.76, 23.9, 0.52)),
+        trackGeo(new THREE.BoxGeometry(0.76, 3.2, 0.52)),
         stoneWhiteMat
       );
-      pilaster.position.set(px, 0.9 + 11.95, pz);
+      pilaster.position.set(px, 0.9 + 1.6, pz);
       rectorateGroup.add(pilaster);
     }
   }
 
-  // Raised rooftop parapet + red Tajik signage board
+  // Rooftop parapet + red Tajik signage board + blue facade banner (attached to rectorateRoof later)
+  const rectRoofAttachments = new THREE.Group();
   const parapet = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(50.5, 2.2, 1.1)),
     stoneWhiteMat
   );
   parapet.position.set(0, 25.9, 8.2);
   parapet.castShadow = true;
-  rectorateGroup.add(parapet);
+  rectRoofAttachments.add(parapet);
 
   const backParapet = new THREE.Mesh(
     trackGeo(new THREE.BoxGeometry(50.5, 1.1, 0.7)),
     stoneWhiteMat
   );
   backParapet.position.set(0, 25.35, -8.4);
-  rectorateGroup.add(backParapet);
+  rectRoofAttachments.add(backParapet);
 
   const signMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -1032,7 +1022,7 @@ export function buildCampusArchitecture(
     signMat
   );
   signMesh.position.set(0, 25.95, 8.78);
-  rectorateGroup.add(signMesh);
+  rectRoofAttachments.add(signMesh);
 
   // Blue vertical facade banner
   const bannerMat = trackMat(
@@ -1047,7 +1037,7 @@ export function buildCampusArchitecture(
     bannerMat
   );
   bannerMesh.position.set(19.5, 18.2, 9.28);
-  rectorateGroup.add(bannerMesh);
+  rectRoofAttachments.add(bannerMesh);
 
   // Semicircular front-right columned canopy + wide stepped entrance approach
   const canopyDeck = new THREE.Mesh(
@@ -1132,9 +1122,9 @@ export function buildCampusArchitecture(
     flagMeshes.push({ mesh: fMesh, basePositions: basePos, width: flagW });
   };
 
-  createFlagAssembly(rectorateGroup, 0, 25.3, 8.2, 11.4, 7.2, 3.6);
+  createFlagAssembly(rectRoofAttachments, 0, 25.3, 8.2, 11.4, 7.2, 3.6);
+  rectorateGroup.add(rectRoofAttachments);
 
-  registerClickable(rectorateGroup, 'rectorate', clickableMeshes);
   campusSiteGroup.add(rectorateGroup);
   buildingGroups.rectorate = rectorateGroup;
 
@@ -2514,67 +2504,32 @@ export function buildCampusArchitecture(
     addColliderCenter(spatial, 40 + px, -64 + 10.0, 0.65, 0.65, 0, 5);
   }
 
-  // Upper 3 Stories (Floors 2..4: height = 10.35m -> y = 4.05..14.40)
-  const neUpperBody = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(48.5, 10.35, 15)),
-    [
-      neUpperMat,
-      neUpperMat,
-      rectRoofSlabMat,
-      travertinePlinthMat,
-      neUpperMat,
-      neUpperMat,
-    ]
+  // Ground-floor cornice ledge + Ground-floor slices of Front-Right Wing & East Rotunda (Upper floors built modularly)
+  const neF1Ledge = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(49.2, 0.3, 15.6)),
+    stoneWhiteMat
   );
-  neUpperBody.position.set(0, 4.05 + 5.175, 0);
-  neUpperBody.castShadow = true;
-  neHallGroup.add(neUpperBody);
+  neF1Ledge.position.set(0, 4.05, 0);
+  neHallGroup.add(neF1Ledge);
 
-  // 4 Inter-floor cornice bands across all 4 stories
-  for (let i = 1; i <= 4; i++) {
-    const cy = i === 1 ? 4.05 : 4.05 + (i - 1) * 3.45;
-    const ledge = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(49.2, 0.32, 15.6)),
-      stoneWhiteMat
-    );
-    ledge.position.set(0, cy, 0);
-    neHallGroup.add(ledge);
-  }
-  const neMainRoof = new THREE.Mesh(
-    trackGeo(createPitchedRoofGeometry(49.8, 16.2, 3.2)),
-    rectRoofSlabMat
+  const neFrontWingF1 = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(13.5, 4.05, 11)),
+    neUpperMat
   );
-  neMainRoof.position.set(0, 14.55, 0);
-  neMainRoof.castShadow = true;
-  neHallGroup.add(neMainRoof);
-
-  // Front-right 4-story projecting wing (height 13.8m)
-  const neFrontWing = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(13.5, 13.8, 11)),
-    [
-      neUpperMat,
-      neUpperMat,
-      rectRoofSlabMat,
-      travertinePlinthMat,
-      neUpperMat,
-      neUpperMat,
-    ]
-  );
-  neFrontWing.position.set(17.5, 6.9, 12.2);
-  neFrontWing.castShadow = true;
-  neHallGroup.add(neFrontWing);
+  neFrontWingF1.position.set(17.5, 2.025, 12.2);
+  neFrontWingF1.castShadow = true;
+  neHallGroup.add(neFrontWingF1);
   addColliderCenter(spatial, 57.5, -51.8, 13.7, 11.2, 0, 15);
 
-  // Eastern 4-story semicircular bay
-  const neEastRotunda = new THREE.Mesh(
+  const neEastRotundaF1 = new THREE.Mesh(
     trackGeo(
-      new THREE.CylinderGeometry(5.8, 5.8, 13.6, 24, 1, false, 0, Math.PI)
+      new THREE.CylinderGeometry(5.8, 5.8, 4.05, 24, 1, false, 0, Math.PI)
     ),
     neUpperMat
   );
-  neEastRotunda.position.set(24.2, 6.8, 0);
-  neEastRotunda.castShadow = true;
-  neHallGroup.add(neEastRotunda);
+  neEastRotundaF1.position.set(24.2, 2.025, 0);
+  neEastRotundaF1.castShadow = true;
+  neHallGroup.add(neEastRotundaF1);
   addColliderCenter(spatial, 66.5, -64, 5.6, 11.4, 0, 14);
 
   // West step-down 1-story side annex
@@ -2586,6 +2541,21 @@ export function buildCampusArchitecture(
   neHallGroup.add(neWestAnnex);
   addColliderCenter(spatial, 12.8, -62, 6.7, 8.7, 0, 6);
 
+  // Build Modular Multi-Story Upper Floors, Stairs, Glazed Walls, Instanced Furniture & Doors for Rectorate (1..7) and 2nd Building (1..4)
+  const multiStory = buildMultiStoryCampusInteriors(
+    rectorateGroup,
+    neHallGroup,
+    interiorCtx,
+    interiorKit,
+    rectUpperMat,
+    rectSideMat,
+    rectRoofSlabMat,
+    neUpperMat,
+    stoneWhiteMat,
+    createPitchedRoofGeometry
+  );
+  multiStory.rectorateRoof.add(rectRoofAttachments);
+  registerClickable(rectorateGroup, 'rectorate', clickableMeshes);
   registerClickable(neHallGroup, 'northeast_main_hall', clickableMeshes);
   campusSiteGroup.add(neHallGroup);
   buildingGroups.northeast_main_hall = neHallGroup;
@@ -3935,7 +3905,7 @@ export function buildCampusArchitecture(
       group.updateMatrixWorld(true);
       const edgesBuilt: THREE.LineSegments[] = [];
       group.traverse((child) => {
-        if ((child as THREE.Mesh).isMesh) {
+        if ((child as THREE.Mesh).isMesh && !(child as THREE.InstancedMesh).isInstancedMesh) {
           const mesh = child as THREE.Mesh;
           const geom = mesh.geometry;
           if (!geom) return;
@@ -3982,7 +3952,7 @@ export function buildCampusArchitecture(
     const grp = buildingGroups[bId];
     if (!grp) continue;
     grp.traverse((child) => {
-      if ((child as THREE.Mesh).isMesh) {
+      if ((child as THREE.Mesh).isMesh && !(child as THREE.InstancedMesh).isInstancedMesh) {
         const mesh = child as THREE.Mesh;
         const geom = mesh.geometry;
         if (!geom) return;
@@ -4012,6 +3982,36 @@ export function buildCampusArchitecture(
     });
   };
 
+  const setFloorCutaway = (selectedFloor: FloorSelection, cutawayEnabled: boolean) => {
+    const showAllFull = selectedFloor === 'roof' || (selectedFloor === 'all' && !cutawayEnabled);
+    if (showAllFull) {
+      for (const f of multiStory.rectorateFloors) f.group.visible = true;
+      for (const f of multiStory.building2Floors) f.group.visible = true;
+      multiStory.rectorateRoof.visible = true;
+      multiStory.building2Roof.visible = true;
+      return;
+    }
+
+    if (selectedFloor === 'all' && cutawayEnabled) {
+      for (const f of multiStory.rectorateFloors) f.group.visible = true;
+      for (const f of multiStory.building2Floors) f.group.visible = true;
+      multiStory.rectorateRoof.visible = false;
+      multiStory.building2Roof.visible = false;
+      return;
+    }
+
+    const maxF = typeof selectedFloor === 'number' ? selectedFloor : 7;
+    for (const f of multiStory.rectorateFloors) {
+      f.group.visible = f.floor <= maxF;
+    }
+    multiStory.rectorateRoof.visible = !cutawayEnabled && maxF >= 7;
+
+    for (const f of multiStory.building2Floors) {
+      f.group.visible = f.floor <= Math.min(4, maxF);
+    }
+    multiStory.building2Roof.visible = !cutawayEnabled && maxF >= 4;
+  };
+
   void siteToWorld;
 
   return {
@@ -4032,8 +4032,12 @@ export function buildCampusArchitecture(
     pedestrians,
     seatedStudents,
     cars,
+    interactiveDoors: multiStory.interactiveDoors,
+    doorPlaqueMeshes: multiStory.doorPlaqueMeshes,
+    indoorCharacters: multiStory.indoorCharacters,
     xrayGroup,
     setXrayMode,
+    setFloorCutaway,
     dispose: () => {
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();

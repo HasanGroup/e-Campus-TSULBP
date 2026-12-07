@@ -138,13 +138,14 @@ export function addRampFloorZone(
 }
 
 /**
- * Compute exact walkable ground height (stairs, sunken stadium, plinths, plazas, paths)
+ * Compute exact walkable ground height (stairs, sunken stadium, plinths, plazas, multi-story floors)
  * in site-local coordinates. Zero GC allocations.
  */
 export function getWalkGroundHeight(
   spatial: CampusSpatialMap,
   sx: number,
-  sz: number
+  sz: number,
+  currentY?: number
 ): number {
   let bestPriority = -1;
   let bestHeight = 0.08;
@@ -153,19 +154,29 @@ export function getWalkGroundHeight(
   for (let i = 0; i < zones.length; i++) {
     const z = zones[i];
     if (sx >= z.minX && sx <= z.maxX && sz >= z.minZ && sz <= z.maxZ) {
-      if (z.priority >= bestPriority) {
+      let zoneH: number;
+      if (z.axis === 'flat') {
+        zoneH = z.yStart;
+      } else if (z.axis === 'z') {
+        const span = Math.max(0.001, z.maxZ - z.minZ);
+        const t = Math.min(1, Math.max(0, (sz - z.minZ) / span));
+        zoneH = z.yStart + (z.yEnd - z.yStart) * t;
+      } else {
+        const span = Math.max(0.001, z.maxX - z.minX);
+        const t = Math.min(1, Math.max(0, (sx - z.minX) / span));
+        zoneH = z.yStart + (z.yEnd - z.yStart) * t;
+      }
+
+      if (currentY !== undefined && zoneH > currentY + 1.15) {
+        continue;
+      }
+
+      if (
+        z.priority > bestPriority ||
+        (z.priority === bestPriority && zoneH > bestHeight)
+      ) {
         bestPriority = z.priority;
-        if (z.axis === 'flat') {
-          bestHeight = z.yStart;
-        } else if (z.axis === 'z') {
-          const span = Math.max(0.001, z.maxZ - z.minZ);
-          const t = Math.min(1, Math.max(0, (sz - z.minZ) / span));
-          bestHeight = z.yStart + (z.yEnd - z.yStart) * t;
-        } else {
-          const span = Math.max(0.001, z.maxX - z.minX);
-          const t = Math.min(1, Math.max(0, (sx - z.minX) / span));
-          bestHeight = z.yStart + (z.yEnd - z.yStart) * t;
-        }
+        bestHeight = zoneH;
       }
     }
   }

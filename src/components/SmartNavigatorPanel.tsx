@@ -460,9 +460,13 @@ export const SmartNavigatorPanel: React.FC<SmartNavigatorPanelProps> = ({
                 </span>
               </div>
               <p className="text-[11px] text-slate-300 leading-snug">
-                {isRu
-                  ? 'Светящаяся трасса проложена по пешеходным аллеям кампуса.'
-                  : 'Хатти равшан дар харитаи 3D аз рӯи роҳравҳои шаҳрак кашида шуд.'}
+                {activeRoute.targetRoomLabelRu
+                  ? isRu
+                    ? `Линия 3D ведёт через вход и лестницу прямо до: ${activeRoute.targetRoomLabelRu}.`
+                    : `Хатти 3D то даромадгоҳ ва зинапоя ба: ${activeRoute.targetRoomLabelTj ?? activeRoute.targetRoomLabelRu} мебарад.`
+                  : isRu
+                    ? 'Светящаяся трасса проложена по пешеходным аллеям кампуса.'
+                    : 'Хатти равшан дар харитаи 3D аз рӯи роҳравҳои шаҳрак кашида шуд.'}
               </p>
             </div>
           )}

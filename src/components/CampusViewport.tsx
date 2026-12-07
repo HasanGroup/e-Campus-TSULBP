@@ -32,6 +32,8 @@ import { campusAudio } from '../services/campusAudio';
 import type {
   AppLanguage,
   CampusRouteResult,
+  DoorPlaqueInfo,
+  FloorSelection,
   LayerVisibility,
   NavigationMode,
   PlayerTelemetry,
@@ -46,6 +48,14 @@ interface CampusViewportProps {
   navigationMode: NavigationMode;
   autoTourActive: boolean;
   xrayMode: boolean;
+  selectedFloor: FloorSelection;
+  cutawayEnabled: boolean;
+  walkTeleportTarget?: {
+    siteX: number;
+    siteY: number;
+    siteZ: number;
+    nonce: number;
+  } | null;
   bellRushActive: boolean;
   photoMode: boolean;
   layers: LayerVisibility;
@@ -58,6 +68,7 @@ interface CampusViewportProps {
   } | null;
   virtualInputRef?: React.MutableRefObject<VirtualInputState>;
   onSelectBuilding: (id: string | null) => void;
+  onDoorHoverChange?: (door: DoorPlaqueInfo | null) => void;
   onCameraTargetChange: (coords: { lat: number; lng: number }) => void;
   onTelemetryChange?: (telemetry: PlayerTelemetry) => void;
   onRouteProgressChange?: (progress: RouteLiveProgress | null) => void;
@@ -461,6 +472,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   navigationMode,
   autoTourActive,
   xrayMode,
+  selectedFloor,
+  cutawayEnabled,
+  walkTeleportTarget,
   bellRushActive,
   photoMode,
   layers,
@@ -469,6 +483,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   cameraCommand,
   virtualInputRef,
   onSelectBuilding,
+  onDoorHoverChange,
   onCameraTargetChange,
   onTelemetryChange,
   onRouteProgressChange,
@@ -486,11 +501,14 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   const navModeRef = useRef<NavigationMode>(navigationMode);
   const autoTourRef = useRef<boolean>(autoTourActive);
   const xrayRef = useRef<boolean>(xrayMode);
+  const selectedFloorRef = useRef<FloorSelection>(selectedFloor);
+  const cutawayRef = useRef<boolean>(cutawayEnabled);
   const bellRushRef = useRef<boolean>(bellRushActive);
   const layersRef = useRef<LayerVisibility>(layers);
   const selectedIdRef = useRef<string | null>(selectedBuildingId);
   const activeRouteRef = useRef<CampusRouteResult | null>(activeRoute);
   const onSelectRef = useRef(onSelectBuilding);
+  const onDoorHoverRef = useRef(onDoorHoverChange);
   const onTargetChangeRef = useRef(onCameraTargetChange);
   const onTelemetryRef = useRef(onTelemetryChange);
   const onRouteProgressRef = useRef(onRouteProgressChange);
@@ -503,11 +521,14 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   navModeRef.current = navigationMode;
   autoTourRef.current = autoTourActive;
   xrayRef.current = xrayMode;
+  selectedFloorRef.current = selectedFloor;
+  cutawayRef.current = cutawayEnabled;
   bellRushRef.current = bellRushActive;
   layersRef.current = layers;
   selectedIdRef.current = selectedBuildingId;
   activeRouteRef.current = activeRoute;
   onSelectRef.current = onSelectBuilding;
+  onDoorHoverRef.current = onDoorHoverChange;
   onTargetChangeRef.current = onCameraTargetChange;
   onTelemetryRef.current = onTelemetryChange;
   onRouteProgressRef.current = onRouteProgressChange;
@@ -528,9 +549,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
 
   const visibilitySyncRef = useRef<(() => void) | null>(null);
   const walkModeSyncRef = useRef<((mode: NavigationMode) => void) | null>(null);
+  const walkTeleportFnRef = useRef<((target: { siteX: number; siteY: number; siteZ: number }) => void) | null>(null);
   const tourResetRef = useRef<(() => void) | null>(null);
   const routeSyncRef = useRef<((route: CampusRouteResult | null) => void) | null>(null);
   const xraySyncRef = useRef<((enabled: boolean) => void) | null>(null);
+  const floorCutawaySyncRef = useRef<((fl: FloorSelection, cut: boolean) => void) | null>(null);
 
   useEffect(() => {
     if (autoTourActive) {
@@ -561,8 +584,17 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   }, [xrayMode]);
 
   useEffect(() => {
+    floorCutawaySyncRef.current?.(selectedFloor, cutawayEnabled);
+  }, [selectedFloor, cutawayEnabled]);
+
+  useEffect(() => {
     walkModeSyncRef.current?.(navigationMode);
   }, [navigationMode]);
+
+  useEffect(() => {
+    if (!walkTeleportTarget) return;
+    walkTeleportFnRef.current?.(walkTeleportTarget);
+  }, [walkTeleportTarget]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -773,6 +805,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     };
     campusArtifacts.setXrayMode(xrayRef.current);
 
+    floorCutawaySyncRef.current = (fl: FloorSelection, cut: boolean) => {
+      campusArtifacts.setFloorCutaway(fl, cut);
+    };
+    campusArtifacts.setFloorCutaway(selectedFloorRef.current, cutawayRef.current);
+
     // Interactive 3D Campus Navigation Path, Glowing Chevrons & Breadcrumb Beads
     const routeGroup = new THREE.Group();
     routeGroup.name = 'campus-3d-route';
@@ -809,14 +846,22 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       }
 
       const worldPts: THREE.Vector3[] = [];
-      for (let i = 0; i < route.pointsSite.length; i++) {
-        const [sx, sz] = route.pointsSite[i];
-        const gy = getWalkGroundHeight(campusArtifacts.spatial, sx, sz);
-        const [wx, wz] = siteToWorld(sx, sz);
-        worldPts.push(new THREE.Vector3(wx, Math.max(0.32, gy + 0.32), wz));
+      if (route.indoorPointsSite && route.indoorPointsSite.length >= 2) {
+        for (let i = 0; i < route.indoorPointsSite.length; i++) {
+          const [sx, sy, sz] = route.indoorPointsSite[i];
+          const [wx, wz] = siteToWorld(sx, sz);
+          worldPts.push(new THREE.Vector3(wx, Math.max(0.32, sy + 0.12), wz));
+        }
+      } else {
+        for (let i = 0; i < route.pointsSite.length; i++) {
+          const [sx, sz] = route.pointsSite[i];
+          const gy = getWalkGroundHeight(campusArtifacts.spatial, sx, sz);
+          const [wx, wz] = siteToWorld(sx, sz);
+          worldPts.push(new THREE.Vector3(wx, Math.max(0.32, gy + 0.32), wz));
+        }
       }
 
-      routeCurve = new THREE.CatmullRomCurve3(worldPts, false, 'catmullrom', 0.25);
+      routeCurve = new THREE.CatmullRomCurve3(worldPts, false, 'catmullrom', 0.16);
 
       const tubeGeo = new THREE.TubeGeometry(routeCurve, 96, 0.28, 8, false);
       const tubeMat = new THREE.MeshStandardMaterial({
@@ -1079,6 +1124,17 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       }
     };
     walkModeSyncRef.current = syncWalkMode;
+    walkTeleportFnRef.current = (target) => {
+      walkFeetY = target.siteY;
+      walkVelY = 0;
+      walkHeightOffset = 0;
+      const wp = siteVecToWorld(target.siteX, target.siteY + 1.72, target.siteZ);
+      camera.position.set(wp[0], wp[1], wp[2]);
+      walkYaw = CAMPUS_TILT_RAD + Math.PI * 0.5;
+      walkPitch = -0.04;
+      camera.rotation.order = 'YXZ';
+      camera.rotation.set(walkPitch, walkYaw, 0);
+    };
     if (navModeRef.current !== 'orbit') {
       syncWalkMode(navModeRef.current);
     }
@@ -1169,6 +1225,17 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       onSelectRef.current(null);
     };
 
+    const isObjectVisibleInTree = (obj: THREE.Object3D): boolean => {
+      let cur: THREE.Object3D | null = obj;
+      while (cur) {
+        if (!cur.visible) return false;
+        cur = cur.parent;
+      }
+      return true;
+    };
+
+    let hoverPlaqueActive = false;
+
     const handlePointerMove = (e: PointerEvent) => {
       if (
         (navModeRef.current === 'walk' || navModeRef.current === 'drone') &&
@@ -1200,6 +1267,35 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
       pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointerNdc, camera);
+
+      const plaqueHits = raycaster.intersectObjects(
+        campusArtifacts.doorPlaqueMeshes,
+        false
+      );
+      const visiblePlaqueHit = plaqueHits.find((h) =>
+        isObjectVisibleInTree(h.object)
+      );
+      if (visiblePlaqueHit) {
+        const meta = visiblePlaqueHit.object.userData.doorPlaque as
+          | DoorPlaqueInfo
+          | undefined;
+        if (meta) {
+          hoverPlaqueActive = true;
+          renderer.domElement.style.cursor = 'pointer';
+          onDoorHoverRef.current?.({
+            ...meta,
+            screenX: e.clientX,
+            screenY: e.clientY,
+          });
+          return;
+        }
+      }
+
+      if (hoverPlaqueActive) {
+        hoverPlaqueActive = false;
+        onDoorHoverRef.current?.(null);
+      }
+
       const hits = raycaster.intersectObjects(
         campusArtifacts.clickableMeshes,
         false
@@ -1465,9 +1561,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         const targetFeetY = getWalkGroundHeight(
           campusArtifacts.spatial,
           finalSx,
-          finalSz
+          finalSz,
+          walkFeetY
         );
-        walkFeetY = THREE.MathUtils.damp(walkFeetY, targetFeetY, 14.0, dt);
+        walkFeetY = THREE.MathUtils.damp(walkFeetY, targetFeetY, 16.0, dt);
 
         const [wx, wz] = siteToWorld(finalSx, finalSz);
         const bob =
@@ -1758,6 +1855,61 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         campusArtifacts.seatedStudents[sIdx].visible =
           !isNightEmpty && !isTwilightThin;
       }
+      for (let icIdx = 0; icIdx < campusArtifacts.indoorCharacters.length; icIdx++) {
+        campusArtifacts.indoorCharacters[icIdx].visible = !isNightEmpty;
+      }
+
+      // 5B. Proximity-Opening Hinged Doors & Walk-Mode Door Plaque Detection
+      let closestWalkDoor: DoorPlaqueInfo | null = null;
+      let closestWalkDist = 3.2;
+      const isWalking = navModeRef.current === 'walk';
+      for (let dIdx = 0; dIdx < campusArtifacts.interactiveDoors.length; dIdx++) {
+        const door = campusArtifacts.interactiveDoors[dIdx];
+        let wantOpen = false;
+        if (isWalking && Math.abs(door.siteY - walkFeetY) < 1.9) {
+          const dist = Math.hypot(door.siteX - playerSx, door.siteZ - playerSz);
+          if (dist < 3.6) {
+            wantOpen = true;
+          }
+          if (dist < closestWalkDist) {
+            closestWalkDist = dist;
+            closestWalkDoor = door.plaque;
+          }
+        }
+        const targetAng = wantOpen ? door.openAngle : door.closedAngle;
+        if (Math.abs(door.currentAngle - targetAng) > 0.002) {
+          door.currentAngle = THREE.MathUtils.damp(
+            door.currentAngle,
+            targetAng,
+            9.0,
+            dt
+          );
+          door.hingeGroup.rotation.y = door.currentAngle;
+        }
+      }
+      if (isWalking && !hoverPlaqueActive && labelFrameCounter % 3 === 0) {
+        if (closestWalkDoor) {
+          const [dwX, dwY, dwZ] = siteVecToWorld(
+            closestWalkDoor.siteX,
+            closestWalkDoor.siteY,
+            closestWalkDoor.siteZ
+          );
+          _projVec.set(dwX, dwY, dwZ);
+          _projVec.project(camera);
+          const inFront = _projVec.z >= -1 && _projVec.z <= 1;
+          const vw = renderer.domElement.clientWidth;
+          const vh = renderer.domElement.clientHeight;
+          const sx = ((_projVec.x + 1) * 0.5) * vw;
+          const sy = ((-_projVec.y + 1) * 0.5) * vh;
+          onDoorHoverRef.current?.(
+            inFront
+              ? { ...closestWalkDoor, screenX: sx, screenY: sy }
+              : closestWalkDoor
+          );
+        } else {
+          onDoorHoverRef.current?.(null);
+        }
+      }
 
       for (let pIdx = 0; pIdx < campusArtifacts.pedestrians.length; pIdx++) {
         const ped = campusArtifacts.pedestrians[pIdx];
@@ -1916,10 +2068,13 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         const headingDeg =
           ((THREE.MathUtils.radToDeg(siteHeadingRad) % 360) + 360) % 360;
         const zone = detectCampusZone(tSx, tSz);
-        const groundH = getWalkGroundHeight(campusArtifacts.spatial, tSx, tSz);
+        const groundH =
+          navModeRef.current === 'walk'
+            ? walkFeetY
+            : getWalkGroundHeight(campusArtifacts.spatial, tSx, tSz);
         const altM =
           navModeRef.current === 'walk'
-            ? 1.7
+            ? Math.round((walkFeetY + 1.7) * 10) / 10
             : Math.max(0, Math.round(camera.position.y - groundH));
 
         onTelemetryRef.current?.({

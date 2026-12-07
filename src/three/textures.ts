@@ -1228,4 +1228,165 @@ export function createGoalNetTexture(
   });
 }
 
+export function createConferenceScreenTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 1024, 512);
+  grad.addColorStop(0, '#091a38');
+  grad.addColorStop(0.5, '#0f2c5c');
+  grad.addColorStop(1, '#07142b');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 1024, 512);
+
+  // Decorative top & bottom gold bands
+  ctx.fillStyle = '#eab308';
+  ctx.fillRect(0, 0, 1024, 12);
+  ctx.fillRect(0, 500, 1024, 12);
+
+  // Emblem ring
+  ctx.strokeStyle = '#fbbf24';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(512, 130, 54, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#fef08a';
+  ctx.font = '700 28px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('ДДҲБСТ', 512, 140);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '700 42px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText('АКТОВЫЙ ЗАЛ · ТОЛОРИ МАҶЛИСГОҲ', 512, 240);
+
+  ctx.fillStyle = '#7dd3fc';
+  ctx.font = '600 24px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText('ТАДЖИКСКИЙ ГОСУДАРСТВЕННЫЙ УНИВЕРСИТЕТ ПРАВА, БИЗНЕСА И ПОЛИТИКИ', 512, 292);
+
+  // Presentation slides grid at bottom
+  const cards = ['ПРАВО / ҲУҚУҚ', 'БИЗНЕС / ЭКОНОМИКА', 'IT & ИННОВАЦИИ'];
+  cards.forEach((label, idx) => {
+    const cx = 132 + idx * 276;
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.16)';
+    ctx.fillRect(cx, 344, 232, 106);
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.65)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(cx, 344, 232, 106);
+    ctx.fillStyle = '#fde68a';
+    ctx.font = '700 18px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx.fillText(label, cx + 116, 404);
+  });
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
+}
+
+export function createScheduleStandTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, 512, 512);
+
+  ctx.fillStyle = '#1e3a8a';
+  ctx.fillRect(16, 16, 480, 68);
+  ctx.fillStyle = '#fbbf24';
+  ctx.font = '700 26px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('РАСПИСАНИЕ ЗАНЯТИЙ · ҶАДВАЛ', 256, 58);
+
+  const rows = [
+    ['08:00 – 09:20', '1 пара · Лекции / Ауд. 401–712'],
+    ['09:35 – 10:55', '2 пара · Семинары / Лаб. 408'],
+    ['11:10 – 12:30', '3 пара · Практика / Деканаты'],
+    ['13:30 – 14:50', '4 пара · IT-хаб / Библиотека'],
+    ['15:05 – 16:25', '5 пара · Консультации и спорт'],
+  ];
+  rows.forEach(([time, desc], i) => {
+    const ry = 104 + i * 74;
+    ctx.fillStyle = i % 2 === 0 ? '#1e293b' : '#162032';
+    ctx.fillRect(20, ry, 472, 62);
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = '700 18px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.fillText(time, 34, ry + 37);
+    ctx.fillStyle = '#e2e8f0';
+    ctx.font = '500 17px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx.fillText(desc, 194, ry + 37);
+  });
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
+}
+
+export function createServerRackTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#090d16';
+  ctx.fillRect(0, 0, 256, 512);
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 248, 504);
+
+  for (let u = 0; u < 14; u++) {
+    const y = 24 + u * 33;
+    ctx.fillStyle = '#1e293b';
+    ctx.fillRect(20, y, 216, 24);
+    ctx.fillStyle = u % 3 === 0 ? '#22c55e' : '#38bdf8';
+    ctx.fillRect(30, y + 8, 8, 8);
+    ctx.fillStyle = u % 2 === 0 ? '#f59e0b' : '#22c55e';
+    ctx.fillRect(44, y + 8, 8, 8);
+    ctx.fillStyle = '#475569';
+    for (let v = 0; v < 8; v++) {
+      ctx.fillRect(88 + v * 16, y + 6, 10, 12);
+    }
+  }
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
+}
+
+export function createDoorPlaqueTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number,
+  roomNum: string,
+  subtitle: string
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#0f172a';
+  ctx.fillRect(0, 0, 256, 96);
+  ctx.strokeStyle = '#eab308';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(3, 3, 250, 90);
+
+  ctx.fillStyle = '#fbbf24';
+  ctx.font = '700 30px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.fillText(roomNum, 128, 42);
+
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = '600 17px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText(subtitle.slice(0, 22), 128, 74);
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
+}
+
+
 
