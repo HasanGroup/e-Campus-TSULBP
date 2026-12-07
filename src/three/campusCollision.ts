@@ -24,11 +24,23 @@ export interface WalkFloorZone {
   priority: number;
 }
 
+const GRID_CELL_SIZE = 8;
+const COLLISION_CHECK_RADIUS = 5.0;
+
 export interface CampusSpatialMap {
   colliders: ColliderBox[];
   treeColliders: TreeCollider[];
   floorZones: WalkFloorZone[];
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
+  gridDirty: boolean;
+  boxGrid: Map<number, number[]>;
+  treeGrid: Map<number, number[]>;
+  boxStamp: Int32Array;
+  queryCounter: number;
+}
+
+function cellHash(cx: number, cz: number): number {
+  return ((cx + 512) << 12) | (cz + 512);
 }
 
 export function createSpatialMap(): CampusSpatialMap {
@@ -37,7 +49,61 @@ export function createSpatialMap(): CampusSpatialMap {
     treeColliders: [],
     floorZones: [],
     bounds: { minX: -168, maxX: 175, minZ: -138, maxZ: 146 },
+    gridDirty: true,
+    boxGrid: new Map(),
+    treeGrid: new Map(),
+    boxStamp: new Int32Array(0),
+    queryCounter: 1,
   };
+}
+
+export function buildSpatialHash(spatial: CampusSpatialMap): void {
+  spatial.boxGrid.clear();
+  spatial.treeGrid.clear();
+
+  const boxes = spatial.colliders;
+  spatial.boxStamp = new Int32Array(boxes.length);
+
+  for (let i = 0; i < boxes.length; i++) {
+    const b = boxes[i];
+    const cMinX = Math.floor(b.minX / GRID_CELL_SIZE);
+    const cMaxX = Math.floor(b.maxX / GRID_CELL_SIZE);
+    const cMinZ = Math.floor(b.minZ / GRID_CELL_SIZE);
+    const cMaxZ = Math.floor(b.maxZ / GRID_CELL_SIZE);
+    for (let cx = cMinX; cx <= cMaxX; cx++) {
+      for (let cz = cMinZ; cz <= cMaxZ; cz++) {
+        const key = cellHash(cx, cz);
+        let bucket = spatial.boxGrid.get(key);
+        if (!bucket) {
+          bucket = [];
+          spatial.boxGrid.set(key, bucket);
+        }
+        bucket.push(i);
+      }
+    }
+  }
+
+  const trees = spatial.treeColliders;
+  for (let i = 0; i < trees.length; i++) {
+    const t = trees[i];
+    const cMinX = Math.floor((t.x - t.r) / GRID_CELL_SIZE);
+    const cMaxX = Math.floor((t.x + t.r) / GRID_CELL_SIZE);
+    const cMinZ = Math.floor((t.z - t.r) / GRID_CELL_SIZE);
+    const cMaxZ = Math.floor((t.z + t.r) / GRID_CELL_SIZE);
+    for (let cx = cMinX; cx <= cMaxX; cx++) {
+      for (let cz = cMinZ; cz <= cMaxZ; cz++) {
+        const key = cellHash(cx, cz);
+        let bucket = spatial.treeGrid.get(key);
+        if (!bucket) {
+          bucket = [];
+          spatial.treeGrid.set(key, bucket);
+        }
+        bucket.push(i);
+      }
+    }
+  }
+
+  spatial.gridDirty = false;
 }
 
 export function addColliderCenter(
@@ -57,6 +123,7 @@ export function addColliderCenter(
     minY,
     maxY,
   });
+  spatial.gridDirty = true;
 }
 
 export function addWallSegmentCollider(
@@ -72,7 +139,6 @@ export function addWallSegmentCollider(
   const dz = z2 - z1;
   const len = Math.hypot(dx, dz);
   if (len < 0.2) return;
-  // Subdivide diagonal or axis-aligned wall into tight AABB chunks
   const steps = Math.max(1, Math.ceil(len / 2.2));
   const halfT = thickness * 0.5;
   for (let i = 0; i < steps; i++) {
@@ -91,6 +157,7 @@ export function addWallSegmentCollider(
       maxY,
     });
   }
+  spatial.gridDirty = true;
 }
 
 export function addFlatFloorZone(
@@ -184,6 +251,8 @@ export function getWalkGroundHeight(
   return bestHeight;
 }
 
+const STEP_HEIGHT = 0.45;
+
 function hitsCollider(
   spatial: CampusSpatialMap,
   x: number,
@@ -191,39 +260,67 @@ function hitsCollider(
   feetY: number,
   radius: number
 ): boolean {
-  const headY = feetY + 1.65;
-  const stepClearY = feetY + 0.36;
+  if (spatial.gridDirty) {
+    buildSpatialHash(spatial);
+  }
+
+  const headY = feetY + 1.68;
+  const stepClearY = feetY + STEP_HEIGHT;
   const boxes = spatial.colliders;
-  for (let i = 0; i < boxes.length; i++) {
-    const b = boxes[i];
-    const bMinY = b.minY ?? -4;
-    const bMaxY = b.maxY ?? 30;
-    if (headY <= bMinY || stepClearY >= bMaxY) continue;
-    if (
-      x + radius > b.minX &&
-      x - radius < b.maxX &&
-      z + radius > b.minZ &&
-      z - radius < b.maxZ
-    ) {
-      return true;
-    }
-  }
   const trees = spatial.treeColliders;
-  for (let i = 0; i < trees.length; i++) {
-    const t = trees[i];
-    const dx = x - t.x;
-    const dz = z - t.z;
-    const minD = radius + t.r;
-    if (dx * dx + dz * dz < minD * minD) {
-      return true;
+  const stamp = ++spatial.queryCounter;
+
+  const cMinX = Math.floor((x - COLLISION_CHECK_RADIUS) / GRID_CELL_SIZE);
+  const cMaxX = Math.floor((x + COLLISION_CHECK_RADIUS) / GRID_CELL_SIZE);
+  const cMinZ = Math.floor((z - COLLISION_CHECK_RADIUS) / GRID_CELL_SIZE);
+  const cMaxZ = Math.floor((z + COLLISION_CHECK_RADIUS) / GRID_CELL_SIZE);
+
+  for (let cx = cMinX; cx <= cMaxX; cx++) {
+    for (let cz = cMinZ; cz <= cMaxZ; cz++) {
+      const key = cellHash(cx, cz);
+      const boxBucket = spatial.boxGrid.get(key);
+      if (boxBucket) {
+        for (let k = 0; k < boxBucket.length; k++) {
+          const idx = boxBucket[k];
+          if (spatial.boxStamp[idx] === stamp) continue;
+          spatial.boxStamp[idx] = stamp;
+
+          const b = boxes[idx];
+          const bMinY = b.minY ?? -4;
+          const bMaxY = b.maxY ?? 30;
+          if (headY <= bMinY || stepClearY >= bMaxY) continue;
+          if (
+            x + radius > b.minX &&
+            x - radius < b.maxX &&
+            z + radius > b.minZ &&
+            z - radius < b.maxZ
+          ) {
+            return true;
+          }
+        }
+      }
+
+      const treeBucket = spatial.treeGrid.get(key);
+      if (treeBucket) {
+        for (let k = 0; k < treeBucket.length; k++) {
+          const t = trees[treeBucket[k]];
+          const dx = x - t.x;
+          const dz = z - t.z;
+          const minD = radius + t.r;
+          if (dx * dx + dz * dz < minD * minD) {
+            return true;
+          }
+        }
+      }
     }
   }
+
   return false;
 }
 
 /**
- * Resolves AABB + cylinder collisions independently on X and Z so the player
- * slides smoothly along walls, fences, furniture, and trees without tunneling.
+ * Resolves AABB + cylinder collisions independently on X and Z within a 5m spatial radius
+ * so the player slides smoothly along walls, fences, furniture, and trees without tunneling.
  */
 export function resolveWalkCollision(
   spatial: CampusSpatialMap,
@@ -232,12 +329,11 @@ export function resolveWalkCollision(
   targetX: number,
   targetZ: number,
   feetY: number,
-  radius = 0.46
+  radius = 0.44
 ): [number, number] {
-  let rx = Math.min(spatial.bounds.maxX, Math.max(spatial.bounds.minX, targetX));
-  let rz = Math.min(spatial.bounds.maxZ, Math.max(spatial.bounds.minZ, targetZ));
+  const rx = Math.min(spatial.bounds.maxX, Math.max(spatial.bounds.minX, targetX));
+  const rz = Math.min(spatial.bounds.maxZ, Math.max(spatial.bounds.minZ, targetZ));
 
-  // Sub-step if fast sprint frame
   const totalDist = Math.hypot(rx - prevX, rz - prevZ);
   const subSteps = totalDist > 0.35 ? Math.ceil(totalDist / 0.35) : 1;
   let curX = prevX;
@@ -257,3 +353,4 @@ export function resolveWalkCollision(
 
   return [curX, curZ];
 }
+

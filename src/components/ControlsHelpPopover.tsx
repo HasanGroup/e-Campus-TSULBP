@@ -43,6 +43,11 @@ export const ControlsHelpPopover: React.FC<ControlsHelpPopoverProps> = ({
       tj: 'Ҳаракат дар Сайругашт ва Дрон',
     },
     {
+      keys: 'E',
+      ru: 'Открыть дверь, вызвать лифт, терминал',
+      tj: 'Кушодани дар, даъвати лифт, терминал',
+    },
+    {
       keys: 'F',
       ru: 'Режим прогулки · Space прыжок',
       tj: 'Сайругашт · Space ҷаҳиш',

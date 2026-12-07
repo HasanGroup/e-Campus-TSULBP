@@ -10,6 +10,7 @@ import {
   createSpatialMap,
 } from './campusCollision';
 import {
+  type InteriorExtrasAccumulator,
   buildFifthBuildingGroundFloor,
   buildLibraryHallGroundFloor,
   buildMainBuildingGroundFloor,
@@ -19,9 +20,14 @@ import {
   createSharedInteriorKit,
 } from './interiorBuilders';
 import {
+  type ElevatorShaftRuntime,
   type InteractiveDoorEntry,
+  buildFifthBuildingUpperFloor,
   buildMultiStoryCampusInteriors,
 } from './multiStoryInteriors';
+import {
+  buildSpatialHash,
+} from './campusCollision';
 import {
   TextureRegistry,
   createArchitecturalBaseTexture,
@@ -92,10 +98,21 @@ export interface CampusBuildArtifacts {
   cars: DrivingCarActor[];
   interactiveDoors: InteractiveDoorEntry[];
   doorPlaqueMeshes: THREE.Object3D[];
+  interactableMeshes: THREE.Object3D[];
+  elevators: ElevatorShaftRuntime[];
   indoorCharacters: THREE.Group[];
   xrayGroup: THREE.Group;
   setXrayMode: (enabled: boolean) => void;
   setFloorCutaway: (selectedFloor: FloorSelection, cutawayEnabled: boolean) => void;
+  updateDynamicCulling: (
+    playerSx: number,
+    playerSz: number,
+    insideBuildingId: string | null,
+    activeFloor: number | null,
+    selectedFloor: FloorSelection,
+    cutawayEnabled: boolean,
+    xrayEnabled: boolean
+  ) => void;
   dispose: () => void;
 }
 
@@ -110,6 +127,7 @@ function registerClickable(
       child.userData.buildingId = buildingId;
       child.castShadow = child.castShadow ?? true;
       child.receiveShadow = true;
+      child.frustumCulled = true;
       clickableMeshes.push(child);
     }
   });
@@ -510,6 +528,13 @@ export function buildCampusArchitecture(
     })
   );
 
+  const interiorExtras: InteriorExtrasAccumulator = {
+    interactiveDoors: [],
+    doorPlaqueMeshes: [],
+    interactableMeshes: [],
+    interiorGroupsByBuilding: {},
+  };
+
   const interiorCtx = {
     registry,
     maxAnisotropy,
@@ -521,6 +546,7 @@ export function buildCampusArchitecture(
     glassCyanMat,
     darkIronMat,
     nightEmissiveMaterials,
+    extras: interiorExtras,
   };
   const interiorKit = createSharedInteriorKit(interiorCtx);
 
@@ -2560,6 +2586,19 @@ export function buildCampusArchitecture(
   campusSiteGroup.add(neHallGroup);
   buildingGroups.northeast_main_hall = neHallGroup;
 
+  const allInteractiveDoors: InteractiveDoorEntry[] = [
+    ...interiorExtras.interactiveDoors,
+    ...multiStory.interactiveDoors,
+  ];
+  const allDoorPlaqueMeshes: THREE.Object3D[] = [
+    ...interiorExtras.doorPlaqueMeshes,
+    ...multiStory.doorPlaqueMeshes,
+  ];
+  const allInteractableMeshes: THREE.Object3D[] = [
+    ...interiorExtras.interactableMeshes,
+    ...multiStory.interactableMeshes,
+  ];
+
   // =========================================================================
   // 11. 5TH ACADEMIC BUILDING (2 Stories, 46, -94) & TWIN SPORTS HALL (2 Stories, 19, -94)
   // =========================================================================
@@ -2586,43 +2625,6 @@ export function buildCampusArchitecture(
     fifthAcademicGroup.add(step);
   }
 
-  // Upper 2nd Story (Floor 2: y = 4.00..7.45)
-  const fifthAcUpper = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(28.2, 3.45, 15.0)),
-    [
-      singleStoryMat,
-      singleStoryMat,
-      travertinePlinthMat,
-      redPlinthMat,
-      singleStoryMat,
-      singleStoryMat,
-    ]
-  );
-  fifthAcUpper.position.set(0, 4.0 + 1.725, 0);
-  fifthAcUpper.castShadow = true;
-  fifthAcademicGroup.add(fifthAcUpper);
-
-  for (const cy of [4.0, 7.5]) {
-    const band = new THREE.Mesh(
-      trackGeo(new THREE.BoxGeometry(29.0, 0.32, 15.8)),
-      stoneWhiteMat
-    );
-    band.position.set(0, cy, 0);
-    fifthAcademicGroup.add(band);
-  }
-
-  // Vertical pilasters across both stories
-  for (const px of [-12.5, -5.0, 5.0, 12.5]) {
-    for (const pz of [-7.62, 7.62]) {
-      const pil = new THREE.Mesh(
-        trackGeo(new THREE.BoxGeometry(0.55, 6.9, 0.36)),
-        stoneWhiteMat
-      );
-      pil.position.set(px, 4.1, pz);
-      fifthAcademicGroup.add(pil);
-    }
-  }
-
   const fifthAcSignMat = trackMat(
     new THREE.MeshStandardMaterial({
       map: createBuildingSignTexture(
@@ -2637,20 +2639,23 @@ export function buildCampusArchitecture(
       roughness: 0.42,
     })
   );
-  const fifthAcSign = new THREE.Mesh(
-    trackGeo(new THREE.BoxGeometry(8.8, 1.15, 0.24)),
-    fifthAcSignMat
-  );
-  fifthAcSign.position.set(0, 4.55, 7.75);
-  fifthAcademicGroup.add(fifthAcSign);
 
-  const fifthAcRoof = new THREE.Mesh(
-    trackGeo(createPitchedRoofGeometry(29.8, 16.6, 3.2)),
-    redRoofMat
+  // Open Walkable Floor 2 + Stairwell + Modular Roof
+  const fifthUpper = buildFifthBuildingUpperFloor(
+    fifthAcademicGroup,
+    interiorCtx,
+    interiorKit,
+    singleStoryMat,
+    stoneWhiteMat,
+    redRoofMat,
+    fifthAcSignMat,
+    createPitchedRoofGeometry,
+    allInteractiveDoors,
+    allDoorPlaqueMeshes,
+    allInteractableMeshes,
+    multiStory.indoorCharacters,
+    multiStory.shellMeshesForXray
   );
-  fifthAcRoof.position.set(0, 7.66, 0);
-  fifthAcRoof.castShadow = true;
-  fifthAcademicGroup.add(fifthAcRoof);
 
   registerClickable(fifthAcademicGroup, 'south_stadium_pavilion', clickableMeshes);
   campusSiteGroup.add(fifthAcademicGroup);
@@ -3987,16 +3992,20 @@ export function buildCampusArchitecture(
     if (showAllFull) {
       for (const f of multiStory.rectorateFloors) f.group.visible = true;
       for (const f of multiStory.building2Floors) f.group.visible = true;
+      fifthUpper.f2Slice.group.visible = true;
       multiStory.rectorateRoof.visible = true;
       multiStory.building2Roof.visible = true;
+      fifthUpper.roofGroup.visible = true;
       return;
     }
 
     if (selectedFloor === 'all' && cutawayEnabled) {
       for (const f of multiStory.rectorateFloors) f.group.visible = true;
       for (const f of multiStory.building2Floors) f.group.visible = true;
+      fifthUpper.f2Slice.group.visible = true;
       multiStory.rectorateRoof.visible = false;
       multiStory.building2Roof.visible = false;
+      fifthUpper.roofGroup.visible = false;
       return;
     }
 
@@ -4010,7 +4019,100 @@ export function buildCampusArchitecture(
       f.group.visible = f.floor <= Math.min(4, maxF);
     }
     multiStory.building2Roof.visible = !cutawayEnabled && maxF >= 4;
+
+    fifthUpper.f2Slice.group.visible = maxF >= 2;
+    fifthUpper.roofGroup.visible = !cutawayEnabled && maxF >= 2;
   };
+
+  const distToRect = (sx: number, sz: number, cx: number, cz: number, hw: number, hd: number) =>
+    Math.hypot(Math.max(0, Math.abs(sx - cx) - hw), Math.max(0, Math.abs(sz - cz) - hd));
+
+  const updateDynamicCulling = (
+    playerSx: number,
+    playerSz: number,
+    insideBuildingId: string | null,
+    activeFloor: number | null,
+    selectedFloor: FloorSelection,
+    cutawayEnabled: boolean,
+    xrayEnabled: boolean
+  ) => {
+    const isCutawayInspect = cutawayEnabled || (selectedFloor !== 'all' && selectedFloor !== 'roof');
+    const maxSelF = typeof selectedFloor === 'number' ? selectedFloor : 7;
+
+    // 1. Rectorate (-86, 20, hw=26, hd=9)
+    const dRect = distToRect(playerSx, playerSz, -86, 20, 26, 9);
+    const rectGround = interiorExtras.interiorGroupsByBuilding.rectorate_ground;
+    if (rectGround) {
+      rectGround.visible = xrayEnabled || isCutawayInspect || dRect <= 40;
+    }
+    for (const f of multiStory.rectorateFloors) {
+      if (xrayEnabled) {
+        f.interiorGroup.visible = true;
+      } else if (isCutawayInspect) {
+        f.interiorGroup.visible = f.floor <= maxSelF;
+      } else if (insideBuildingId === 'rectorate') {
+        const curF = activeFloor ?? 1;
+        f.interiorGroup.visible = Math.abs(f.floor - curF) <= 1;
+      } else if (f.floor === 1) {
+        f.interiorGroup.visible = dRect <= 40;
+      } else {
+        f.interiorGroup.visible = false;
+      }
+    }
+
+    // 2. 2nd Academic Building (40, -64, hw=24.5, hd=7.5)
+    const dB2 = distToRect(playerSx, playerSz, 40, -64, 24.5, 7.5);
+    const b2Ground = interiorExtras.interiorGroupsByBuilding.northeast_main_hall_ground;
+    if (b2Ground) {
+      b2Ground.visible = xrayEnabled || isCutawayInspect || dB2 <= 40;
+    }
+    for (const f of multiStory.building2Floors) {
+      if (xrayEnabled) {
+        f.interiorGroup.visible = true;
+      } else if (isCutawayInspect) {
+        f.interiorGroup.visible = f.floor <= Math.min(4, maxSelF);
+      } else if (insideBuildingId === 'northeast_main_hall') {
+        const curF = activeFloor ?? 1;
+        f.interiorGroup.visible = Math.abs(f.floor - curF) <= 1;
+      } else if (f.floor === 1) {
+        f.interiorGroup.visible = dB2 <= 40;
+      } else {
+        f.interiorGroup.visible = false;
+      }
+    }
+
+    // 3. 5th Academic Building (46, -94, hw=14.2, hd=7.5)
+    const dB5 = distToRect(playerSx, playerSz, 46, -94, 14.2, 7.5);
+    const b5Ground = interiorExtras.interiorGroupsByBuilding.south_stadium_pavilion_ground;
+    if (b5Ground) {
+      b5Ground.visible = xrayEnabled || isCutawayInspect || dB5 <= 40;
+    }
+    fifthUpper.f2Slice.interiorGroup.visible =
+      xrayEnabled ||
+      (isCutawayInspect && maxSelF >= 2) ||
+      insideBuildingId === 'south_stadium_pavilion';
+
+    // 4. Single-story buildings (40m proximity culling)
+    const singleMap: Array<[string, number, number, number, number]> = [
+      ['building_5_new', 44, -12, 6, 15],
+      ['east_rotunda_hall', 46, 19, 12.5, 6],
+      ['sports_gym', 19, -94, 11.2, 8],
+    ];
+    for (const [id, cx, cz, hw, hd] of singleMap) {
+      const grp = interiorExtras.interiorGroupsByBuilding[id];
+      if (grp) {
+        grp.visible = xrayEnabled || isCutawayInspect || distToRect(playerSx, playerSz, cx, cz, hw, hd) <= 40;
+      }
+    }
+  };
+
+  // Pre-build 5m Spatial Hash Collision Grid & enforce Frustum Culling across all scene meshes
+  buildSpatialHash(spatial);
+  campusRoot.traverse((obj) => {
+    if ((obj as THREE.Mesh).isMesh || (obj as THREE.InstancedMesh).isInstancedMesh) {
+      obj.frustumCulled = true;
+    }
+  });
 
   void siteToWorld;
 
@@ -4032,12 +4134,15 @@ export function buildCampusArchitecture(
     pedestrians,
     seatedStudents,
     cars,
-    interactiveDoors: multiStory.interactiveDoors,
-    doorPlaqueMeshes: multiStory.doorPlaqueMeshes,
+    interactiveDoors: allInteractiveDoors,
+    doorPlaqueMeshes: allDoorPlaqueMeshes,
+    interactableMeshes: allInteractableMeshes,
+    elevators: multiStory.elevators,
     indoorCharacters: multiStory.indoorCharacters,
     xrayGroup,
     setXrayMode,
     setFloorCutaway,
+    updateDynamicCulling,
     dispose: () => {
       for (const g of geometries) g.dispose();
       for (const m of materials) m.dispose();

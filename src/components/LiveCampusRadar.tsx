@@ -1,5 +1,6 @@
 import React, { useMemo } from 'react';
 import { CAMPUS_BUILDINGS } from '../data/campusData';
+import { getBuildingFloorPlan } from '../data/campusFloorPlans';
 import type {
   AppLanguage,
   CampusRouteResult,
@@ -52,6 +53,15 @@ export const LiveCampusRadar: React.FC<LiveCampusRadarProps> = ({
   // Clamp user marker inside campus radar bounds
   const userX = Math.max(-128, Math.min(128, telemetry.siteX));
   const userZ = Math.max(-114, Math.min(114, telemetry.siteZ));
+
+  // Auto Architectural Floor-Plan Mode when player walks inside a building
+  const floorPlan = useMemo(() => {
+    if (!telemetry.insideBuildingId) return null;
+    return getBuildingFloorPlan(
+      telemetry.insideBuildingId,
+      telemetry.activeFloor ?? 1
+    );
+  }, [telemetry.insideBuildingId, telemetry.activeFloor]);
 
   // Determine active navigation target (activeRoute destination > selectedBuilding)
   const targetMeta = useMemo(() => {
@@ -106,155 +116,288 @@ export const LiveCampusRadar: React.FC<LiveCampusRadarProps> = ({
         ? '#10b981'
         : '#38bdf8';
 
+  const renderIndoorFloorPlanSvg = () => {
+    if (!floorPlan) return null;
+    const pad = 4;
+    const span = Math.max(floorPlan.halfW, floorPlan.halfD) + pad;
+    const relX = telemetry.siteX - floorPlan.originX;
+    const relZ = telemetry.siteZ - floorPlan.originZ;
+    const scale = span / 28;
+
+    return (
+      <svg viewBox={`${-span} ${-span} ${span * 2} ${span * 2}`} className="w-full h-full block">
+        <defs>
+          <radialGradient id="indoorRadarCone" cx="50%" cy="100%" r="100%">
+            <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.82" />
+            <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.06" />
+          </radialGradient>
+        </defs>
+
+        {/* Building Floor Outline */}
+        <rect
+          x={-floorPlan.halfW}
+          y={-floorPlan.halfD}
+          width={floorPlan.halfW * 2}
+          height={floorPlan.halfD * 2}
+          rx={1}
+          fill="#0c1a33"
+          stroke="#64748b"
+          strokeWidth={0.65 * scale}
+        />
+
+        {/* Corridor Strip */}
+        {floorPlan.corridor && (
+          <rect
+            x={floorPlan.corridor.x - floorPlan.corridor.w * 0.5}
+            y={floorPlan.corridor.z - floorPlan.corridor.d * 0.5}
+            width={floorPlan.corridor.w}
+            height={floorPlan.corridor.d}
+            fill="#16294a"
+          />
+        )}
+
+        {/* Rooms & Room Numbers */}
+        {floorPlan.rooms.map((rm, idx) => {
+          const fill =
+            rm.highlight === 'lab'
+              ? '#0e3a5c'
+              : rm.highlight === 'hall'
+                ? '#3b2416'
+                : rm.highlight === 'office'
+                  ? '#1e2c44'
+                  : '#1b283f';
+          const stroke =
+            rm.highlight === 'lab'
+              ? '#38bdf8'
+              : rm.highlight === 'hall'
+                ? '#f59e0b'
+                : '#475569';
+          return (
+            <g key={`${rm.label}_${idx}`}>
+              <rect
+                x={rm.x - rm.w * 0.5}
+                y={rm.z - rm.d * 0.5}
+                width={rm.w}
+                height={rm.d}
+                fill={fill}
+                stroke={stroke}
+                strokeWidth={0.45 * scale}
+              />
+              <text
+                x={rm.x}
+                y={rm.z + 0.8 * scale}
+                textAnchor="middle"
+                fill="#cbd5e1"
+                fontSize={Math.max(1.8, 2.1 * scale)}
+                fontFamily="monospace"
+                fontWeight="bold"
+              >
+                {rm.label.slice(0, 7)}
+              </text>
+            </g>
+          );
+        })}
+
+        {/* Staircase Zone */}
+        {floorPlan.stairs && (
+          <rect
+            x={floorPlan.stairs.x - floorPlan.stairs.w * 0.5}
+            y={floorPlan.stairs.z - floorPlan.stairs.d * 0.5}
+            width={floorPlan.stairs.w}
+            height={floorPlan.stairs.d}
+            fill="#064e3b"
+            stroke="#10b981"
+            strokeWidth={0.55 * scale}
+          />
+        )}
+
+        {/* Elevator Zone */}
+        {floorPlan.elevator && (
+          <rect
+            x={floorPlan.elevator.x - floorPlan.elevator.w * 0.5}
+            y={floorPlan.elevator.z - floorPlan.elevator.d * 0.5}
+            width={floorPlan.elevator.w}
+            height={floorPlan.elevator.d}
+            fill="#0c4a6e"
+            stroke="#38bdf8"
+            strokeWidth={0.55 * scale}
+          />
+        )}
+
+        {/* Main Entrance Marker */}
+        {floorPlan.doorX !== undefined && floorPlan.doorZ !== undefined && (
+          <circle
+            cx={floorPlan.doorX}
+            cy={floorPlan.doorZ}
+            r={1.1 * scale}
+            fill="#f59e0b"
+          />
+        )}
+
+        {/* Active Indoor Route Points */}
+        {activeRoute?.indoorPointsSite && activeRoute.indoorPointsSite.length >= 2 && (
+          <polyline
+            points={activeRoute.indoorPointsSite
+              .map((p) => `${p[0] - floorPlan.originX},${p[2] - floorPlan.originZ}`)
+              .join(' ')}
+            fill="none"
+            stroke="#38bdf8"
+            strokeWidth={0.85 * scale}
+            strokeDasharray={`${1.4 * scale} ${0.9 * scale}`}
+            strokeLinecap="round"
+          />
+        )}
+
+        {/* Player Position & Heading Cone inside Floor Plan */}
+        <g transform={`translate(${relX}, ${relZ}) rotate(${telemetry.headingDeg})`}>
+          <path
+            d={`M 0,0 L ${-3.8 * scale},${-9.5 * scale} A ${10 * scale},${10 * scale} 0 0,1 ${3.8 * scale},${-9.5 * scale} Z`}
+            fill="url(#indoorRadarCone)"
+          />
+          <circle
+            cx={0}
+            cy={0}
+            r={1.35 * scale}
+            fill="#38bdf8"
+            stroke="#ffffff"
+            strokeWidth={0.45 * scale}
+          />
+        </g>
+      </svg>
+    );
+  };
+
   return (
     <div
       aria-label={isRu ? 'Live-радар кампуса' : 'Радари зиндаи шаҳрак'}
       className="flex items-center gap-2.5 rounded-full border border-white/15 bg-[rgba(11,18,34,0.92)] p-1.5 pr-3.5 shadow-2xl"
     >
-      {/* Circular Compact Campus Radar */}
+      {/* Circular Compact Campus Radar / Auto Floor-Plan Mode */}
       <div className="relative w-[84px] h-[84px] sm:w-[104px] sm:h-[104px] rounded-full overflow-hidden border border-sky-400/35 bg-[#07101f] shrink-0">
-        <svg viewBox="-138 -122 276 248" className="w-full h-full block">
-          <defs>
-            <radialGradient id="compactRadarCone" cx="50%" cy="100%" r="100%">
-              <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.72" />
-              <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.03" />
-            </radialGradient>
-          </defs>
+        {floorPlan ? (
+          renderIndoorFloorPlanSvg()
+        ) : (
+          <svg viewBox="-138 -122 276 248" className="w-full h-full block">
+            <defs>
+              <radialGradient id="compactRadarCone" cx="50%" cy="100%" r="100%">
+                <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.72" />
+                <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.03" />
+              </radialGradient>
+            </defs>
 
-          {/* Subtle range rings */}
-          <circle
-            cx={0}
-            cy={0}
-            r={52}
-            fill="none"
-            stroke="#1e293b"
-            strokeWidth="1.2"
-          />
-          <circle
-            cx={0}
-            cy={0}
-            r={102}
-            fill="none"
-            stroke="#1e293b"
-            strokeWidth="1.2"
-          />
-          <line x1={-135} y1={0} x2={135} y2={0} stroke="#162238" strokeWidth="1" />
-          <line x1={0} y1={-120} x2={0} y2={120} stroke="#162238" strokeWidth="1" />
+            <circle cx={0} cy={0} r={52} fill="none" stroke="#1e293b" strokeWidth="1.2" />
+            <circle cx={0} cy={0} r={102} fill="none" stroke="#1e293b" strokeWidth="1.2" />
+            <line x1={-135} y1={0} x2={135} y2={0} stroke="#162238" strokeWidth="1" />
+            <line x1={0} y1={-120} x2={0} y2={120} stroke="#162238" strokeWidth="1" />
 
-          {/* Campus perimeter */}
-          <rect
-            x={-124}
-            y={-106}
-            width={248}
-            height={210}
-            rx={6}
-            fill="#0b172c"
-            fillOpacity={0.78}
-            stroke="#334155"
-            strokeWidth="1.6"
-          />
-
-          {/* Stadium oval */}
-          <rect
-            x={-17}
-            y={-28}
-            width={38}
-            height={36}
-            rx={14}
-            fill="#0f382e"
-            stroke="#22c55e"
-            strokeWidth="1"
-            opacity={0.72}
-          />
-
-          {/* Building footprints */}
-          {RADAR_FOOTPRINTS.map((b) => {
-            const isTarget = targetMeta?.id === b.id;
-            return (
-              <rect
-                key={b.id}
-                x={b.x - b.w * 0.5}
-                y={b.z - b.d * 0.5}
-                width={b.w}
-                height={b.d}
-                rx={2}
-                fill={isTarget ? '#f59e0b' : '#24344e'}
-                stroke={isTarget ? '#fef3c7' : '#475569'}
-                strokeWidth={isTarget ? 2.2 : 1.1}
-                onClick={() => onSelectBuilding(b.id)}
-                className="cursor-pointer"
-              />
-            );
-          })}
-
-          {/* Active route polyline */}
-          {activeRoute && activeRoute.pointsSite.length >= 2 && (
-            <polyline
-              points={activeRoute.pointsSite.map((p) => `${p[0]},${p[1]}`).join(' ')}
-              fill="none"
-              stroke="#38bdf8"
-              strokeWidth="3.2"
-              strokeDasharray="6 3"
-              strokeLinecap="round"
+            <rect
+              x={-124}
+              y={-106}
+              width={248}
+              height={210}
+              rx={6}
+              fill="#0b172c"
+              fillOpacity={0.78}
+              stroke="#334155"
+              strokeWidth="1.6"
             />
-          )}
 
-          {/* Direct target bearing ray when navigating or inspecting */}
-          {targetMeta && (
-            <>
-              <line
-                x1={userX}
-                y1={userZ}
-                x2={targetMeta.x}
-                y2={targetMeta.z}
-                stroke="#f59e0b"
-                strokeWidth="2"
-                strokeDasharray="4 4"
-                opacity={0.8}
-              />
-              <circle
-                cx={targetMeta.x}
-                cy={targetMeta.z}
-                r={7}
-                fill="#f59e0b"
-                stroke="#fffbeb"
-                strokeWidth="2"
-              />
-            </>
-          )}
-
-          {/* Real-time User Position + Heading Cone */}
-          <g transform={`translate(${userX}, ${userZ}) rotate(${telemetry.headingDeg})`}>
-            <path
-              d="M 0,0 L -22,-54 A 56,56 0 0,1 22,-54 Z"
-              fill="url(#compactRadarCone)"
+            <rect
+              x={-17}
+              y={-28}
+              width={38}
+              height={36}
+              rx={14}
+              fill="#0f382e"
+              stroke="#22c55e"
+              strokeWidth="1"
+              opacity={0.72}
             />
-            <circle
-              cx={0}
-              cy={0}
-              r={7}
-              fill="#38bdf8"
-              stroke="#ffffff"
-              strokeWidth="2.4"
-            />
-          </g>
-        </svg>
 
-        {/* North marker */}
-        <span className="pointer-events-none absolute top-0.5 left-1/2 -translate-x-1/2 text-[8px] font-mono-tabular font-bold text-slate-400">
-          N
+            {RADAR_FOOTPRINTS.map((b) => {
+              const isTarget = targetMeta?.id === b.id;
+              return (
+                <rect
+                  key={b.id}
+                  x={b.x - b.w * 0.5}
+                  y={b.z - b.d * 0.5}
+                  width={b.w}
+                  height={b.d}
+                  rx={2}
+                  fill={isTarget ? '#f59e0b' : '#24344e'}
+                  stroke={isTarget ? '#fef3c7' : '#475569'}
+                  strokeWidth={isTarget ? 2.2 : 1.1}
+                  onClick={() => onSelectBuilding(b.id)}
+                  className="cursor-pointer"
+                />
+              );
+            })}
+
+            {activeRoute && activeRoute.pointsSite.length >= 2 && (
+              <polyline
+                points={activeRoute.pointsSite.map((p) => `${p[0]},${p[1]}`).join(' ')}
+                fill="none"
+                stroke="#38bdf8"
+                strokeWidth="3.2"
+                strokeDasharray="6 3"
+                strokeLinecap="round"
+              />
+            )}
+
+            {targetMeta && (
+              <>
+                <line
+                  x1={userX}
+                  y1={userZ}
+                  x2={targetMeta.x}
+                  y2={targetMeta.z}
+                  stroke="#f59e0b"
+                  strokeWidth="2"
+                  strokeDasharray="4 4"
+                  opacity={0.8}
+                />
+                <circle
+                  cx={targetMeta.x}
+                  cy={targetMeta.z}
+                  r={7}
+                  fill="#f59e0b"
+                  stroke="#fffbeb"
+                  strokeWidth="2"
+                />
+              </>
+            )}
+
+            <g transform={`translate(${userX}, ${userZ}) rotate(${telemetry.headingDeg})`}>
+              <path
+                d="M 0,0 L -22,-54 A 56,56 0 0,1 22,-54 Z"
+                fill="url(#compactRadarCone)"
+              />
+              <circle cx={0} cy={0} r={7} fill="#38bdf8" stroke="#ffffff" strokeWidth="2.4" />
+            </g>
+          </svg>
+        )}
+
+        <span className="pointer-events-none absolute top-0.5 left-1/2 -translate-x-1/2 text-[8px] font-mono-tabular font-bold text-slate-300 bg-[#07101f]/75 px-1 rounded">
+          {floorPlan ? `${telemetry.activeFloor ?? 1} ЭТ` : 'N'}
         </span>
       </div>
 
-      {/* Compact Live Telemetry & Target Bearing Summary */}
-      <div className="min-w-0 flex flex-col gap-0.5 text-[11px] leading-tight max-w-[138px] sm:max-w-[162px]">
+      {/* Compact Live Telemetry & Floor/Target Summary */}
+      <div className="min-w-0 flex flex-col gap-0.5 text-[11px] leading-tight max-w-[144px] sm:max-w-[168px]">
         <div className="flex items-center gap-1.5 font-mono-tabular">
           <span
             className="inline-block w-1.5 h-1.5 rounded-full shrink-0"
-            style={{ backgroundColor: occupancyColor }}
+            style={{ backgroundColor: floorPlan ? '#38bdf8' : occupancyColor }}
           />
-          <span className="font-semibold truncate" style={{ color: occupancyColor }}>
-            {occupancyLabel}
+          <span
+            className="font-semibold truncate"
+            style={{ color: floorPlan ? '#38bdf8' : occupancyColor }}
+          >
+            {floorPlan
+              ? isRu
+                ? `План · ${telemetry.activeFloor ?? 1} этаж`
+                : `Нақша · Ошёнаи ${telemetry.activeFloor ?? 1}`
+              : occupancyLabel}
           </span>
           <span aria-hidden="true" className="text-slate-500">
             ·

@@ -33,7 +33,9 @@ import {
 import { LiveCampusRadar } from './components/LiveCampusRadar';
 import { LiveScheduleBadge } from './components/LiveScheduleBadge';
 import { QuickBuildingSearch } from './components/QuickBuildingSearch';
+import { QuickTeleportMenu } from './components/QuickTeleportMenu';
 import { SmartNavigatorPanel } from './components/SmartNavigatorPanel';
+import { InteractHudOverlay } from './components/InteractHudOverlay';
 import { VirtualTouchControls } from './components/VirtualTouchControls';
 import { WelcomeModal } from './components/WelcomeModal';
 import {
@@ -55,17 +57,21 @@ import {
 } from './data/campusSchedule';
 import { campusAudio } from './services/campusAudio';
 import type {
+  ActiveInteractPrompt,
   AppLanguage,
   CameraPresetId,
   CampusBuildingMeta,
   CampusLocatorItem,
   DoorPlaqueInfo,
+  ElevatorHudState,
   FloorSelection,
   LayerVisibility,
   LightingMode,
   NavigationMode,
   PlayerTelemetry,
   RouteLiveProgress,
+  TeleportLocation,
+  TerminalInfoModalData,
   VirtualInputState,
 } from './types/campus';
 
@@ -135,6 +141,22 @@ export default function App() {
     siteX: number;
     siteY: number;
     siteZ: number;
+    yawRad?: number;
+    nonce: number;
+  } | null>(null);
+  const [interactPrompt, setInteractPrompt] =
+    useState<ActiveInteractPrompt | null>(null);
+  const [interactPulse, setInteractPulse] = useState(0);
+  const [liveElevatorState, setLiveElevatorState] =
+    useState<ElevatorHudState | null>(null);
+  const [elevatorModal, setElevatorModal] = useState<ElevatorHudState | null>(
+    null
+  );
+  const [terminalModal, setTerminalModal] =
+    useState<TerminalInfoModalData | null>(null);
+  const [elevatorCommand, setElevatorCommand] = useState<{
+    buildingId: string;
+    targetFloor: number;
     nonce: number;
   } | null>(null);
   const [bellRushActive, setBellRushActive] = useState(false);
@@ -500,6 +522,34 @@ export default function App() {
     [selectedBuildingId, toFloorSelection]
   );
 
+  const handleTeleportLocation = useCallback((loc: TeleportLocation) => {
+    setShowWelcome(false);
+    setAutoTourActive(false);
+    setXrayMode(false);
+    setCutawayEnabled(false);
+    setSelectedFloor('all');
+    setSelectedBuildingId(loc.buildingId);
+    setNavigationMode('walk');
+    setWalkTeleportTarget({
+      siteX: loc.siteX,
+      siteY: loc.siteY,
+      siteZ: loc.siteZ,
+      yawRad: loc.yawRad,
+      nonce: Date.now(),
+    });
+  }, []);
+
+  const handleSelectElevatorFloor = useCallback(
+    (buildingId: string, floor: number) => {
+      setElevatorCommand({
+        buildingId,
+        targetFloor: floor,
+        nonce: Date.now(),
+      });
+    },
+    []
+  );
+
   const handleSelectLocator = useCallback(
     (item: CampusLocatorItem) => {
       setAutoTourActive(false);
@@ -605,12 +655,18 @@ export default function App() {
         activeRoute={activeRoute}
         cameraCommand={cameraCommand}
         walkTeleportTarget={walkTeleportTarget}
+        elevatorCommand={elevatorCommand}
+        interactPulse={interactPulse}
         virtualInputRef={virtualInputRef}
         onSelectBuilding={handleSelectBuildingFromViewport}
         onCameraTargetChange={() => {}}
         onTelemetryChange={setTelemetry}
         onRouteProgressChange={setRouteProgress}
         onDoorHoverChange={setHoveredDoor}
+        onInteractPromptChange={setInteractPrompt}
+        onElevatorStateChange={setLiveElevatorState}
+        onRequestElevatorModal={setElevatorModal}
+        onOpenTerminalModal={setTerminalModal}
         onExitWalkMode={() => setNavigationMode('orbit')}
         onStopAutoTour={handleStopAutoTour}
         onTourStopChange={setTourStopIndex}
@@ -623,7 +679,7 @@ export default function App() {
           style={{ paddingTop: 'env(safe-area-inset-top)' }}
           className="pointer-events-none fixed top-2 sm:top-3 left-2 sm:left-3 z-30 max-w-[calc(100vw-1rem)] sm:max-w-[calc(100vw-1.5rem)]"
         >
-          <div className="pointer-events-auto inline-flex items-center gap-1.5 sm:gap-2 rounded-lg border border-white/15 bg-[rgba(11,18,34,0.92)] px-2.5 sm:px-3 py-1.5 shadow-xl max-w-full overflow-x-auto no-scrollbar">
+          <div className="pointer-events-auto inline-flex flex-wrap lg:flex-nowrap items-center gap-1.5 sm:gap-2 rounded-lg border border-white/15 bg-[rgba(11,18,34,0.92)] px-2.5 sm:px-3 py-1.5 shadow-xl max-w-full overflow-visible">
             <div className="pr-1 shrink-0">
               <h1 className="text-[11.5px] sm:text-[13px] font-semibold text-white tracking-tight leading-tight whitespace-nowrap">
                 {isRu ? 'ТГУПБП · ДДҲБСТ' : 'ДДҲБСТ · ТГУПБП'}
@@ -663,6 +719,13 @@ export default function App() {
                 {isRu ? 'Кафедры' : 'Кафедра'}
               </span>
             </button>
+
+            <div className="shrink-0">
+              <QuickTeleportMenu
+                lang={lang}
+                onTeleport={handleTeleportLocation}
+              />
+            </div>
 
             {/* Ambient Campus Soundscape Mute/Unmute */}
             <button
@@ -964,6 +1027,22 @@ export default function App() {
           scheduleStatus={scheduleStatus}
         />
       )}
+
+      {/* Center Crosshair, [E] Interaction Prompt, Elevator & Terminal Modals */}
+      <InteractHudOverlay
+        lang={lang}
+        isWalkMode={navigationMode === 'walk'}
+        photoMode={photoMode}
+        interactPrompt={interactPrompt}
+        elevatorModal={elevatorModal}
+        liveElevatorState={liveElevatorState}
+        terminalModal={terminalModal}
+        scheduleStatus={scheduleStatus}
+        onTriggerInteract={() => setInteractPulse((p) => p + 1)}
+        onSelectElevatorFloor={handleSelectElevatorFloor}
+        onCloseElevatorModal={() => setElevatorModal(null)}
+        onCloseTerminalModal={() => setTerminalModal(null)}
+      />
 
       {/* Auto-Tour Subtitle Banner */}
       {!photoMode && autoTourActive && currentTourStop && (

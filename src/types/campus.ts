@@ -37,6 +37,61 @@ export interface PlayerTelemetry {
   zoneTj: string;
   lat: number;
   lng: number;
+  insideBuildingId?: string | null;
+  activeFloor?: number | null;
+}
+
+export type InteractableKind =
+  | 'door'
+  | 'elevator'
+  | 'schedule'
+  | 'computer'
+  | 'printer';
+
+export interface ActiveInteractPrompt {
+  id: string;
+  kind: InteractableKind;
+  labelRu: string;
+  labelTj: string;
+  subRu?: string;
+  subTj?: string;
+  buildingId: string;
+  floor?: number;
+  doorId?: string;
+  elevatorBuildingId?: string;
+  roomTitleRu?: string;
+  roomTitleTj?: string;
+}
+
+export interface ElevatorHudState {
+  buildingId: string;
+  maxFloors: number;
+  currentFloor: number;
+  targetFloor: number;
+  moving: boolean;
+}
+
+export interface TerminalInfoModalData {
+  kind: 'schedule' | 'computer' | 'printer';
+  titleRu: string;
+  titleTj: string;
+  subtitleRu: string;
+  subtitleTj: string;
+  buildingId: string;
+}
+
+export interface TeleportLocation {
+  id: string;
+  buildingId: string;
+  floor: number;
+  labelRu: string;
+  labelTj: string;
+  subRu: string;
+  subTj: string;
+  siteX: number;
+  siteY: number;
+  siteZ: number;
+  yawRad: number;
 }
 
 export interface RouteLiveProgress {

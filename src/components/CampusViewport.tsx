@@ -15,6 +15,7 @@ import {
   siteVecToWorld,
   worldToSite,
 } from '../data/campusData';
+import { detectInsideBuildingAndFloor } from '../data/campusFloorPlans';
 import {
   computeLiveRouteProgress,
   detectCampusZone,
@@ -30,15 +31,18 @@ import {
 import { TextureRegistry } from '../three/textures';
 import { campusAudio } from '../services/campusAudio';
 import type {
+  ActiveInteractPrompt,
   AppLanguage,
   CampusRouteResult,
   DoorPlaqueInfo,
+  ElevatorHudState,
   FloorSelection,
   LayerVisibility,
   NavigationMode,
   PlayerTelemetry,
   ProjectedLabel,
   RouteLiveProgress,
+  TerminalInfoModalData,
   VirtualInputState,
 } from '../types/campus';
 
@@ -54,8 +58,15 @@ interface CampusViewportProps {
     siteX: number;
     siteY: number;
     siteZ: number;
+    yawRad?: number;
     nonce: number;
   } | null;
+  elevatorCommand?: {
+    buildingId: string;
+    targetFloor: number;
+    nonce: number;
+  } | null;
+  interactPulse?: number;
   bellRushActive: boolean;
   photoMode: boolean;
   layers: LayerVisibility;
@@ -69,6 +80,10 @@ interface CampusViewportProps {
   virtualInputRef?: React.MutableRefObject<VirtualInputState>;
   onSelectBuilding: (id: string | null) => void;
   onDoorHoverChange?: (door: DoorPlaqueInfo | null) => void;
+  onInteractPromptChange?: (prompt: ActiveInteractPrompt | null) => void;
+  onElevatorStateChange?: (state: ElevatorHudState | null) => void;
+  onRequestElevatorModal?: (state: ElevatorHudState) => void;
+  onOpenTerminalModal?: (modal: TerminalInfoModalData) => void;
   onCameraTargetChange: (coords: { lat: number; lng: number }) => void;
   onTelemetryChange?: (telemetry: PlayerTelemetry) => void;
   onRouteProgressChange?: (progress: RouteLiveProgress | null) => void;
@@ -101,6 +116,7 @@ const _beadPos = new THREE.Vector3();
 const _chevronPos = new THREE.Vector3();
 const _chevronTan = new THREE.Vector3();
 const _chevronLook = new THREE.Vector3();
+const _centerNdc = new THREE.Vector2(0, 0);
 
 const OVERVIEW_POS = siteVecToWorld(2, 138, 212);
 const OVERVIEW_TARGET = siteVecToWorld(2, 4, -8);
@@ -475,6 +491,8 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   selectedFloor,
   cutawayEnabled,
   walkTeleportTarget,
+  elevatorCommand,
+  interactPulse,
   bellRushActive,
   photoMode,
   layers,
@@ -484,6 +502,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   virtualInputRef,
   onSelectBuilding,
   onDoorHoverChange,
+  onInteractPromptChange,
+  onElevatorStateChange,
+  onRequestElevatorModal,
+  onOpenTerminalModal,
   onCameraTargetChange,
   onTelemetryChange,
   onRouteProgressChange,
@@ -509,6 +531,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   const activeRouteRef = useRef<CampusRouteResult | null>(activeRoute);
   const onSelectRef = useRef(onSelectBuilding);
   const onDoorHoverRef = useRef(onDoorHoverChange);
+  const onInteractPromptRef = useRef(onInteractPromptChange);
+  const onElevatorStateRef = useRef(onElevatorStateChange);
+  const onRequestElevatorModalRef = useRef(onRequestElevatorModal);
+  const onOpenTerminalModalRef = useRef(onOpenTerminalModal);
   const onTargetChangeRef = useRef(onCameraTargetChange);
   const onTelemetryRef = useRef(onTelemetryChange);
   const onRouteProgressRef = useRef(onRouteProgressChange);
@@ -529,6 +555,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   activeRouteRef.current = activeRoute;
   onSelectRef.current = onSelectBuilding;
   onDoorHoverRef.current = onDoorHoverChange;
+  onInteractPromptRef.current = onInteractPromptChange;
+  onElevatorStateRef.current = onElevatorStateChange;
+  onRequestElevatorModalRef.current = onRequestElevatorModal;
+  onOpenTerminalModalRef.current = onOpenTerminalModal;
   onTargetChangeRef.current = onCameraTargetChange;
   onTelemetryRef.current = onTelemetryChange;
   onRouteProgressRef.current = onRouteProgressChange;
@@ -549,7 +579,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
 
   const visibilitySyncRef = useRef<(() => void) | null>(null);
   const walkModeSyncRef = useRef<((mode: NavigationMode) => void) | null>(null);
-  const walkTeleportFnRef = useRef<((target: { siteX: number; siteY: number; siteZ: number }) => void) | null>(null);
+  const walkTeleportFnRef = useRef<((target: { siteX: number; siteY: number; siteZ: number; yawRad?: number }) => void) | null>(null);
+  const elevatorCommandFnRef = useRef<((cmd: { buildingId: string; targetFloor: number }) => void) | null>(null);
+  const triggerInteractFnRef = useRef<(() => void) | null>(null);
   const tourResetRef = useRef<(() => void) | null>(null);
   const routeSyncRef = useRef<((route: CampusRouteResult | null) => void) | null>(null);
   const xraySyncRef = useRef<((enabled: boolean) => void) | null>(null);
@@ -595,6 +627,16 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     if (!walkTeleportTarget) return;
     walkTeleportFnRef.current?.(walkTeleportTarget);
   }, [walkTeleportTarget]);
+
+  useEffect(() => {
+    if (!elevatorCommand) return;
+    elevatorCommandFnRef.current?.(elevatorCommand);
+  }, [elevatorCommand]);
+
+  useEffect(() => {
+    if (!interactPulse) return;
+    triggerInteractFnRef.current?.();
+  }, [interactPulse]);
 
   useEffect(() => {
     const container = mountRef.current;
@@ -802,11 +844,33 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
 
     xraySyncRef.current = (enabled: boolean) => {
       campusArtifacts.setXrayMode(enabled);
+      const [csx, csz] = worldToSite(camera.position.x, camera.position.z);
+      const inside = detectInsideBuildingAndFloor(csx, csz, camera.position.y);
+      campusArtifacts.updateDynamicCulling(
+        csx,
+        csz,
+        inside?.buildingId ?? null,
+        inside?.floor ?? null,
+        selectedFloorRef.current,
+        cutawayRef.current,
+        enabled
+      );
     };
     campusArtifacts.setXrayMode(xrayRef.current);
 
     floorCutawaySyncRef.current = (fl: FloorSelection, cut: boolean) => {
       campusArtifacts.setFloorCutaway(fl, cut);
+      const [csx, csz] = worldToSite(camera.position.x, camera.position.z);
+      const inside = detectInsideBuildingAndFloor(csx, csz, camera.position.y);
+      campusArtifacts.updateDynamicCulling(
+        csx,
+        csz,
+        inside?.buildingId ?? null,
+        inside?.floor ?? null,
+        fl,
+        cut,
+        xrayRef.current
+      );
     };
     campusArtifacts.setFloorCutaway(selectedFloorRef.current, cutawayRef.current);
 
@@ -1124,13 +1188,80 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       }
     };
     walkModeSyncRef.current = syncWalkMode;
+    let activeInteractTarget: ActiveInteractPrompt | null = null;
+    let lastInteractKey = '';
+    let lastElevatorKey = '';
+    let activeElevatorRideId: string | null = null;
+
+    const triggerInteractAction = () => {
+      if (navModeRef.current !== 'walk' || !activeInteractTarget) return;
+      const target = activeInteractTarget;
+      if (target.kind === 'door' && target.doorId) {
+        const clicked = campusArtifacts.interactiveDoors.find((d) => d.id === target.doorId);
+        if (clicked) {
+          const isOpenNow = Math.abs(clicked.currentAngle - clicked.closedAngle) > 0.35;
+          const nextState: 'open' | 'closed' = isOpenNow ? 'closed' : 'open';
+          clicked.manualState = nextState;
+          if (clicked.pairId) {
+            for (const other of campusArtifacts.interactiveDoors) {
+              if (other.pairId === clicked.pairId) {
+                other.manualState = nextState;
+              }
+            }
+          }
+        }
+      } else if (target.kind === 'elevator' && target.elevatorBuildingId) {
+        const elev = campusArtifacts.elevators.find(
+          (el) => el.buildingId === target.elevatorBuildingId
+        );
+        if (elev) {
+          onRequestElevatorModalRef.current?.({
+            buildingId: elev.buildingId,
+            maxFloors: elev.maxFloors,
+            currentFloor: elev.currentFloor,
+            targetFloor: elev.targetFloor,
+            moving: elev.moving,
+          });
+        }
+      } else if (
+        target.kind === 'schedule' ||
+        target.kind === 'computer' ||
+        target.kind === 'printer'
+      ) {
+        onOpenTerminalModalRef.current?.({
+          kind: target.kind,
+          titleRu: target.labelRu,
+          titleTj: target.labelTj,
+          subtitleRu: target.subRu ?? '',
+          subtitleTj: target.subTj ?? '',
+          buildingId: target.buildingId,
+        });
+      }
+    };
+    triggerInteractFnRef.current = triggerInteractAction;
+
+    elevatorCommandFnRef.current = (cmd) => {
+      const elev = campusArtifacts.elevators.find((el) => el.buildingId === cmd.buildingId);
+      if (!elev) return;
+      const clampedFloor = Math.max(1, Math.min(elev.maxFloors, cmd.targetFloor));
+      elev.targetFloor = clampedFloor;
+      if (clampedFloor !== elev.currentFloor) {
+        elev.moving = true;
+        elev.doorHoldTimer = 0;
+      } else {
+        elev.moving = false;
+        elev.doorHoldTimer = 4.5;
+      }
+    };
+
     walkTeleportFnRef.current = (target) => {
       walkFeetY = target.siteY;
       walkVelY = 0;
       walkHeightOffset = 0;
+      activeElevatorRideId = null;
       const wp = siteVecToWorld(target.siteX, target.siteY + 1.72, target.siteZ);
       camera.position.set(wp[0], wp[1], wp[2]);
-      walkYaw = CAMPUS_TILT_RAD + Math.PI * 0.5;
+      walkYaw = target.yawRad ?? CAMPUS_TILT_RAD + Math.PI * 0.5;
       walkPitch = -0.04;
       camera.rotation.order = 'YXZ';
       camera.rotation.set(walkPitch, walkYaw, 0);
@@ -1166,6 +1297,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         onExitWalkRef.current?.();
         return;
       }
+      if (e.code === 'KeyE' && navModeRef.current === 'walk' && !e.repeat) {
+        triggerInteractAction();
+        return;
+      }
       if (e.code === 'Space' && navModeRef.current === 'drone') {
         e.preventDefault();
       }
@@ -1181,6 +1316,8 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
 
     // Pointer click raycasting & Walk/Drone Mode drag-look
     const raycaster = new THREE.Raycaster();
+    const interactRaycaster = new THREE.Raycaster();
+    interactRaycaster.far = 4.2;
     const pointerNdc = new THREE.Vector2();
     let downX = 0;
     let downY = 0;
@@ -1549,7 +1686,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
             targetSx,
             targetSz,
             walkFeetY,
-            0.46
+            0.44
           );
           if (walkHeightOffset <= 0.02 && mag > 0.2) {
             campusAudio.triggerFootstep(isSprinting);
@@ -1558,17 +1695,58 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           currentSpeedKmh = 0;
         }
 
-        const targetFeetY = getWalkGroundHeight(
-          campusArtifacts.spatial,
-          finalSx,
-          finalSz,
-          walkFeetY
-        );
-        walkFeetY = THREE.MathUtils.damp(walkFeetY, targetFeetY, 16.0, dt);
+        // Prevent walking into an empty elevator shaft when cabin isn't present or doors are closed
+        for (let eIdx = 0; eIdx < campusArtifacts.elevators.length; eIdx++) {
+          const elev = campusArtifacts.elevators[eIdx];
+          const inShaftX = Math.abs(finalSx - elev.siteX) < 1.12;
+          const inShaftZ = finalSz < elev.doorSiteZ + 0.36 && finalSz > elev.cabinCenterZ - 1.15;
+          const wasInside =
+            Math.abs(playerSx - elev.siteX) < 1.05 &&
+            playerSz <= elev.doorSiteZ + 0.05 &&
+            playerSz >= elev.cabinCenterZ - 1.1;
+          const doorSlice = elev.doors[elev.currentFloor - 1];
+          const cabAligned =
+            !elev.moving &&
+            Math.abs(elev.cabinY - walkFeetY) < 0.5 &&
+            (doorSlice?.openRatio ?? 0) > 0.5;
+
+          if (wasInside) {
+            if (elev.moving || (doorSlice?.openRatio ?? 0) < 0.5) {
+              finalSx = THREE.MathUtils.clamp(finalSx, elev.siteX - 0.85, elev.siteX + 0.85);
+              finalSz = THREE.MathUtils.clamp(finalSz, elev.cabinCenterZ - 0.72, elev.cabinCenterZ + 0.68);
+            }
+            activeElevatorRideId = elev.buildingId;
+          } else if (inShaftX && inShaftZ && !cabAligned) {
+            finalSz = Math.max(finalSz, elev.doorSiteZ + 0.42);
+            activeElevatorRideId = null;
+          } else if (activeElevatorRideId === elev.buildingId && !inShaftZ) {
+            activeElevatorRideId = null;
+          }
+        }
+
+        const ridingElev = activeElevatorRideId
+          ? campusArtifacts.elevators.find((el) => el.buildingId === activeElevatorRideId)
+          : undefined;
+
+        if (ridingElev && (ridingElev.moving || Math.abs(ridingElev.cabinY - walkFeetY) < 0.55)) {
+          walkFeetY = ridingElev.cabinY;
+          walkVelY = 0;
+          walkHeightOffset = 0;
+        } else {
+          const targetFeetY = getWalkGroundHeight(
+            campusArtifacts.spatial,
+            finalSx,
+            finalSz,
+            walkFeetY
+          );
+          walkFeetY = THREE.MathUtils.damp(walkFeetY, targetFeetY, 12.0, dt);
+        }
 
         const [wx, wz] = siteToWorld(finalSx, finalSz);
         const bob =
-          isMoving && walkHeightOffset <= 0.02 ? Math.sin(elapsed * 9.5) * 0.045 : 0;
+          isMoving && walkHeightOffset <= 0.02 && !ridingElev?.moving
+            ? Math.sin(elapsed * 9.5) * 0.045
+            : 0;
         camera.position.set(wx, walkFeetY + walkHeightOffset + 1.72 + bob, wz);
         camera.rotation.set(walkPitch, walkYaw, 0, 'YXZ');
       } else if (navModeRef.current === 'drone') {
@@ -1859,16 +2037,25 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         campusArtifacts.indoorCharacters[icIdx].visible = !isNightEmpty;
       }
 
-      // 5B. Proximity-Opening Hinged Doors & Walk-Mode Door Plaque Detection
+      // 5B. Interactive Hinged Doors (Proximity + Manual [E] Toggle) & Working Elevators
       let closestWalkDoor: DoorPlaqueInfo | null = null;
       let closestWalkDist = 3.2;
       const isWalking = navModeRef.current === 'walk';
       for (let dIdx = 0; dIdx < campusArtifacts.interactiveDoors.length; dIdx++) {
         const door = campusArtifacts.interactiveDoors[dIdx];
+        const dist = isWalking
+          ? Math.hypot(door.siteX - playerSx, door.siteZ - playerSz)
+          : 999;
+        if (door.manualState && dist > 8.5) {
+          door.manualState = null;
+        }
         let wantOpen = false;
         if (isWalking && Math.abs(door.siteY - walkFeetY) < 1.9) {
-          const dist = Math.hypot(door.siteX - playerSx, door.siteZ - playerSz);
-          if (dist < 3.6) {
+          if (door.manualState === 'open') {
+            wantOpen = true;
+          } else if (door.manualState === 'closed') {
+            wantOpen = false;
+          } else if (dist < 3.6) {
             wantOpen = true;
           }
           if (dist < closestWalkDist) {
@@ -1887,6 +2074,134 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           door.hingeGroup.rotation.y = door.currentAngle;
         }
       }
+
+      // 5C. Animate Working Elevators (Doors + Smooth Cabin Travel)
+      let nearbyElevatorState: ElevatorHudState | null = null;
+      for (let eIdx = 0; eIdx < campusArtifacts.elevators.length; eIdx++) {
+        const elev = campusArtifacts.elevators[eIdx];
+        if (elev.doorHoldTimer > 0) {
+          elev.doorHoldTimer = Math.max(0, elev.doorHoldTimer - dt);
+        }
+
+        const nearElev =
+          isWalking && Math.hypot(playerSx - elev.siteX, playerSz - elev.doorSiteZ) < 4.2;
+        if (nearElev) {
+          nearbyElevatorState = {
+            buildingId: elev.buildingId,
+            maxFloors: elev.maxFloors,
+            currentFloor: elev.currentFloor,
+            targetFloor: elev.targetFloor,
+            moving: elev.moving,
+          };
+        }
+
+        let maxDoorOpen = 0;
+        for (let sIdx = 0; sIdx < elev.doors.length; sIdx++) {
+          const slice = elev.doors[sIdx];
+          const nearThisFloorDoor =
+            isWalking &&
+            Math.hypot(playerSx - elev.siteX, playerSz - elev.doorSiteZ) < 3.4 &&
+            Math.abs(walkFeetY - slice.floorY) < 1.6;
+          const wantOpen =
+            !elev.moving &&
+            elev.currentFloor === slice.floor &&
+            (elev.doorHoldTimer > 0 || nearThisFloorDoor);
+
+          slice.openRatio = THREE.MathUtils.damp(slice.openRatio, wantOpen ? 1 : 0, 8.5, dt);
+          if (slice.openRatio > maxDoorOpen) maxDoorOpen = slice.openRatio;
+          slice.leftLeaf.position.x = slice.closedLeftX - slice.openRatio * 0.78;
+          slice.rightLeaf.position.x = slice.closedRightX + slice.openRatio * 0.78;
+          slice.indicatorMat.color.setHex(
+            elev.currentFloor === slice.floor ? 0x10b981 : elev.moving ? 0xf59e0b : 0x38bdf8
+          );
+        }
+
+        if (elev.moving && maxDoorOpen < 0.08) {
+          const destY = elev.floorHeights[elev.targetFloor - 1];
+          const diff = destY - elev.cabinY;
+          const step = Math.sign(diff) * Math.min(Math.abs(diff), 4.2 * dt);
+          elev.cabinY += step;
+          elev.cabinGroup.position.y = elev.cabinY;
+
+          // Update displayed floor dynamically as cabin passes each slab
+          let nearestF = elev.currentFloor;
+          let bestDiff = 999;
+          for (let f = 0; f < elev.floorHeights.length; f++) {
+            const d = Math.abs(elev.floorHeights[f] - elev.cabinY);
+            if (d < bestDiff) {
+              bestDiff = d;
+              nearestF = f + 1;
+            }
+          }
+          elev.currentFloor = nearestF;
+
+          if (Math.abs(destY - elev.cabinY) < 0.025) {
+            elev.cabinY = destY;
+            elev.cabinGroup.position.y = destY;
+            elev.currentFloor = elev.targetFloor;
+            elev.moving = false;
+            elev.doorHoldTimer = 4.2;
+          }
+        }
+      }
+
+      const elevKey = nearbyElevatorState
+        ? `${nearbyElevatorState.buildingId}:${nearbyElevatorState.currentFloor}:${nearbyElevatorState.targetFloor}:${nearbyElevatorState.moving}`
+        : '';
+      if (elevKey !== lastElevatorKey) {
+        lastElevatorKey = elevKey;
+        onElevatorStateRef.current?.(nearbyElevatorState);
+      }
+
+      // 5D. Walk-mode Crosshair Raycast for [E] Interaction Prompt
+      if (isWalking && labelFrameCounter % 4 === 0) {
+        let nextPrompt: ActiveInteractPrompt | null = null;
+        interactRaycaster.setFromCamera(_centerNdc, camera);
+        const hits = interactRaycaster.intersectObjects(
+          campusArtifacts.interactableMeshes,
+          false
+        );
+        const hit = hits.find((h) => isObjectVisibleInTree(h.object));
+        if (hit && hit.object.userData.interactable) {
+          const raw = hit.object.userData.interactable as ActiveInteractPrompt;
+          if (raw.kind === 'door' && raw.doorId) {
+            const dEntry = campusArtifacts.interactiveDoors.find((d) => d.id === raw.doorId);
+            const isOpenNow =
+              dEntry !== undefined &&
+              Math.abs(dEntry.currentAngle - dEntry.closedAngle) > 0.35;
+            nextPrompt = {
+              ...raw,
+              labelRu: isOpenNow ? 'Закрыть дверь' : 'Открыть дверь',
+              labelTj: isOpenNow ? 'Пӯшидани дар' : 'Кушодани дар',
+            };
+          } else {
+            nextPrompt = raw;
+          }
+        } else if (nearbyElevatorState) {
+          nextPrompt = {
+            id: `elev_prox_${nearbyElevatorState.buildingId}`,
+            kind: 'elevator',
+            labelRu: `Выбрать этаж (1–${nearbyElevatorState.maxFloors})`,
+            labelTj: `Интихоби ошёна (1–${nearbyElevatorState.maxFloors})`,
+            subRu: `Лифт · Сейчас ${nearbyElevatorState.currentFloor} эт.`,
+            subTj: `Лифт · Ҳозир ошёнаи ${nearbyElevatorState.currentFloor}`,
+            buildingId: nearbyElevatorState.buildingId,
+            elevatorBuildingId: nearbyElevatorState.buildingId,
+          };
+        }
+
+        activeInteractTarget = nextPrompt;
+        const nextKey = nextPrompt ? `${nextPrompt.id}:${nextPrompt.labelRu}` : '';
+        if (nextKey !== lastInteractKey) {
+          lastInteractKey = nextKey;
+          onInteractPromptRef.current?.(nextPrompt);
+        }
+      } else if (!isWalking && lastInteractKey !== '') {
+        activeInteractTarget = null;
+        lastInteractKey = '';
+        onInteractPromptRef.current?.(null);
+      }
+
       if (isWalking && !hoverPlaqueActive && labelFrameCounter % 3 === 0) {
         if (closestWalkDoor) {
           const [dwX, dwY, dwZ] = siteVecToWorld(
@@ -2059,6 +2374,27 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       const refWorldZ =
         navModeRef.current === 'orbit' ? controls.target.z : camera.position.z;
 
+      if (labelFrameCounter % 4 === 0) {
+        const cullRefX =
+          navModeRef.current === 'orbit' ? controls.target.x : camera.position.x;
+        const cullRefZ =
+          navModeRef.current === 'orbit' ? controls.target.z : camera.position.z;
+        const [cSx, cSz] = worldToSite(cullRefX, cullRefZ);
+        const insideCulling =
+          navModeRef.current === 'walk'
+            ? detectInsideBuildingAndFloor(cSx, cSz, walkFeetY)
+            : null;
+        campusArtifacts.updateDynamicCulling(
+          cSx,
+          cSz,
+          insideCulling?.buildingId ?? null,
+          insideCulling?.floor ?? null,
+          selectedFloorRef.current,
+          cutawayRef.current,
+          xrayRef.current
+        );
+      }
+
       if (telemetryEmitCounter % 8 === 0) {
         const [tSx, tSz] = worldToSite(refWorldX, refWorldZ);
         const geo = localToLatLon(refWorldX, refWorldZ);
@@ -2076,6 +2412,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           navModeRef.current === 'walk'
             ? Math.round((walkFeetY + 1.7) * 10) / 10
             : Math.max(0, Math.round(camera.position.y - groundH));
+        const insideBuilding =
+          navModeRef.current === 'walk'
+            ? detectInsideBuildingAndFloor(tSx, tSz, walkFeetY)
+            : null;
 
         onTelemetryRef.current?.({
           siteX: tSx,
@@ -2087,6 +2427,8 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           zoneTj: zone.zoneTj,
           lat: geo.lat,
           lng: geo.lng,
+          insideBuildingId: insideBuilding?.buildingId ?? null,
+          activeFloor: insideBuilding?.floor ?? null,
         });
 
         const curRoute = activeRouteRef.current;
