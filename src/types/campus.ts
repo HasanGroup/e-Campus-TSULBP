@@ -19,6 +19,7 @@ export type TrailerAspect = '9:16' | '16:9';
 export interface TrailerExportState {
   recording: boolean;
   aspect: TrailerAspect;
+  withSubtitles: boolean;
   progressPct: number;
   videoUrl: string | null;
   fileExt: 'mp4' | 'webm';

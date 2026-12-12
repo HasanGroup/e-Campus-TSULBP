@@ -3,6 +3,8 @@ import {
   ArrowRight,
   Bug,
   Building2,
+  Captions,
+  CaptionsOff,
   Compass,
   Crown,
   Download,
@@ -19,11 +21,13 @@ import type { AppLanguage, TrailerAspect } from '../types/campus';
 interface WelcomeModalProps {
   isOpen: boolean;
   lang: AppLanguage;
+  withSubtitles: boolean;
+  onChangeWithSubtitles: (next: boolean) => void;
   onChangeLang: (lang: AppLanguage) => void;
   onSelectStudent: () => void;
   onSelectVipTour: () => void;
-  onStartTrailer: () => void;
-  onStartTrailerRecord: (aspect: TrailerAspect) => void;
+  onStartTrailer: (withSubtitles: boolean) => void;
+  onStartTrailerRecord: (aspect: TrailerAspect, withSubtitles: boolean) => void;
   onOpenLegal?: () => void;
   onReportBug?: () => void;
   onClose: () => void;
@@ -32,6 +36,8 @@ interface WelcomeModalProps {
 export const WelcomeModal: React.FC<WelcomeModalProps> = ({
   isOpen,
   lang,
+  withSubtitles,
+  onChangeWithSubtitles,
   onChangeLang,
   onSelectStudent,
   onSelectVipTour,
@@ -106,10 +112,10 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
         ? 'Start VIP Tour'
         : 'Оғози VIP-сайр',
     trailerCta: isRu
-      ? 'Смотреть трейлер v1.0'
+      ? '🎬 Смотреть Reels-историю (40с)'
       : isEn
-        ? 'Watch Trailer v1.0'
-        : 'Тамошои трейлер v1.0',
+        ? '🎬 Watch Reels Story (40s)'
+        : '🎬 Тамошои Reels-ҳикоя (40с)',
     skipCta: isRu
       ? 'Пропустить в кампус →'
       : isEn
@@ -187,25 +193,31 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
 
         {/* Scrollable Content */}
         <div className="px-4 sm:px-6 py-4 space-y-4 overflow-y-auto inspector-scroll text-xs md:text-[13px] leading-relaxed">
-          {/* Primary Cinema Trailer & Browser Video Export Banner */}
+          {/* Primary GTA Reels Story & Browser Video Export Banner */}
           <div className="rounded-xl border border-amber-400/35 bg-gradient-to-r from-amber-500/15 via-sky-500/10 to-slate-900/80 p-3.5 sm:p-4 flex flex-col gap-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="min-w-0">
                 <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-amber-300">
                   <Film className="w-4 h-4 shrink-0" />
-                  <span>Premiere Teaser v1.0 · Stories 9:16 & 16:9</span>
+                  <span>
+                    {isRu
+                      ? 'Reels-история: Один день студента в ДДҲБСТ · 40 сек'
+                      : isEn
+                        ? 'Reels Story: One Student Day at TSULBP · 40s'
+                        : 'Ҳикояи Reels: Як рӯзи донишҷӯ дар ДДҲБСТ · 40с'}
+                  </span>
                 </div>
                 <p className="mt-1 text-xs text-slate-200">
                   {isRu
-                    ? '25-секундный трейлер в стиле Rockstar/GTA с битом, подъёмом на 6-й этаж и авто-скачиванием видео с QR-кодом.'
+                    ? '7 юморных сцен в стиле GTA / Bully: опоздание, декан, поломка лифта, битва за комп, дрон Технопарка, победный гол и кубок!'
                     : isEn
-                      ? '25-second GTA-style premiere flyover with soundtrack beat, 6th-floor climb & instant browser video download.'
-                      : 'Трейлери 25-сониявии синамоӣ бо мусиқӣ, ошёнаи 6 ва боргирии худкори видео бо QR-код.'}
+                      ? '7 humorous GTA / Bully-style scenes: oversleeping, Dean interception, elevator sparks, 4F PC battle, drone launch, winning goal & trophy!'
+                      : '7 саҳнаи шавқовар дар услуби GTA: дермонӣ, декан, лифт, мубориза барои компютер, дрон, гол ва ҷом!'}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={onStartTrailer}
+                onClick={() => onStartTrailer(withSubtitles)}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/15 text-white font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <Film className="w-3.5 h-3.5 text-amber-400 shrink-0" />
@@ -213,24 +225,66 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
               </button>
             </div>
 
+            {/* Subtitles vs Clean Video Mode Toggle */}
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex items-center gap-1 bg-slate-950/90 p-0.5 rounded-lg border border-white/15">
+                <button
+                  type="button"
+                  onClick={() => onChangeWithSubtitles(true)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                    withSubtitles
+                      ? 'bg-amber-500 text-slate-950'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <Captions className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {isRu
+                      ? 'С кино-субтитрами (готовый Reels)'
+                      : isEn
+                        ? 'With Subtitles (Ready Reels)'
+                        : 'Бо субтитрҳо (Reels тайёр)'}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onChangeWithSubtitles(false)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-[11px] font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+                    !withSubtitles
+                      ? 'bg-sky-500 text-slate-950'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  <CaptionsOff className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {isRu
+                      ? 'Без текста (чистый кадр)'
+                      : isEn
+                        ? 'No Text (Clean Frame)'
+                        : 'Бе матн (кадри тоза)'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => onStartTrailerRecord('9:16')}
+                onClick={() => onStartTrailerRecord('9:16', withSubtitles)}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition-colors whitespace-nowrap cursor-pointer shadow-lg"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />
                 <span>
                   {isRu
-                    ? 'Скачать видео-трейлер (Stories 9:16)'
+                    ? 'Скачать Reels-видео (9:16)'
                     : isEn
-                      ? 'Download Video Trailer (Stories 9:16)'
-                      : 'Боргирии видео-трейлер (Stories 9:16)'}
+                      ? 'Download Reels Video (9:16)'
+                      : 'Боргирии Reels-видео (9:16)'}
                 </span>
               </button>
               <button
                 type="button"
-                onClick={() => onStartTrailerRecord('16:9')}
+                onClick={() => onStartTrailerRecord('16:9', withSubtitles)}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/45 text-sky-200 font-bold text-xs transition-colors whitespace-nowrap cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5 shrink-0" />

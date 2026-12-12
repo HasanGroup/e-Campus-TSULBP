@@ -652,8 +652,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     if (autoTourActive || tourMode !== 'none') {
       flyStateRef.current.active = false;
       tourResetRef.current?.();
+    } else {
+      xraySyncRef.current?.(xrayMode);
+      floorCutawaySyncRef.current?.(selectedFloor, cutawayEnabled);
     }
-  }, [autoTourActive, tourMode, trailerNonce]);
+  }, [autoTourActive, tourMode, trailerNonce, xrayMode, selectedFloor, cutawayEnabled]);
 
   useEffect(() => {
     if (!cameraCommand) return;
@@ -1199,24 +1202,60 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     let trailerCompletedEmitted = false;
     let lastEmittedStopIdx = -1;
     let lastEmittedTrailerScene = -1;
+    let lastTrailerBeatKey = '';
     let activeInspectKey = '';
+    let trailerElevStartIdx = -1;
+    let trailerWalkActorPos: [number, number, number] | null = null;
+    const firedStorySfxKeys = new Set<string>();
 
     tourResetRef.current = () => {
       tourElapsed = 0;
       trailerElapsed = 0;
       trailerCompletedEmitted = false;
       lastEmittedStopIdx = 0;
-      lastEmittedTrailerScene = 0;
+      lastEmittedTrailerScene = -1;
+      lastTrailerBeatKey = '';
+      activeInspectKey = '';
+      trailerElevStartIdx = -1;
+      trailerWalkActorPos = null;
+      firedStorySfxKeys.clear();
       onTourStopChangeRef.current?.(0);
       onTrailerSceneChangeRef.current?.(0);
       if (trailerFadeDomRef.current?.current) {
-        trailerFadeDomRef.current.current.style.opacity = '1';
+        trailerFadeDomRef.current.current.style.opacity = '0';
       }
       if (tourModeRef.current === 'trailer') {
         const s0 = CINEMA_TRAILER_SCENES[0];
         camera.position.set(...s0.startPos);
         controls.target.set(...s0.startTarget);
         controls.update();
+        campusArtifacts.setXrayMode(false);
+        campusArtifacts.setFloorCutaway('all', false);
+        campusArtifacts.storyCast.setActive(true);
+        const rectElev = campusArtifacts.elevators.find((e) => e.buildingId === 'rectorate');
+        if (rectElev) {
+          rectElev.currentFloor = 1;
+          rectElev.targetFloor = 1;
+          rectElev.cabinY = rectElev.floorHeights[0];
+          rectElev.cabinGroup.position.y = rectElev.cabinY;
+          rectElev.moving = false;
+          rectElev.doorHoldTimer = 2.0;
+          if (rectElev.doors[0]) {
+            rectElev.doors[0].openRatio = 1;
+            rectElev.doors[0].leftLeaf.position.x = rectElev.doors[0].closedLeftX - 0.78;
+            rectElev.doors[0].rightLeaf.position.x = rectElev.doors[0].closedRightX + 0.78;
+          }
+          for (let di = 1; di < rectElev.doors.length; di++) {
+            const sl = rectElev.doors[di];
+            sl.openRatio = 0;
+            sl.leftLeaf.position.x = sl.closedLeftX;
+            sl.rightLeaf.position.x = sl.closedRightX;
+          }
+        }
+      } else {
+        campusArtifacts.storyCast.setActive(false);
+        campusArtifacts.setXrayMode(xrayRef.current);
+        campusArtifacts.setFloorCutaway(selectedFloorRef.current, cutawayRef.current);
       }
     };
 
@@ -1681,9 +1720,12 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       // 1. Continuous Solar Time-of-Day & X-Ray Lighting Damping
       let trailerSceneIdx = 0;
       let trailerSceneLocalElapsed = 0;
+      let trailerLocalU = 0;
       let trailerSceneActive = false;
+      let trailerEffectiveXray = xrayRef.current;
       if (tourModeRef.current === 'trailer') {
         trailerSceneActive = true;
+        trailerElapsed = Math.min(TOTAL_TRAILER_SEC, trailerElapsed + dt);
         const clampedT = Math.min(trailerElapsed, TOTAL_TRAILER_SEC - 0.001);
         let acc = 0;
         for (let i = 0; i < CINEMA_TRAILER_SCENES.length; i++) {
@@ -1691,15 +1733,21 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           if (clampedT < acc + dur || i === CINEMA_TRAILER_SCENES.length - 1) {
             trailerSceneIdx = i;
             trailerSceneLocalElapsed = Math.max(0, clampedT - acc);
+            trailerLocalU = THREE.MathUtils.clamp(trailerSceneLocalElapsed / dur, 0, 1);
             break;
           }
           acc += dur;
         }
+        const activeTrScene = CINEMA_TRAILER_SCENES[trailerSceneIdx];
+        trailerEffectiveXray =
+          activeTrScene.xrayWindow !== undefined &&
+          trailerLocalU >= activeTrScene.xrayWindow[0] &&
+          trailerLocalU <= activeTrScene.xrayWindow[1];
       }
       const curHour = trailerSceneActive
         ? CINEMA_TRAILER_SCENES[trailerSceneIdx].timeOfDay
         : timeOfDayRef.current;
-      evaluateSolarLighting(curHour, xrayRef.current, targetLighting);
+      evaluateSolarLighting(curHour, trailerEffectiveXray, targetLighting);
 
       const dampRate = 6.0;
       const alpha = 1 - Math.exp(-dampRate * dt);
@@ -2159,79 +2207,255 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           'YXZ'
         );
       } else if (tourModeRef.current === 'trailer') {
-        trailerElapsed = Math.min(TOTAL_TRAILER_SEC, trailerElapsed + dt);
         const sceneSpec = CINEMA_TRAILER_SCENES[trailerSceneIdx];
         if (trailerSceneIdx !== lastEmittedTrailerScene) {
           lastEmittedTrailerScene = trailerSceneIdx;
           onTrailerSceneChangeRef.current?.(trailerSceneIdx);
         }
 
-        const localU = THREE.MathUtils.clamp(
-          trailerSceneLocalElapsed / sceneSpec.durationSec,
-          0,
-          1
-        );
-        // Smooth ease in-out for cinematic tracking shot
-        const easedU = localU * localU * (3 - 2 * localU);
+        const localU = trailerLocalU;
+        const splitU = sceneSpec.splitAtU;
+        const inSecondBeat = splitU !== undefined && localU >= splitU;
+        const beatKey = `${trailerSceneIdx}:${inSecondBeat ? 1 : 0}:${trailerEffectiveXray ? 1 : 0}`;
+        const isCutFrame = beatKey !== lastTrailerBeatKey;
+        lastTrailerBeatKey = beatKey;
+        trailerWalkActorPos = null;
 
-        // Animate playable student hero inside Trailer Scene 2 (climb) & Scene 4 (finale w/ smartphone)
+        // Smooth cubic ease helper
+        const ease = (u: number) => u * u * (3 - 2 * u);
         const avatar = campusArtifacts.playerAvatar;
-        if (sceneSpec.followStudent) {
-          avatar.group.visible = true;
-          const sx = THREE.MathUtils.lerp(-58.0, -82.0, easedU);
-          const sy = localU < 0.35
-            ? THREE.MathUtils.lerp(0.35, 1.0, localU / 0.35)
-            : THREE.MathUtils.lerp(1.0, 18.2, (localU - 0.35) / 0.65);
-          const sz = THREE.MathUtils.lerp(20.0, 19.6, easedU);
-          avatar.group.position.set(sx, sy, sz);
-          avatar.group.rotation.y = -Math.PI * 0.5;
-          updatePlayerStudentActor(avatar, dt, 2.4, false, false);
-        } else if (sceneSpec.showPlayerHero) {
-          avatar.group.visible = true;
-          avatar.group.position.set(-55.2, 0.25, 20.4);
-          avatar.group.rotation.y = Math.atan2(-44 - -55.2, 34 - 20.4);
-          updatePlayerStudentActor(avatar, dt, 0, false, false);
-        } else {
-          avatar.group.visible = false;
+        const rectElev = campusArtifacts.elevators.find(
+          (el) => el.buildingId === 'rectorate'
+        );
+
+        // One-shot Story Sound Effects synced to dramatic scene moments
+        const triggerStorySfxOnce = (key: string, fn: () => void) => {
+          if (!firedStorySfxKeys.has(key)) {
+            firedStorySfxKeys.add(key);
+            fn();
+          }
+        };
+        if (sceneSpec.storyKind === 'sprint_late') {
+          campusAudio.triggerStoryFootstep(true);
+        } else if (sceneSpec.storyKind === 'elevator_breakdown') {
+          if (localU >= 0.04) triggerStorySfxOnce('s3_ding', () => campusAudio.playStoryElevatorDing());
+          if (localU >= 0.44) triggerStorySfxOnce('s3_sparks', () => campusAudio.playStoryElevatorAlertSparks());
+          if (localU >= 0.80) triggerStorySfxOnce('s3_done', () => campusAudio.playStoryElevatorDing());
+        } else if (sceneSpec.storyKind === 'tech_drone_and_goal') {
+          if (localU >= 0.14) triggerStorySfxOnce('s5_drone', () => campusAudio.playStoryDroneLaunch());
+          if (localU >= 0.67) triggerStorySfxOnce('s5_goal', () => campusAudio.playStoryGoalCheer());
+        } else if (sceneSpec.storyKind === 'award_ceremony_6f') {
+          if (localU >= 0.44) triggerStorySfxOnce('s6_award', () => campusAudio.playStoryAwardFanfare());
+        } else if (sceneSpec.storyKind === 'drone_fpv_finale') {
+          if (localU >= 0.05) triggerStorySfxOnce('s7_drone', () => campusAudio.playStoryDroneLaunch());
         }
 
-        _tourPos.set(
-          THREE.MathUtils.lerp(sceneSpec.startPos[0], sceneSpec.endPos[0], easedU),
-          THREE.MathUtils.lerp(sceneSpec.startPos[1], sceneSpec.endPos[1], easedU),
-          THREE.MathUtils.lerp(sceneSpec.startPos[2], sceneSpec.endPos[2], easedU)
-        );
-        _tourLook.set(
-          THREE.MathUtils.lerp(sceneSpec.startTarget[0], sceneSpec.endTarget[0], easedU),
-          THREE.MathUtils.lerp(sceneSpec.startTarget[1], sceneSpec.endTarget[1], easedU),
-          THREE.MathUtils.lerp(sceneSpec.startTarget[2], sceneSpec.endTarget[2], easedU)
-        );
+        // Camera & Hero Walk / Elevator Choreography
+        if (sceneSpec.studentWalkPath && sceneSpec.studentWalkPath.length >= 2) {
+          avatar.group.visible = true;
+          const pts = sceneSpec.studentWalkPath;
+          const segCount = pts.length - 1;
+          const scaled = ease(localU) * segCount;
+          const segI = Math.min(segCount - 1, Math.floor(scaled));
+          const segF = scaled - segI;
+          const pA = pts[segI];
+          const pB = pts[segI + 1];
+          const sx = THREE.MathUtils.lerp(pA[0], pB[0], segF);
+          const sz = THREE.MathUtils.lerp(pA[2], pB[2], segF);
+          const sy = getWalkGroundHeight(campusArtifacts.spatial, sx, sz, pA[1]);
+          const dx = pB[0] - pA[0];
+          const dz = pB[2] - pA[2];
+          if (dx * dx + dz * dz > 1e-6) {
+            const targetYaw = Math.atan2(dx, dz);
+            if (isCutFrame) {
+              playerFacingYaw = targetYaw;
+            } else {
+              let diff = targetYaw - playerFacingYaw;
+              while (diff > Math.PI) diff -= Math.PI * 2;
+              while (diff < -Math.PI) diff += Math.PI * 2;
+              playerFacingYaw += diff * Math.min(1, dt * 10);
+            }
+          }
+          avatar.group.position.set(sx, sy, sz);
+          avatar.group.rotation.y = playerFacingYaw;
+          updatePlayerStudentActor(avatar, dt, 6.2, true, false);
+          trailerWalkActorPos = [sx, sy, sz];
 
-        // Snap on scene entry (when faded to black) then glide smoothly
-        if (trailerSceneLocalElapsed < 0.08) {
+          // GTA 3rd-Person Chase Camera closely trailing the sprinting late student
+          const [pWx, pWz] = siteToWorld(sx, sz);
+          const [fWx, fWz] = siteToWorld(
+            sx + Math.sin(playerFacingYaw),
+            sz + Math.cos(playerFacingYaw)
+          );
+          const fwDx = fWx - pWx;
+          const fwDz = fWz - pWz;
+          const fwLen = Math.max(0.001, Math.hypot(fwDx, fwDz));
+          const ux = fwDx / fwLen;
+          const uz = fwDz / fwLen;
+          const rx = -uz;
+          const rz = ux;
+          const chaseArm = THREE.MathUtils.lerp(3.4, 2.5, ease(localU));
+          _tourPos.set(
+            pWx - ux * chaseArm + rx * 0.52,
+            sy + 1.82,
+            pWz - uz * chaseArm + rz * 0.52
+          );
+          _tourLook.set(pWx + ux * 4.5, sy + 1.38, pWz + uz * 4.5);
+        } else if (sceneSpec.elevatorRide && rectElev) {
+          // Scene 3: Dramatic Rectorate Elevator Ride + Mid-Shaft Breakdown + 4F Escape
+          if (trailerElevStartIdx !== trailerSceneIdx) {
+            trailerElevStartIdx = trailerSceneIdx;
+            rectElev.currentFloor = sceneSpec.elevatorRide.fromFloor;
+            rectElev.targetFloor = sceneSpec.elevatorRide.toFloor;
+            rectElev.moving = true;
+            rectElev.doorHoldTimer = 0;
+            if (rectElev.doors[0]) rectElev.doors[0].openRatio = 1;
+            if (rectElev.doors[3]) rectElev.doors[3].openRatio = 0;
+          }
+
+          const fromY = rectElev.floorHeights[0]; // 1F = 0.9
+          const stallY = 6.2; // Between 2F & 3F
+          const toY = rectElev.floorHeights[3]; // 4F = 11.25
+          const inBreakdown = localU >= 0.44 && localU < 0.72;
+
+          if (localU < 0.16) {
+            rectElev.cabinY = fromY;
+          } else if (localU < 0.44) {
+            const p = ease((localU - 0.16) / 0.28);
+            rectElev.cabinY = THREE.MathUtils.lerp(fromY, stallY, p);
+          } else if (inBreakdown) {
+            rectElev.cabinY = stallY + Math.sin(elapsed * 42) * 0.038;
+          } else if (localU < 0.84) {
+            const p = ease((localU - 0.72) / 0.12);
+            rectElev.cabinY = THREE.MathUtils.lerp(stallY, toY, p);
+          } else {
+            rectElev.cabinY = toY;
+          }
+
+          rectElev.cabinGroup.position.y = rectElev.cabinY;
+          rectElev.moving = (localU >= 0.16 && localU < 0.44) || (localU >= 0.72 && localU < 0.84);
+
+          // Animate 1F close & 4F open doors
+          if (rectElev.doors[0]) {
+            const d0Ratio = localU < 0.15 ? 1 - localU / 0.15 : 0;
+            rectElev.doors[0].openRatio = THREE.MathUtils.clamp(d0Ratio, 0, 1);
+            rectElev.doors[0].leftLeaf.position.x =
+              rectElev.doors[0].closedLeftX - rectElev.doors[0].openRatio * 0.78;
+            rectElev.doors[0].rightLeaf.position.x =
+              rectElev.doors[0].closedRightX + rectElev.doors[0].openRatio * 0.78;
+            rectElev.doors[0].indicatorMat.color.setHex(
+              inBreakdown ? 0xef4444 : rectElev.moving ? 0xf59e0b : 0x10b981
+            );
+          }
+          if (rectElev.doors[3]) {
+            const d3Ratio = localU >= 0.80 ? THREE.MathUtils.clamp((localU - 0.80) / 0.1, 0, 1) : 0;
+            rectElev.doors[3].openRatio = d3Ratio;
+            rectElev.doors[3].leftLeaf.position.x =
+              rectElev.doors[3].closedLeftX - d3Ratio * 0.78;
+            rectElev.doors[3].rightLeaf.position.x =
+              rectElev.doors[3].closedRightX + d3Ratio * 0.78;
+            rectElev.doors[3].indicatorMat.color.setHex(
+              inBreakdown ? 0xef4444 : localU >= 0.84 ? 0x10b981 : 0xf59e0b
+            );
+          }
+
+          if (localU < 0.84) {
+            const shakeX = inBreakdown ? Math.sin(elapsed * 37) * 0.025 : 0;
+            const shakeY = inBreakdown ? Math.cos(elapsed * 45) * 0.02 : 0;
+            const [ewx, ewz] = siteToWorld(rectElev.siteX + 0.48 + shakeX, rectElev.cabinCenterZ - 0.48);
+            const [twx, twz] = siteToWorld(rectElev.siteX - 0.15, rectElev.doorSiteZ - 0.12);
+            _tourPos.set(ewx, rectElev.cabinY + 1.46 + shakeY, ewz);
+            _tourLook.set(twx, rectElev.cabinY + 1.38, twz);
+          } else {
+            const outP = ease((localU - 0.84) / 0.16);
+            const [c0x, c0z] = siteToWorld(-68.3, 12.2);
+            const [c1x, c1z] = siteToWorld(-68.5, 16.5);
+            const [t0x, t0z] = siteToWorld(-69.2, 13.8);
+            const [t1x, t1z] = siteToWorld(-73.6, 18.8);
+            _tourPos.set(
+              THREE.MathUtils.lerp(c0x, c1x, outP),
+              THREE.MathUtils.lerp(toY + 1.5, toY + 1.65, outP),
+              THREE.MathUtils.lerp(c0z, c1z, outP)
+            );
+            _tourLook.set(
+              THREE.MathUtils.lerp(t0x, t1x, outP),
+              toY + 1.25,
+              THREE.MathUtils.lerp(t0z, t1z, outP)
+            );
+          }
+        } else if (splitU !== undefined) {
+          // Two-beat montage inside a single scene (Scene 5: Technopark Drone -> Stadium Goal)
+          const beatU = inSecondBeat
+            ? ease(THREE.MathUtils.clamp((localU - splitU) / (1 - splitU), 0, 1))
+            : ease(THREE.MathUtils.clamp(localU / splitU, 0, 1));
+          const p0 = inSecondBeat ? (sceneSpec.secondaryStartPos ?? sceneSpec.startPos) : sceneSpec.startPos;
+          const p1 = inSecondBeat ? sceneSpec.endPos : (sceneSpec.midPos ?? sceneSpec.endPos);
+          const t0 = inSecondBeat ? (sceneSpec.secondaryStartTarget ?? sceneSpec.startTarget) : sceneSpec.startTarget;
+          const t1 = inSecondBeat ? sceneSpec.endTarget : (sceneSpec.midTarget ?? sceneSpec.endTarget);
+          _tourPos.set(
+            THREE.MathUtils.lerp(p0[0], p1[0], beatU),
+            THREE.MathUtils.lerp(p0[1], p1[1], beatU),
+            THREE.MathUtils.lerp(p0[2], p1[2], beatU)
+          );
+          _tourLook.set(
+            THREE.MathUtils.lerp(t0[0], t1[0], beatU),
+            THREE.MathUtils.lerp(t0[1], t1[1], beatU),
+            THREE.MathUtils.lerp(t0[2], t1[2], beatU)
+          );
+        } else if (sceneSpec.midPos && sceneSpec.midTarget) {
+          // Smooth 3-point quadratic Bezier curve (Scenes 2, 4, 6, 7)
+          const t = ease(localU);
+          const omt = 1 - t;
+          const w0 = omt * omt;
+          const w1 = 2 * omt * t;
+          const w2 = t * t;
+          _tourPos.set(
+            w0 * sceneSpec.startPos[0] + w1 * sceneSpec.midPos[0] + w2 * sceneSpec.endPos[0],
+            w0 * sceneSpec.startPos[1] + w1 * sceneSpec.midPos[1] + w2 * sceneSpec.endPos[1],
+            w0 * sceneSpec.startPos[2] + w1 * sceneSpec.midPos[2] + w2 * sceneSpec.endPos[2]
+          );
+          _tourLook.set(
+            w0 * sceneSpec.startTarget[0] + w1 * sceneSpec.midTarget[0] + w2 * sceneSpec.endTarget[0],
+            w0 * sceneSpec.startTarget[1] + w1 * sceneSpec.midTarget[1] + w2 * sceneSpec.endTarget[1],
+            w0 * sceneSpec.startTarget[2] + w1 * sceneSpec.midTarget[2] + w2 * sceneSpec.endTarget[2]
+          );
+        } else {
+          const t = ease(localU);
+          _tourPos.set(
+            THREE.MathUtils.lerp(sceneSpec.startPos[0], sceneSpec.endPos[0], t),
+            THREE.MathUtils.lerp(sceneSpec.startPos[1], sceneSpec.endPos[1], t),
+            THREE.MathUtils.lerp(sceneSpec.startPos[2], sceneSpec.endPos[2], t)
+          );
+          _tourLook.set(
+            THREE.MathUtils.lerp(sceneSpec.startTarget[0], sceneSpec.endTarget[0], t),
+            THREE.MathUtils.lerp(sceneSpec.startTarget[1], sceneSpec.endTarget[1], t),
+            THREE.MathUtils.lerp(sceneSpec.startTarget[2], sceneSpec.endTarget[2], t)
+          );
+        }
+
+        // Update 3D Story Cast Actors & Props for the active scene
+        campusArtifacts.storyCast.updateScene({
+          kind: sceneSpec.storyKind,
+          localU,
+          dt,
+          elapsed,
+          heroAvatar: avatar,
+          rectElevator: rectElev,
+        });
+
+        // Crisp GTA cut snap on scene/beat entry, silky damping within shot
+        if (isCutFrame || trailerSceneLocalElapsed < 0.06 || (sceneSpec.elevatorRide && localU < 0.84)) {
           camera.position.copy(_tourPos);
           controls.target.copy(_tourLook);
         } else {
-          camera.position.lerp(_tourPos, 1 - Math.exp(-8 * dt));
-          controls.target.lerp(_tourLook, 1 - Math.exp(-8 * dt));
+          camera.position.lerp(_tourPos, 1 - Math.exp(-9.5 * dt));
+          controls.target.lerp(_tourLook, 1 - Math.exp(-10.5 * dt));
         }
         controls.update();
 
-        // Fade-to-Black Curtain between scenes (0.45s fade in / 0.45s fade out, stays clear at end)
+        // Keep HTML fade curtain completely transparent so recorded/viewed 3D frame stays 100% clean
         if (trailerFadeDomRef.current?.current) {
-          const fadeDur = 0.45;
-          let fadeAlpha = 0;
-          if (trailerSceneLocalElapsed < fadeDur) {
-            fadeAlpha = 1 - trailerSceneLocalElapsed / fadeDur;
-          } else if (
-            trailerSceneIdx < CINEMA_TRAILER_SCENES.length - 1 &&
-            sceneSpec.durationSec - trailerSceneLocalElapsed < fadeDur
-          ) {
-            fadeAlpha =
-              1 - (sceneSpec.durationSec - trailerSceneLocalElapsed) / fadeDur;
-          }
-          trailerFadeDomRef.current.current.style.opacity = String(
-            THREE.MathUtils.clamp(fadeAlpha, 0, 1).toFixed(3)
-          );
+          trailerFadeDomRef.current.current.style.opacity = '0';
         }
 
         if (trailerElapsed >= TOTAL_TRAILER_SEC && !trailerCompletedEmitted) {
@@ -2325,6 +2549,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
 
       if (navModeRef.current !== 'walk' && tourModeRef.current !== 'trailer') {
         campusArtifacts.playerAvatar.group.visible = false;
+        campusArtifacts.storyCast.setActive(false);
       }
 
       const showBeacons = navModeRef.current === 'walk' && tourModeRef.current !== 'trailer';
@@ -2394,18 +2619,41 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       for (let icIdx = 0; icIdx < campusArtifacts.indoorCharacters.length; icIdx++) {
         campusArtifacts.indoorCharacters[icIdx].visible = !isNightEmpty;
       }
+      const hideGoalMatch =
+        trailerSceneActive &&
+        CINEMA_TRAILER_SCENES[trailerSceneIdx].storyKind === 'tech_drone_and_goal' &&
+        trailerLocalU >= 0.44;
       campusArtifacts.simulation.update(dt, elapsed, playerSx, playerSz, {
         isNight: isNightEmpty,
         isTwilightThin,
         isBreakMode: isBreakTime,
+        hideOutdoorFootball: hideGoalMatch,
       });
 
-      // 5B. Interactive Hinged Doors (Proximity + Manual [E] Toggle, 25m range check)
+      // 5B. Interactive Hinged Doors (Proximity + Trailer Entrance Opening + Manual [E] Toggle, 25m range check)
       let closestWalkDoor: DoorPlaqueInfo | null = null;
       let closestWalkDist = 3.2;
       const isWalking = navModeRef.current === 'walk';
+      const activeTrailerScene = trailerSceneActive
+        ? CINEMA_TRAILER_SCENES[trailerSceneIdx]
+        : null;
+      const trailerDoorSite =
+        activeTrailerScene && (trailerWalkActorPos || activeTrailerScene.openDoorsNear)
+          ? (trailerWalkActorPos ?? activeTrailerScene.openDoorsNear!)
+          : null;
+
       for (let dIdx = 0; dIdx < campusArtifacts.interactiveDoors.length; dIdx++) {
         const door = campusArtifacts.interactiveDoors[dIdx];
+        if (trailerDoorSite) {
+          const td = Math.hypot(door.siteX - trailerDoorSite[0], door.siteZ - trailerDoorSite[2]);
+          const wantOpenTr = td < 5.5 && Math.abs(door.siteY - trailerDoorSite[1]) < 2.2;
+          const targetAngTr = wantOpenTr ? door.openAngle : door.closedAngle;
+          if (Math.abs(door.currentAngle - targetAngTr) > 0.002) {
+            door.currentAngle = THREE.MathUtils.damp(door.currentAngle, targetAngTr, 9.0, dt);
+            door.hingeGroup.rotation.y = door.currentAngle;
+          }
+          continue;
+        }
         const dxD = door.siteX - playerSx;
         const dzD = door.siteZ - playerSz;
         const distSqD = dxD * dxD + dzD * dzD;
@@ -2456,6 +2704,13 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       let nearbyElevatorState: ElevatorHudState | null = null;
       for (let eIdx = 0; eIdx < campusArtifacts.elevators.length; eIdx++) {
         const elev = campusArtifacts.elevators[eIdx];
+        if (
+          trailerSceneActive &&
+          activeTrailerScene?.elevatorRide?.buildingId === elev.buildingId
+        ) {
+          // Handled inside Scene 3 elevator breakdown choreography
+          continue;
+        }
         if (elev.doorHoldTimer > 0) {
           elev.doorHoldTimer = Math.max(0, elev.doorHoldTimer - dt);
         }
@@ -2724,21 +2979,15 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         tourModeRef.current === 'trailer' &&
         trailerRecorderDomRef.current?.current?.isRecording()
       ) {
-        const recScene = CINEMA_TRAILER_SCENES[trailerSceneIdx];
-        const lU = THREE.MathUtils.clamp(
-          trailerSceneLocalElapsed / recScene.durationSec,
-          0,
-          1
-        );
         const totalProg = Math.min(1, trailerElapsed / TOTAL_TRAILER_SEC);
-        trailerRecorderDomRef.current.current.drawFrame(
-          renderer.domElement,
-          recScene,
-          lU,
-          trailerSceneIdx,
-          langRef.current,
-          totalProg
-        );
+        const curSc = CINEMA_TRAILER_SCENES[trailerSceneIdx];
+        const subText =
+          langRef.current === 'ru'
+            ? curSc.subtitleRu
+            : langRef.current === 'en'
+              ? curSc.subtitleEn
+              : curSc.subtitleTj;
+        trailerRecorderDomRef.current.current.drawFrame(renderer.domElement, subText);
         if (labelFrameCounter % 4 === 0) {
           onTrailerRecordProgressRef.current?.(Math.round(totalProg * 100));
         }
@@ -2773,7 +3022,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         setLabels(nextLabels);
       }
 
-      // 9. Throttled Real-Time GPS Telemetry, Live Route Progress & Mini-Map Sync
+      // 9. Throttled Real-Time GPS Telemetry, Live Route Progress & Dynamic Culling
       targetEmitCounter++;
       telemetryEmitCounter++;
       const isWalkModeTelemetry = navModeRef.current === 'walk';
@@ -2786,7 +3035,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       const refWorldX = refWPosX;
       const refWorldZ = refWPosZ;
 
-      if (labelFrameCounter % 4 === 0) {
+      if (trailerSceneActive || labelFrameCounter % 4 === 0) {
         const isWalkNow = navModeRef.current === 'walk';
         const cullRefX = refWPosX;
         const cullRefZ = refWPosZ;
@@ -2794,24 +3043,39 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           ? [playerSiteX, playerSiteZ]
           : worldToSite(cullRefX, cullRefZ);
 
-        // Tour / Trailer interior cutaway inspection override
+        // Tour / Trailer interior cutaway & X-Ray inspection override
         let inspectBuildingId: string | null = null;
         let inspectFloor: number | null = null;
+        let keepFullExterior = false;
         if (tourModeRef.current === 'vip') {
           const vipStop = VIP_TOUR_STOPS[Math.max(0, lastEmittedStopIdx)] ?? VIP_TOUR_STOPS[0];
           inspectBuildingId = vipStop.inspectBuildingId ?? null;
           inspectFloor = vipStop.inspectFloor ?? null;
-        } else if (tourModeRef.current === 'trailer') {
+        } else if (trailerSceneActive) {
           const trScene = CINEMA_TRAILER_SCENES[trailerSceneIdx];
-          inspectBuildingId = trScene?.inspectBuildingId ?? null;
-          inspectFloor = trScene?.inspectFloor ?? null;
+          const inBeat2 =
+            trScene.splitAtU !== undefined && trailerLocalU >= trScene.splitAtU;
+          inspectBuildingId = inBeat2
+            ? (trScene.secondaryInspectBuildingId ?? trScene.inspectBuildingId ?? null)
+            : (trScene.inspectBuildingId ?? null);
+          inspectFloor = inBeat2
+            ? (trScene.secondaryInspectFloor ?? trScene.inspectFloor ?? null)
+            : (trScene.inspectFloor ?? null);
+          keepFullExterior = Boolean(trScene.keepFullExterior);
         }
 
-        const nextInspectKey = inspectBuildingId ? `${inspectBuildingId}:${inspectFloor ?? 1}` : '';
+        const effectiveXrayNow = trailerSceneActive ? trailerEffectiveXray : xrayRef.current;
+        campusArtifacts.setXrayMode(effectiveXrayNow);
+
+        const nextInspectKey = `${inspectBuildingId ?? ''}:${inspectFloor ?? ''}:${keepFullExterior ? 1 : 0}:${effectiveXrayNow ? 1 : 0}`;
         if (nextInspectKey !== activeInspectKey) {
           activeInspectKey = nextInspectKey;
-          if (inspectFloor) {
+          if (effectiveXrayNow) {
+            campusArtifacts.setFloorCutaway('all', false);
+          } else if (inspectFloor && !keepFullExterior) {
             campusArtifacts.setFloorCutaway(inspectFloor as FloorSelection, true);
+          } else if (trailerSceneActive) {
+            campusArtifacts.setFloorCutaway('all', false);
           } else {
             campusArtifacts.setFloorCutaway(selectedFloorRef.current, cutawayRef.current);
           }
@@ -2822,14 +3086,29 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           : inspectBuildingId
             ? { buildingId: inspectBuildingId, floor: inspectFloor ?? 1 }
             : null;
+        const effectiveSelFloor: FloorSelection = effectiveXrayNow
+          ? 'all'
+          : inspectFloor && !keepFullExterior
+            ? (inspectFloor as FloorSelection)
+            : trailerSceneActive
+              ? 'all'
+              : selectedFloorRef.current;
+        const effectiveCutaway = effectiveXrayNow
+          ? false
+          : inspectFloor && !keepFullExterior
+            ? true
+            : trailerSceneActive
+              ? false
+              : cutawayRef.current;
+
         campusArtifacts.updateDynamicCulling(
           cSx,
           cSz,
           insideCulling?.buildingId ?? null,
           insideCulling?.floor ?? null,
-          inspectFloor ? (inspectFloor as FloorSelection) : selectedFloorRef.current,
-          inspectFloor ? true : cutawayRef.current,
-          xrayRef.current,
+          effectiveSelFloor,
+          effectiveCutaway,
+          effectiveXrayNow,
           isWalkNow || Boolean(inspectBuildingId)
         );
       }

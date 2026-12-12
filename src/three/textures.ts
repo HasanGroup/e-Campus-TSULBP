@@ -1705,12 +1705,12 @@ export function createConferenceScreenTexture(
   ctx.fillText('ДДҲБСТ', 512, 140);
 
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 42px "Plus Jakarta Sans", Arial, sans-serif';
-  ctx.fillText('КОНФЕРЕНЦИЯ ДДҲБСТ · ТГУПБП', 512, 232);
+  ctx.font = '800 38px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText('КОНФЕРЕНЦИЯ И ЧЕМПИОНАТ ДДҲБСТ', 512, 232);
 
   ctx.fillStyle = '#38bdf8';
-  ctx.font = '700 28px "Plus Jakarta Sans", Arial, sans-serif';
-  ctx.fillText('INNOVATION & AI · ЦИФРОВОЙ КАМПУС 2026', 512, 282);
+  ctx.font = '700 26px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText('НАУКА · ИННОВАЦИИ · СПОРТ · 2026', 512, 282);
 
   // Presentation slides grid at bottom
   const cards = [

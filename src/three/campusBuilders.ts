@@ -40,6 +40,10 @@ import {
   buildPlayerStudentActor,
 } from './gtaActors';
 import {
+  type CampusStoryCastRuntime,
+  buildCampusStoryCast,
+} from './storyCast';
+import {
   TextureRegistry,
   createArchitecturalBaseTexture,
   createAsphaltPbrTextures,
@@ -116,6 +120,7 @@ export interface CampusBuildArtifacts {
   elevators: ElevatorShaftRuntime[];
   indoorCharacters: THREE.Group[];
   playerAvatar: PlayerStudentActor;
+  storyCast: CampusStoryCastRuntime;
   doorBeacons: DoorBeaconActor[];
   simulation: CampusSimulationRuntime;
   xrayGroup: THREE.Group;
@@ -4725,6 +4730,16 @@ export function buildCampusArchitecture(
     trackGeo,
     trackMat
   );
+  const rectElevRuntime = multiStory.elevators.find(
+    (e) => e.buildingId === 'rectorate'
+  );
+  const storyCast = buildCampusStoryCast(
+    campusSiteGroup,
+    playerAvatar,
+    rectElevRuntime,
+    trackGeo,
+    trackMat
+  );
   const doorBeacons = buildDoorEntryBeacons(
     campusSiteGroup,
     trackGeo,
@@ -4765,6 +4780,7 @@ export function buildCampusArchitecture(
     elevators: multiStory.elevators,
     indoorCharacters: multiStory.indoorCharacters,
     playerAvatar,
+    storyCast,
     doorBeacons,
     simulation,
     xrayGroup,

@@ -11,6 +11,7 @@ export interface CampusSimulationRuntime {
       isNight: boolean;
       isTwilightThin: boolean;
       isBreakMode: boolean;
+      hideOutdoorFootball?: boolean;
     }
   ) => void;
 }
@@ -689,7 +690,12 @@ export function buildCampusSimulation(
     elapsed: number,
     camSx: number,
     camSz: number,
-    opts: { isNight: boolean; isTwilightThin: boolean; isBreakMode: boolean }
+    opts: {
+      isNight: boolean;
+      isTwilightThin: boolean;
+      isBreakMode: boolean;
+      hideOutdoorFootball?: boolean;
+    }
   ) => {
     const showDayCampus = !opts.isNight;
     const showBreakSocial = !opts.isNight && !opts.isTwilightThin && opts.isBreakMode;
@@ -752,7 +758,8 @@ export function buildCampusSimulation(
     // 2. Update Outdoor Stadium & Indoor Sports Hall Mini-Football Matches
     for (let mIdx = 0; mIdx < matches.length; mIdx++) {
       const m = matches[mIdx];
-      const matchVisible = !opts.isNight;
+      const matchVisible =
+        !opts.isNight && !(opts.hideOutdoorFootball && !m.isLocalCoords);
       if (m.ball.visible !== matchVisible) {
         m.ball.visible = matchVisible;
         for (let p = 0; p < m.players.length; p++) {

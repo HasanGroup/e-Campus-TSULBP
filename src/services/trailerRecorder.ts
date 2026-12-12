@@ -1,15 +1,11 @@
-import type { CinemaTrailerScene } from '../data/campusExecutiveData';
-import type { AppLanguage, TrailerAspect } from '../types/campus';
+import type { TrailerAspect } from '../types/campus';
 import { campusAudio } from './campusAudio';
-import { drawQrCodeOnCanvas } from '../utils/miniQr';
 
 export interface TrailerRecordResult {
   url: string;
   ext: 'mp4' | 'webm';
   mimeType: string;
 }
-
-const PORTAL_QR_URL = 'https://hasangroup.github.io/e-Campus-TSULBP';
 
 function pickSupportedMimeType(): { mimeType: string; ext: 'mp4' | 'webm' } {
   if (typeof MediaRecorder === 'undefined') {
@@ -30,30 +26,10 @@ function pickSupportedMimeType(): { mimeType: string; ext: 'mp4' | 'webm' } {
   return { mimeType: '', ext: 'webm' };
 }
 
-function wrapLines(
-  ctx: CanvasRenderingContext2D,
-  text: string,
-  maxWidth: number
-): string[] {
-  const words = text.split(' ');
-  const lines: string[] = [];
-  let line = '';
-  for (const w of words) {
-    const test = line ? `${line} ${w}` : w;
-    if (ctx.measureText(test).width <= maxWidth) {
-      line = test;
-    } else {
-      if (line) lines.push(line);
-      line = w;
-    }
-  }
-  if (line) lines.push(line);
-  return lines;
-}
-
 /**
- * Browser-side zero-backend composited trailer exporter (3D WebGL + GTA overlays + Web Audio beat)
- * using Canvas captureStream(30) + MediaRecorder, supporting 9:16 Stories/Reels & 16:9 YouTube.
+ * Browser-side clean full-bleed 3D trailer exporter (3D WebGL + Web Audio soundtrack)
+ * using Canvas captureStream + MediaRecorder, supporting 9:16 Reels/Stories & 16:9 widescreen
+ * with zero overlaid text, letterbox bars, or watermarks in the recorded frame.
  */
 export class TrailerVideoRecorder {
   private canvas: HTMLCanvasElement | null = null;
@@ -62,6 +38,7 @@ export class TrailerVideoRecorder {
   private chunks: Blob[] = [];
   private active = false;
   private aspect: TrailerAspect = '9:16';
+  private withSubtitles = true;
   private ext: 'mp4' | 'webm' = 'webm';
   private mimeType = 'video/webm';
   private activeStream: MediaStream | null = null;
@@ -79,6 +56,7 @@ export class TrailerVideoRecorder {
 
   public startRecording(opts: {
     aspect: TrailerAspect;
+    withSubtitles: boolean;
     onFinished: (res: TrailerRecordResult) => void;
     onError: (msg: string) => void;
   }): boolean {
@@ -89,6 +67,7 @@ export class TrailerVideoRecorder {
     }
 
     this.aspect = opts.aspect;
+    this.withSubtitles = opts.withSubtitles;
     this.onFinishedCb = opts.onFinished;
     this.onErrorCb = opts.onError;
     this.chunks = [];
@@ -105,13 +84,13 @@ export class TrailerVideoRecorder {
       opts.onError('2D canvas initialization failed');
       return false;
     }
-    ctx.fillStyle = '#030712';
+    ctx.fillStyle = '#020617';
     ctx.fillRect(0, 0, w, h);
 
     this.canvas = canvas;
     this.ctx = ctx;
 
-    const videoStream = canvas.captureStream(30);
+    const videoStream = canvas.captureStream(60);
     const audioStream = campusAudio.getRecordStream();
     const tracks: MediaStreamTrack[] = [...videoStream.getVideoTracks()];
     if (audioStream) {
@@ -130,7 +109,7 @@ export class TrailerVideoRecorder {
       const rec = chosen.mimeType
         ? new MediaRecorder(combined, {
             mimeType: chosen.mimeType,
-            videoBitsPerSecond: 4_500_000,
+            videoBitsPerSecond: 6_500_000,
           })
         : new MediaRecorder(combined);
 
@@ -160,11 +139,11 @@ export class TrailerVideoRecorder {
         const url = URL.createObjectURL(blob);
         this.lastUrl = url;
 
-        // Auto-download ready file for Stories/Reels or YouTube/Telegram
         const a = document.createElement('a');
         a.href = url;
-        a.download = `tsulbp-campus-trailer-${
-          this.aspect === '9:16' ? 'stories-9x16' : '16x9'
+        const modeTag = this.withSubtitles ? 'reels' : 'clean';
+        a.download = `tsulbp-student-day-${modeTag}-${
+          this.aspect === '9:16' ? '9x16' : '16x9'
         }.${ext}`;
         document.body.appendChild(a);
         a.click();
@@ -200,14 +179,11 @@ export class TrailerVideoRecorder {
     this.recorder = null;
   }
 
-  public drawFrame(
-    webglCanvas: HTMLCanvasElement,
-    scene: CinemaTrailerScene,
-    localU: number,
-    sceneIdx: number,
-    lang: AppLanguage,
-    totalProgress: number
-  ): void {
+  /**
+   * Copies center-cropped WebGL canvas frame edge-to-edge.
+   * Draws Reels cinema subtitles ONLY when `withSubtitles` was chosen; otherwise 100% clean 3D frame.
+   */
+  public drawFrame(webglCanvas: HTMLCanvasElement, subtitleText?: string): void {
     if (!this.active || !this.ctx || !this.canvas) return;
     const ctx = this.ctx;
     const w = this.canvas.width;
@@ -216,12 +192,8 @@ export class TrailerVideoRecorder {
     const srcH = webglCanvas.height;
     if (srcW === 0 || srcH === 0) return;
 
-    const barH = Math.round(h * (this.aspect === '9:16' ? 0.11 : 0.1));
-    const viewH = h - barH * 2;
-
-    // 1. Draw WebGL scene center-cropped (object-cover) inside active frame band
     const srcAspect = srcW / srcH;
-    const dstAspect = w / viewH;
+    const dstAspect = w / h;
     let sx = 0;
     let sy = 0;
     let sw = srcW;
@@ -234,132 +206,75 @@ export class TrailerVideoRecorder {
       sy = Math.round((srcH - sh) * 0.5);
     }
 
-    ctx.fillStyle = '#020617';
-    ctx.fillRect(0, 0, w, h);
-    ctx.drawImage(webglCanvas, sx, sy, sw, sh, 0, barH, w, viewH);
+    ctx.drawImage(webglCanvas, sx, sy, sw, sh, 0, 0, w, h);
 
-    // Subtle bottom cinema vignette for crisp headline contrast
-    const grad = ctx.createLinearGradient(0, h - barH - 220, 0, h - barH);
-    grad.addColorStop(0, 'rgba(2, 6, 23, 0)');
-    grad.addColorStop(1, 'rgba(2, 6, 23, 0.88)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, h - barH - 220, w, 220);
-
-    // 2. Rockstar / GTA transition flash & blackout curtain
-    if (localU < 0.08) {
-      const alpha = 1 - localU / 0.08;
-      ctx.fillStyle = `rgba(2, 6, 23, ${alpha.toFixed(3)})`;
-      ctx.fillRect(0, barH, w, viewH);
-    } else if (sceneIdx < 3 && localU > 0.92) {
-      const alpha = (localU - 0.92) / 0.08;
-      ctx.fillStyle = `rgba(2, 6, 23, ${alpha.toFixed(3)})`;
-      ctx.fillRect(0, barH, w, viewH);
+    if (this.withSubtitles && subtitleText) {
+      this.drawReelsSubtitleCard(ctx, w, h, subtitleText);
     }
+  }
 
-    // 3. Cinema Letterbox Bars
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(0, 0, w, barH);
-    ctx.fillRect(0, h - barH, w, barH);
+  private drawReelsSubtitleCard(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    text: string
+  ): void {
+    const isVertical = h > w;
+    const fontSize = isVertical ? 28 : 30;
+    const lineHeight = Math.round(fontSize * 1.32);
+    const maxTextWidth = Math.round(w * (isVertical ? 0.82 : 0.72));
 
-    // 4. Top Cinema Branding Pill inside Letterbox
-    ctx.fillStyle = '#f59e0b';
-    ctx.font = `700 ${this.aspect === '9:16' ? 20 : 18}px Inter, system-ui, sans-serif`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText('TSULBP • ДДҲБСТ', 32, Math.round(barH * 0.5));
-
-    ctx.fillStyle = '#94a3b8';
-    ctx.font = `600 ${this.aspect === '9:16' ? 17 : 15}px ui-monospace, monospace`;
-    ctx.textAlign = 'right';
-    ctx.fillText('CAM #0' + (sceneIdx + 1) + ' • 3D DIGITAL TWIN', w - 32, Math.round(barH * 0.5));
-
-    // 5. Frame 4 Finale Scannable QR Card
-    if (scene.showQrFinale && localU > 0.14) {
-      const cardOpacity = Math.min(1, (localU - 0.14) / 0.25);
-      ctx.save();
-      ctx.globalAlpha = cardOpacity;
-      const qrSize = this.aspect === '9:16' ? 210 : 165;
-      const pad = 20;
-      const cardW = qrSize + pad * 2;
-      const cardH = qrSize + pad * 2 + 52;
-      const cardX = Math.round((w - cardW) * 0.5);
-      const cardY = this.aspect === '9:16' ? barH + 56 : barH + 34;
-
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.97)';
-      ctx.beginPath();
-      ctx.roundRect(cardX, cardY, cardW, cardH, 18);
-      ctx.fill();
-
-      drawQrCodeOnCanvas(ctx, PORTAL_QR_URL, cardX + pad, cardY + pad, qrSize);
-
-      ctx.fillStyle = '#0f172a';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'top';
-      ctx.font = `800 ${this.aspect === '9:16' ? 16 : 14}px Inter, system-ui, sans-serif`;
-      ctx.fillText(
-        lang === 'ru'
-          ? 'ОТКРОЙ КАМПУС В СМАРТФОНЕ'
-          : lang === 'en'
-            ? 'OPEN IN YOUR PHONE'
-            : 'КАМПУСРО ДАР ТЕЛЕФОН КУШОЕД',
-        w * 0.5,
-        cardY + pad + qrSize + 8
-      );
-      ctx.fillStyle = '#0369a1';
-      ctx.font = `600 12px ui-monospace, monospace`;
-      ctx.fillText('hasangroup.github.io/e-Campus-TSULBP', w * 0.5, cardY + pad + qrSize + 30);
-      ctx.restore();
-    }
-
-    // 6. Bold Rockstar / GTA Uppercase Headline + Subline
-    const headline =
-      lang === 'ru'
-        ? scene.headlineRu
-        : lang === 'en'
-          ? scene.headlineEn
-          : scene.headlineTj;
-    const subline =
-      lang === 'ru'
-        ? scene.sublineRu
-        : lang === 'en'
-          ? scene.sublineEn
-          : scene.sublineTj;
-
-    const headFontPx = this.aspect === '9:16' ? 40 : 44;
-    const subFontPx = this.aspect === '9:16' ? 22 : 21;
+    ctx.save();
+    ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
     ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
+    ctx.textBaseline = 'middle';
 
-    ctx.font = `800 ${headFontPx}px Inter, system-ui, sans-serif`;
-    const hLines = wrapLines(ctx, headline.toUpperCase(), w - 80);
-    ctx.font = `500 ${subFontPx}px Inter, system-ui, sans-serif`;
-    const sLines = wrapLines(ctx, subline, w - 96);
+    // Word-wrap cleanly for 9:16 & 16:9 margins
+    const words = text.split(' ');
+    const lines: string[] = [];
+    let cur = '';
+    for (const word of words) {
+      const test = cur ? `${cur} ${word}` : word;
+      if (ctx.measureText(test).width > maxTextWidth && cur) {
+        lines.push(cur);
+        cur = word;
+      } else {
+        cur = test;
+      }
+    }
+    if (cur) lines.push(cur);
 
-    const subBlockH = sLines.length * (subFontPx + 6);
-    const headBaseY = h - barH - 28 - subBlockH;
+    let maxMeasured = 0;
+    for (const ln of lines) {
+      const m = ctx.measureText(ln).width;
+      if (m > maxMeasured) maxMeasured = m;
+    }
 
-    ctx.font = `800 ${headFontPx}px Inter, system-ui, sans-serif`;
-    ctx.fillStyle = '#ffffff';
-    ctx.shadowColor = 'rgba(0,0,0,0.92)';
-    ctx.shadowBlur = 12;
-    hLines.forEach((ln, i) => {
-      const yPos = headBaseY - (hLines.length - 1 - i) * (headFontPx + 6);
-      ctx.fillText(ln, w * 0.5, yPos);
-    });
+    const padX = 28;
+    const padY = 18;
+    const boxW = Math.min(w - 40, maxMeasured + padX * 2);
+    const boxH = lines.length * lineHeight + padY * 2;
+    const bottomSafe = isVertical ? Math.round(h * 0.14) : Math.round(h * 0.08);
+    const bx = Math.round((w - boxW) * 0.5);
+    const by = h - bottomSafe - boxH;
+    const rad = 18;
 
-    ctx.font = `500 ${subFontPx}px Inter, system-ui, sans-serif`;
-    ctx.fillStyle = '#fde68a';
-    sLines.forEach((ln, i) => {
-      const yPos = h - barH - 22 - (sLines.length - 1 - i) * (subFontPx + 6);
-      ctx.fillText(ln, w * 0.5, yPos);
-    });
-    ctx.shadowBlur = 0;
+    // Rounded dark cinema backing + warm amber border
+    ctx.fillStyle = 'rgba(8, 13, 26, 0.84)';
+    ctx.beginPath();
+    ctx.roundRect(bx, by, boxW, boxH, rad);
+    ctx.fill();
 
-    // 7. Sleek Bottom Amber Progress Track
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
-    ctx.fillRect(0, h - 5, w, 5);
-    ctx.fillStyle = '#f59e0b';
-    ctx.fillRect(0, h - 5, Math.round(w * Math.max(0, Math.min(1, totalProgress))), 5);
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.72)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    ctx.fillStyle = '#f8fafc';
+    const startY = by + padY + lineHeight * 0.5;
+    for (let i = 0; i < lines.length; i++) {
+      ctx.fillText(lines[i], w * 0.5, startY + i * lineHeight);
+    }
+    ctx.restore();
   }
 
   private cleanupStreams(): void {

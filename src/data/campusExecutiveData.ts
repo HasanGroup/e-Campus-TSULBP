@@ -109,97 +109,222 @@ export const VIP_TOUR_STOPS: VipTourStop[] = [
   },
 ];
 
+export type StoryBeatKind =
+  | 'sprint_late'
+  | 'dean_encounter'
+  | 'elevator_breakdown'
+  | 'pc_battle_4f'
+  | 'tech_drone_and_goal'
+  | 'award_ceremony_6f'
+  | 'drone_fpv_finale';
+
 export interface CinemaTrailerScene {
   id: string;
   sceneNum: number;
   durationSec: number;
-  headlineRu: string;
-  headlineTj: string;
-  headlineEn: string;
-  sublineRu: string;
-  sublineTj: string;
-  sublineEn: string;
+  storyKind: StoryBeatKind;
+  labelRu: string;
+  labelTj: string;
+  labelEn: string;
+  subtitleRu: string;
+  subtitleTj: string;
+  subtitleEn: string;
   startPos: [number, number, number];
+  midPos?: [number, number, number];
   endPos: [number, number, number];
   startTarget: [number, number, number];
+  midTarget?: [number, number, number];
   endTarget: [number, number, number];
   timeOfDay: number;
   inspectBuildingId?: string;
   inspectFloor?: number;
-  followStudent?: boolean;
-  showPlayerHero?: boolean;
-  showQrFinale?: boolean;
+  keepFullExterior?: boolean;
+  /** Split normalized scene progress [0..1] for crisp 2-beat montage inside one scene */
+  splitAtU?: number;
+  secondaryStartPos?: [number, number, number];
+  secondaryStartTarget?: [number, number, number];
+  secondaryInspectBuildingId?: string;
+  secondaryInspectFloor?: number;
+  /** Activate holographic 3D X-Ray blueprint cutaway during normalized scene window */
+  xrayWindow?: [number, number];
+  /** Animate glass elevator ride during the scene */
+  elevatorRide?: {
+    buildingId: string;
+    fromFloor: number;
+    toFloor: number;
+  };
+  /** Automatically swing open interactive entrance doors near this site-local point */
+  openDoorsNear?: [number, number, number];
+  /** Site-local waypoints for the 3P GTA student hero walk/sprint */
+  studentWalkPath?: Array<[number, number, number]>;
 }
 
+/**
+ * 40-Second 7-Scene GTA / Bully-Style Humorous Student Day Reels Story (5+6+5+6+6+6+6 = 40s)
+ */
 export const CINEMA_TRAILER_SCENES: CinemaTrailerScene[] = [
   {
-    id: 'scene_1_sun_dome',
+    id: 'story_1_late_sprint',
     sceneNum: 1,
-    durationSec: 6.25,
-    headlineRu: 'HASAN GROUP ПРЕДСТАВЛЯЕТ...',
-    headlineTj: 'HASAN GROUP ПЕШНИҲОД МЕКУНАД...',
-    headlineEn: 'HASAN GROUP PRESENTS...',
-    sublineRu: 'ПЕРВЫЙ 3D-КАМПУС ДДҲБСТ (ТГУПБП)',
-    sublineTj: 'АВВАЛИН 3D-ШАҲРАКИ ДДҲБСТ (ТГУПБП)',
-    sublineEn: 'THE FIRST 3D DIGITAL CAMPUS OF TSULBP',
-    startPos: siteVecToWorld(-18, 46, 118),
-    endPos: siteVecToWorld(-56, 17, 56),
-    startTarget: siteVecToWorld(-84, 15, 22),
-    endTarget: siteVecToWorld(-86, 13.5, 20),
-    timeOfDay: 16.9,
+    durationSec: 5,
+    storyKind: 'sprint_late',
+    labelRu: 'Сцена 1 · Опоздание на первую пару',
+    labelTj: 'Саҳнаи 1 · Дермонӣ ба дарси якум',
+    labelEn: 'Scene 1 · Late for 1st Lecture',
+    subtitleRu: 'Когда проспал первую пару, а сегодня зачёт... 🏃‍♂️💨',
+    subtitleTj: 'Вақте ба дарси якум дер мондӣ, имрӯз бошад санҷиш... 🏃‍♂️💨',
+    subtitleEn: 'When you overslept 1st period and today is exam day... 🏃‍♂️💨',
+    startPos: siteVecToWorld(-44, 2.4, 52),
+    endPos: siteVecToWorld(-66, 2.4, 26),
+    startTarget: siteVecToWorld(-56, 1.5, 42),
+    endTarget: siteVecToWorld(-68, 1.5, 21),
+    timeOfDay: 8.4,
+    inspectBuildingId: 'rectorate',
+    inspectFloor: 1,
+    keepFullExterior: true,
+    openDoorsNear: [-65.5, 0.9, 28.8],
+    studentWalkPath: [
+      [-48.0, 0.08, 52.0],
+      [-55.5, 0.08, 41.5],
+      [-65.5, 0.9, 32.0],
+      [-65.5, 0.9, 28.8],
+      [-64.8, 0.9, 25.0],
+      [-67.6, 0.9, 21.6],
+    ],
   },
   {
-    id: 'scene_2_student_climb',
+    id: 'story_2_dean_assignment',
     sceneNum: 2,
-    durationSec: 6.25,
-    headlineRu: '7 ЭТАЖЕЙ · АУДИТОРИИ · КОМПЬЮТЕРНЫЕ КЛАССЫ · КОНФЕРЕНЦ-ЗАЛ',
-    headlineTj: '7 ОШЁНА · СИНФХОНАҲО · СИНФҲОИ КОМПЮТЕРӢ · ТОЛОРИ КОНФРОНС',
-    headlineEn: '7 FLOORS · LECTURE HALLS · IT COMPUTER LABS · CONFERENCE HALL',
-    sublineRu: 'От парадного входа с рюкзаком — на 4-й IT-этаж и 6-й этаж Актового зала',
-    sublineTj: 'Аз даромадгоҳи асосӣ — ба ошёнаи 4 (IT) ва толори конфронси ошёнаи 6',
-    sublineEn: 'Follow the student through Rectorate lobby up to 4F IT Labs & 6F Auditorium',
-    startPos: siteVecToWorld(-58, 4.2, 20.4),
-    endPos: siteVecToWorld(-89, 20.6, 19.2),
-    startTarget: siteVecToWorld(-74, 2.2, 20.0),
-    endTarget: siteVecToWorld(-106, 19.6, 20.0),
-    timeOfDay: 11.2,
+    durationSec: 6,
+    storyKind: 'dean_encounter',
+    labelRu: 'Сцена 2 · Встреча с деканом и замдекана',
+    labelTj: 'Саҳнаи 2 · Вохӯрӣ бо декан ва муовин',
+    labelEn: 'Scene 2 · Caught by Dean & Vice-Dean',
+    subtitleRu: 'Декан и замдекана на месте: «Опоздал? Вот тебе первое задание!» 📚😅',
+    subtitleTj: 'Декан ва муовин дар ҷоянд: «Дер мондӣ? Ана супориши якум!» 📚😅',
+    subtitleEn: 'Dean & Vice-Dean waiting: "Late again? Carry these files!" 📚😅',
+    startPos: siteVecToWorld(-64.2, 2.35, 22.8),
+    midPos: siteVecToWorld(-69.8, 2.25, 22.2),
+    endPos: siteVecToWorld(-66.6, 2.35, 16.4),
+    startTarget: siteVecToWorld(-67.8, 1.65, 19.6),
+    midTarget: siteVecToWorld(-67.2, 1.62, 19.3),
+    endTarget: siteVecToWorld(-68.6, 1.68, 15.2),
+    timeOfDay: 9.1,
+    inspectBuildingId: 'rectorate',
+    inspectFloor: 1,
+    keepFullExterior: true,
+  },
+  {
+    id: 'story_3_elevator_breakdown',
+    sceneNum: 3,
+    durationSec: 5,
+    storyKind: 'elevator_breakdown',
+    labelRu: 'Сцена 3 · Экшн-поломка лифта',
+    labelTj: 'Саҳнаи 3 · Корношоямии лифт',
+    labelEn: 'Scene 3 · Dramatic Elevator Breakdown',
+    subtitleRu: 'Даже лифт сегодня против меня... ⚡🛗',
+    subtitleTj: 'Имрӯз ҳатто лифт ҳам зидди ман аст... ⚡🛗',
+    subtitleEn: 'Even the elevator is against me today... ⚡🛗',
+    startPos: siteVecToWorld(-68.25, 2.38, 12.18),
+    endPos: siteVecToWorld(-68.5, 12.75, 16.4),
+    startTarget: siteVecToWorld(-68.85, 2.22, 13.62),
+    endTarget: siteVecToWorld(-74.0, 12.4, 17.5),
+    timeOfDay: 10.2,
+    inspectBuildingId: 'rectorate',
+    inspectFloor: 4,
+    keepFullExterior: true,
+    elevatorRide: {
+      buildingId: 'rectorate',
+      fromFloor: 1,
+      toFloor: 4,
+    },
+  },
+  {
+    id: 'story_4_pc_battle_4f',
+    sceneNum: 4,
+    durationSec: 6,
+    storyKind: 'pc_battle_4f',
+    labelRu: 'Сцена 4 · Битва за комп на 4-м этаже',
+    labelTj: 'Саҳнаи 4 · Рақобат барои компютери охирин',
+    labelEn: 'Scene 4 · Battle for Last 4F Lab PC',
+    subtitleRu: 'Битва за лучший комп на 4-м этаже (пока препод не видит) 💻😂',
+    subtitleTj: 'Мубориза барои беҳтарин компютер дар ошёнаи 4 (то устод набинад) 💻😂',
+    subtitleEn: 'Battle for the best 4F lab PC while the lecturer turns away 💻😂',
+    startPos: siteVecToWorld(-81.8, 13.45, 18.8),
+    midPos: siteVecToWorld(-88.8, 13.3, 18.9),
+    endPos: siteVecToWorld(-82.4, 13.45, 15.8),
+    startTarget: siteVecToWorld(-86.5, 12.25, 16.2),
+    midTarget: siteVecToWorld(-86.8, 12.35, 14.0),
+    endTarget: siteVecToWorld(-87.2, 12.45, 14.8),
+    timeOfDay: 11.6,
+    inspectBuildingId: 'rectorate',
+    inspectFloor: 4,
+  },
+  {
+    id: 'story_5_technopark_goal',
+    sceneNum: 5,
+    durationSec: 6,
+    storyKind: 'tech_drone_and_goal',
+    labelRu: 'Сцена 5 · Дрон Технопарка и гол на стадионе',
+    labelTj: 'Саҳнаи 5 · Дрони Технопарк ва голи ғолибият',
+    labelEn: 'Scene 5 · Technopark Drone & Winning Goal',
+    subtitleRu: 'От кода в Технопарке до победного гола на чемпионате! ⚽🏆',
+    subtitleTj: 'Аз код дар Технопарк то голи ғолибият дар чемпионат! ⚽🏆',
+    subtitleEn: 'From Technopark robotics to scoring the championship winner! ⚽🏆',
+    // Beat 5A: Technopark 3D printer & mini drone liftoff -> Beat 5B: Stadium Championship Goal
+    startPos: siteVecToWorld(48.8, 2.25, 20.6),
+    midPos: siteVecToWorld(47.2, 5.2, 26.8),
+    endPos: siteVecToWorld(-4.2, 1.55, -23.6),
+    startTarget: siteVecToWorld(54.8, 1.78, 18.4),
+    midTarget: siteVecToWorld(52.5, 2.6, 18.2),
+    endTarget: siteVecToWorld(2.0, -0.3, -17.5),
+    secondaryStartPos: siteVecToWorld(7.8, 1.65, -7.2),
+    secondaryStartTarget: siteVecToWorld(2.0, -0.4, -14.5),
+    timeOfDay: 15.6,
+    splitAtU: 0.44,
+    inspectBuildingId: 'east_rotunda_hall',
+    inspectFloor: 1,
+    openDoorsNear: [46, 0.65, 24.3],
+  },
+  {
+    id: 'story_6_award_ceremony',
+    sceneNum: 6,
+    durationSec: 6,
+    storyKind: 'award_ceremony_6f',
+    labelRu: 'Сцена 6 · Кубок на 6-м этаже',
+    labelTj: 'Саҳнаи 6 · Супоридани ҷом дар ошёнаи 6',
+    labelEn: 'Scene 6 · Grand Hall Trophy Ceremony',
+    subtitleRu: 'Утром объяснительная в деканате — вечером кубок на 6-м этаже! 🎓✨',
+    subtitleTj: 'Саҳар баённома дар деканат — бегоҳ ҷом дар ошёнаи 6! 🎓✨',
+    subtitleEn: 'Morning warning in the Dean’s office — evening trophy on Floor 6! 🎓✨',
+    startPos: siteVecToWorld(-98.0, 20.65, 22.8),
+    midPos: siteVecToWorld(-102.2, 20.4, 20.4),
+    endPos: siteVecToWorld(-100.8, 20.85, 17.6),
+    startTarget: siteVecToWorld(-108.5, 19.75, 20.0),
+    midTarget: siteVecToWorld(-107.6, 19.85, 20.0),
+    endTarget: siteVecToWorld(-109.8, 20.1, 20.0),
+    timeOfDay: 17.2,
     inspectBuildingId: 'rectorate',
     inspectFloor: 6,
-    followStudent: true,
   },
   {
-    id: 'scene_3_living_campus',
-    sceneNum: 3,
-    durationSec: 6.25,
-    headlineRu: 'ЖИВОЙ УНИВЕРСИТЕТ В ТВОЁМ ТЕЛЕФОНЕ',
-    headlineTj: 'ДОНИШГОҲИ ЗИНДА ДАР ТЕЛЕФОНИ ШУМО',
-    headlineEn: 'A LIVING UNIVERSITY IN YOUR POCKET',
-    sublineRu: 'Технопарк стартапов, Научная библиотека и футбольный матч на стадионе',
-    sublineTj: 'Технопарки стартапҳо, Китобхонаи илмӣ ва бозии футбол дар варзишгоҳ',
-    sublineEn: 'Technopark startups, Scientific Library & live football match on campus turf',
-    startPos: siteVecToWorld(58, 12, 34),
-    endPos: siteVecToWorld(18, 15, -24),
-    startTarget: siteVecToWorld(44, 3.0, 2.0),
-    endTarget: siteVecToWorld(2, 1.5, -10),
-    timeOfDay: 12.1,
-  },
-  {
-    id: 'scene_4_finale_qr',
-    sceneNum: 4,
-    durationSec: 6.25,
-    headlineRu: 'ВЕРСИЯ 1.0 УЖЕ ОТКРЫТА!',
-    headlineTj: 'НУСХАИ 1.0 АЛЛАКАЙ БОЗ АСТ!',
-    headlineEn: 'VERSION 1.0 IS NOW OPEN!',
-    sublineRu: 'ЗАХОДИ, ГУЛЯЙ И ПИШИ ЖАЛОБЫ / ОТЗЫВЫ — СДЕЛАЕМ ВМЕСТЕ!',
-    sublineTj: 'ВОРИД ШАВЕД, САЙР КУНЕД ВА ФИКРҲОРО НАВИСЕД — ЯКҶОЯ БЕҲТАР МЕКУНЕМ!',
-    sublineEn: 'EXPLORE, WALK AROUND & SEND FEEDBACK — LET’S BUILD IT TOGETHER!',
-    startPos: siteVecToWorld(-48.5, 2.35, 22.8),
-    endPos: siteVecToWorld(-51.0, 2.25, 21.8),
-    startTarget: siteVecToWorld(-56.0, 1.8, 19.6),
-    endTarget: siteVecToWorld(-60.0, 2.4, 20.0),
-    timeOfDay: 17.85,
-    showPlayerHero: true,
-    showQrFinale: true,
+    id: 'story_7_drone_fpv_finale',
+    sceneNum: 7,
+    durationSec: 6,
+    storyKind: 'drone_fpv_finale',
+    labelRu: 'Сцена 7 · Финал: FPV-полёт студенческого дрона',
+    labelTj: 'Саҳнаи 7 · Анҷом: парвози FPV-дрон',
+    labelEn: 'Scene 7 · Student Drone FPV Finale',
+    subtitleRu: 'Заходи в e-Campus TSULBP v1.0 и проживи свой день в вузе! 🔥',
+    subtitleTj: 'Ба e-Campus TSULBP v1.0 ворид шав ва рӯзи донишҷӯиро эҳсос кун! 🔥',
+    subtitleEn: 'Jump into e-Campus TSULBP v1.0 and live your campus day! 🔥',
+    startPos: siteVecToWorld(-85.0, 27.5, 23.0),
+    midPos: siteVecToWorld(-56.0, 35.0, 58.0),
+    endPos: siteVecToWorld(6.0, 50.0, 114.0),
+    startTarget: siteVecToWorld(-86.0, 25.0, 19.0),
+    midTarget: siteVecToWorld(-42.0, 11.0, 16.0),
+    endTarget: siteVecToWorld(-26.0, 7.0, 12.0),
+    timeOfDay: 18.1,
   },
 ];
 

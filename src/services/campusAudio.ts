@@ -318,8 +318,18 @@ class CampusSoundEngine {
 
   public triggerFootstep(isRunning: boolean): void {
     if (!this.enabled || !this.ctx || !this.masterGain) return;
+    this.emitFootstepPulse(isRunning);
+  }
+
+  public triggerStoryFootstep(isRunning: boolean): void {
+    if (!this.trailerActive || !this.ctx || !this.masterGain) return;
+    this.emitFootstepPulse(isRunning);
+  }
+
+  private emitFootstepPulse(isRunning: boolean): void {
+    if (!this.ctx || !this.masterGain) return;
     const nowMs = performance.now();
-    const interval = isRunning ? 295 : 445;
+    const interval = isRunning ? 265 : 430;
     if (nowMs - this.lastStepTime < interval) return;
     this.lastStepTime = nowMs;
 
@@ -327,11 +337,11 @@ class CampusSoundEngine {
     const osc = this.ctx.createOscillator();
     const gain = this.ctx.createGain();
     osc.type = 'triangle';
-    const baseFreq = 115 + Math.random() * 28;
+    const baseFreq = 118 + Math.random() * 28;
     osc.frequency.setValueAtTime(baseFreq, now);
     osc.frequency.exponentialRampToValueAtTime(48, now + 0.065);
 
-    const vol = isRunning ? 0.065 : 0.042;
+    const vol = isRunning ? 0.075 : 0.045;
     gain.gain.setValueAtTime(0.0001, now);
     gain.gain.linearRampToValueAtTime(vol, now + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
@@ -340,6 +350,151 @@ class CampusSoundEngine {
     gain.connect(this.masterGain);
     osc.start(now);
     osc.stop(now + 0.085);
+  }
+
+  public playStoryElevatorDing(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    for (const [idx, freq] of [784, 1046.5].entries()) {
+      const t = now + idx * 0.14;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.085, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.58);
+    }
+  }
+
+  public playStoryElevatorAlertSparks(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    // 3 warning beeps
+    for (let i = 0; i < 3; i++) {
+      const t = now + i * 0.36;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(880, t);
+      osc.frequency.setValueAtTime(620, t + 0.1);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.075, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+      osc.connect(g);
+      g.connect(this.masterGain);
+      osc.start(t);
+      osc.stop(t + 0.22);
+    }
+    // Electric spark crackle bursts
+    if (this.noiseBuffer) {
+      for (let s = 0; s < 4; s++) {
+        const st = now + s * 0.22 + Math.random() * 0.06;
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.noiseBuffer;
+        const bp = this.ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.value = 2600 + s * 350;
+        bp.Q.value = 1.6;
+        const g = this.ctx.createGain();
+        g.gain.setValueAtTime(0.0001, st);
+        g.gain.linearRampToValueAtTime(0.14, st + 0.006);
+        g.gain.exponentialRampToValueAtTime(0.0001, st + 0.11);
+        src.connect(bp);
+        bp.connect(g);
+        g.connect(this.masterGain);
+        src.start(st);
+        src.stop(st + 0.12);
+      }
+    }
+  }
+
+  public playStoryDroneLaunch(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(160, now);
+    osc.frequency.exponentialRampToValueAtTime(520, now + 1.25);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.07, now + 0.18);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 1.45);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 1.5);
+  }
+
+  public playStoryGoalCheer(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    // Kick punch + double referee whistle + stadium roar swell
+    this.playBallKick(1.6);
+    this.playRefereeWhistle(1.5);
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(680, now);
+      bp.frequency.linearRampToValueAtTime(1250, now + 0.9);
+      bp.Q.value = 0.7;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now + 0.08);
+      g.gain.linearRampToValueAtTime(0.18, now + 0.45);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 2.4);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(this.masterGain);
+      src.start(now + 0.08);
+      src.stop(now + 2.5);
+    }
+  }
+
+  public playStoryAwardFanfare(): void {
+    if (!this.ctx || !this.masterGain) return;
+    const ctx = this.ctx;
+    const masterGain = this.masterGain;
+    const now = ctx.currentTime;
+    // Triumphant brass-like chord arpeggio (C5 - E5 - G5 - C6)
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((freq, idx) => {
+      const t = now + idx * 0.13;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, t);
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.09, t + 0.025);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 1.15);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(t);
+      osc.stop(t + 1.2);
+    });
+    // Warm conference applause burst
+    if (this.noiseBuffer) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1450;
+      bp.Q.value = 0.85;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now + 0.05);
+      g.gain.linearRampToValueAtTime(0.14, now + 0.35);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 2.6);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(this.masterGain);
+      src.start(now + 0.05);
+      src.stop(now + 2.7);
+    }
   }
 
   private ensureContext(): void {

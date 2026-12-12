@@ -174,6 +174,7 @@ export default function App() {
   const [trailerCompleted, setTrailerCompleted] = useState(false);
   const [trailerMuted, setTrailerMuted] = useState(false);
   const [storiesAspectMode, setStoriesAspectMode] = useState(false);
+  const [trailerWithSubtitles, setTrailerWithSubtitles] = useState(true);
   const trailerFadeElRef = useRef<HTMLDivElement | null>(null);
   const trailerRecorderRef = useRef<TrailerVideoRecorder | null>(null);
   const [trailerExportState, setTrailerExportState] =
@@ -181,6 +182,7 @@ export default function App() {
       recording: false,
       progressPct: 0,
       aspect: '9:16',
+      withSubtitles: true,
       videoUrl: null,
       fileExt: 'webm',
       errorMsg: null,
@@ -477,7 +479,14 @@ export default function App() {
   }, []);
 
   const handleStartTrailer = useCallback(
-    (aspect: TrailerAspect = '16:9', recordVideo = false) => {
+    (
+      aspect: TrailerAspect = '16:9',
+      recordVideo = false,
+      subtitlesOverride?: boolean
+    ) => {
+      const useSubtitles =
+        subtitlesOverride !== undefined ? subtitlesOverride : trailerWithSubtitles;
+      setTrailerWithSubtitles(useSubtitles);
       setShowWelcome(false);
       setPassportOpen(false);
       setLegalModalOpen(false);
@@ -502,12 +511,14 @@ export default function App() {
           recording: true,
           progressPct: 0,
           aspect,
+          withSubtitles: useSubtitles,
           videoUrl: null,
           fileExt: 'webm',
           errorMsg: null,
         });
         const started = trailerRecorderRef.current.startRecording({
           aspect,
+          withSubtitles: useSubtitles,
           onFinished: (res) => {
             setTrailerExportState((prev) => ({
               ...prev,
@@ -538,13 +549,14 @@ export default function App() {
           recording: false,
           progressPct: 0,
           aspect,
+          withSubtitles: useSubtitles,
           videoUrl: null,
           fileExt: 'webm',
           errorMsg: null,
         });
       }
     },
-    [trailerMuted]
+    [trailerMuted, trailerWithSubtitles]
   );
 
   const handleExitTrailerToWalk = useCallback(() => {
@@ -1055,22 +1067,22 @@ export default function App() {
               </span>
             </button>
 
-            {/* Premiere Teaser v1.0 Cinema Trailer & Stories Export */}
+            {/* Reels Story: One Day in TSULBP (40s GTA/Bully Story & Video Export) */}
             <button
               type="button"
-              onClick={() => handleStartTrailer('9:16', true)}
+              onClick={() => handleStartTrailer('9:16', true, trailerWithSubtitles)}
               title={
                 isRu
-                  ? 'Скачать видео-трейлер (Stories 9:16)'
+                  ? 'Reels-история: Один день студента в ДДҲБСТ (40с)'
                   : isEn
-                    ? 'Record Video Trailer (Stories 9:16)'
-                    : 'Боргирии трейлер (Stories 9:16)'
+                    ? 'Reels Story: One Student Day at TSULBP (40s)'
+                    : 'Ҳикояи Reels: Як рӯзи донишҷӯ дар ДДҲБСТ (40с)'
               }
               className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-md border border-amber-400/45 bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Film className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <span className="hidden lg:inline">
-                {isRu ? 'Трейлер 9:16' : isEn ? 'Trailer 9:16' : 'Трейлер 9:16'}
+                {isRu ? 'Reels 9:16' : isEn ? 'Reels 9:16' : 'Reels 9:16'}
               </span>
             </button>
 
@@ -1612,7 +1624,7 @@ export default function App() {
         onClose={() => setPhotoMode(false)}
       />
 
-      {/* Premiere Teaser v1.0 Cinema Letterbox Trailer & Browser Exporter */}
+      {/* 40s GTA / Bully Reels Story Overlay & Browser Exporter */}
       <CinemaTrailerOverlay
         isOpen={isTrailerActive}
         lang={lang}
@@ -1620,18 +1632,18 @@ export default function App() {
         trailerCompleted={trailerCompleted}
         trailerMuted={trailerMuted}
         storiesAspectMode={storiesAspectMode}
+        withSubtitles={trailerWithSubtitles}
         exportState={trailerExportState}
         fadeElRef={trailerFadeElRef}
-        onChangeLang={setLang}
         onToggleMute={handleToggleTrailerMute}
-        onToggleStoriesMode={() => setStoriesAspectMode((prev) => !prev)}
-        onStartRecord={(aspect) => handleStartTrailer(aspect, true)}
+        onToggleSubtitles={setTrailerWithSubtitles}
+        onStartRecord={(aspect, withSubs) =>
+          handleStartTrailer(aspect, true, withSubs)
+        }
+        onCancelRecord={handleExitTrailerToWalk}
         onEnterCampus={handleExitTrailerToWalk}
         onReportBug={() => {
-          trailerRecorderRef.current?.stopRecording(false);
-          campusAudio.setTrailerScore(false, false);
-          setStoriesAspectMode(false);
-          setTourMode('none');
+          handleExitTrailerToWalk();
           openLegalTab('feedback', 'bug');
         }}
       />
@@ -1708,11 +1720,17 @@ export default function App() {
         <WelcomeModal
           isOpen={showWelcome}
           lang={lang}
+          withSubtitles={trailerWithSubtitles}
+          onChangeWithSubtitles={setTrailerWithSubtitles}
           onChangeLang={setLang}
           onSelectStudent={handleSelectStudentMode}
           onSelectVipTour={handleStartVipTour}
-          onStartTrailer={() => handleStartTrailer('16:9', false)}
-          onStartTrailerRecord={(aspect) => handleStartTrailer(aspect, true)}
+          onStartTrailer={(withSubs) =>
+            handleStartTrailer('9:16', false, withSubs)
+          }
+          onStartTrailerRecord={(aspect, withSubs) =>
+            handleStartTrailer(aspect, true, withSubs)
+          }
           onOpenLegal={() => openLegalTab('copyright', 'suggestion')}
           onReportBug={() => openLegalTab('feedback', 'bug')}
           onClose={() => setShowWelcome(false)}
