@@ -33,6 +33,13 @@ import {
   buildCampusSimulation,
 } from './campusSimulation';
 import {
+  type DoorBeaconActor,
+  type PlayerStudentActor,
+  buildDoorEntryBeacons,
+  buildMarshrutkaVehicles,
+  buildPlayerStudentActor,
+} from './gtaActors';
+import {
   TextureRegistry,
   createArchitecturalBaseTexture,
   createAsphaltPbrTextures,
@@ -108,6 +115,8 @@ export interface CampusBuildArtifacts {
   interactableMeshes: THREE.Object3D[];
   elevators: ElevatorShaftRuntime[];
   indoorCharacters: THREE.Group[];
+  playerAvatar: PlayerStudentActor;
+  doorBeacons: DoorBeaconActor[];
   simulation: CampusSimulationRuntime;
   xrayGroup: THREE.Group;
   setXrayMode: (enabled: boolean) => void;
@@ -4287,6 +4296,7 @@ export function buildCampusArchitecture(
     createSleekCar(35, 113.8, -1, 13.6, 4),
     createSleekCar(-48, 113.8, -1, 14.8, 0),
     createSleekCar(-135, 113.8, -1, 14.1, 2),
+    ...buildMarshrutkaVehicles(campusSiteGroup, trackGeo, trackMat),
   ];
 
   // Dedicated Tashkent Avenue Campus Parking Zone (east of main promenade fence, x: 64..108, z: 92..104)
@@ -4710,6 +4720,17 @@ export function buildCampusArchitecture(
     trackMat,
   });
 
+  const playerAvatar = buildPlayerStudentActor(
+    campusSiteGroup,
+    trackGeo,
+    trackMat
+  );
+  const doorBeacons = buildDoorEntryBeacons(
+    campusSiteGroup,
+    trackGeo,
+    trackMat
+  );
+
   // Pre-build 5m Spatial Hash Collision Grid & enforce Frustum Culling across all scene meshes
   buildSpatialHash(spatial);
   campusRoot.traverse((obj) => {
@@ -4743,6 +4764,8 @@ export function buildCampusArchitecture(
     interactableMeshes: allInteractableMeshes,
     elevators: multiStory.elevators,
     indoorCharacters: multiStory.indoorCharacters,
+    playerAvatar,
+    doorBeacons,
     simulation,
     xrayGroup,
     setXrayMode,

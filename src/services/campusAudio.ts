@@ -5,6 +5,9 @@
 class CampusSoundEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private speakerGain: GainNode | null = null;
+  private recordDest: MediaStreamAudioDestinationNode | null = null;
+  private noiseBuffer: AudioBuffer | null = null;
   private breezeGain: GainNode | null = null;
   private fountainGain: GainNode | null = null;
   private murmurGain: GainNode | null = null;
@@ -25,6 +28,23 @@ class CampusSoundEngine {
   private trailerTimer: number | null = null;
   private trailerNoteIdx = 0;
 
+  public getRecordStream(): MediaStream | null {
+    this.ensureContext();
+    if (!this.ctx || !this.masterGain) return null;
+    if (this.ctx.state === 'suspended') {
+      this.ctx.resume().catch(() => {});
+    }
+    if (!this.recordDest) {
+      try {
+        this.recordDest = this.ctx.createMediaStreamDestination();
+        this.masterGain.connect(this.recordDest);
+      } catch {
+        return null;
+      }
+    }
+    return this.recordDest.stream;
+  }
+
   public isEnabled(): boolean {
     return this.enabled;
   }
@@ -36,16 +56,19 @@ class CampusSoundEngine {
       if (this.ctx && this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {});
       }
-      if (this.masterGain && this.ctx) {
-        this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
-        this.masterGain.gain.setTargetAtTime(0.48, this.ctx.currentTime, 0.25);
+      if (this.masterGain && this.speakerGain && this.ctx) {
+        const now = this.ctx.currentTime;
+        this.masterGain.gain.cancelScheduledValues(now);
+        this.masterGain.gain.setTargetAtTime(0.52, now, 0.25);
+        this.speakerGain.gain.cancelScheduledValues(now);
+        this.speakerGain.gain.setTargetAtTime(1.0, now, 0.2);
       }
       this.startAmbientScheduler();
     } else {
       this.stopAmbientScheduler();
-      if (this.masterGain && this.ctx && !this.trailerActive) {
-        this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
-        this.masterGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.12);
+      if (this.speakerGain && this.ctx && !this.trailerActive) {
+        this.speakerGain.gain.cancelScheduledValues(this.ctx.currentTime);
+        this.speakerGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.12);
       }
     }
   }
@@ -54,31 +77,34 @@ class CampusSoundEngine {
     this.trailerActive = active;
     this.trailerMuted = muted;
 
-    if (active && !muted) {
+    if (active) {
       this.ensureContext();
       if (this.ctx && this.ctx.state === 'suspended') {
         this.ctx.resume().catch(() => {});
       }
-      if (!this.ctx || !this.masterGain) return;
+      if (!this.ctx || !this.masterGain || !this.speakerGain) return;
       const now = this.ctx.currentTime;
+      // Keep masterGain active for recording stream; mute speakers independently if needed
       this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setTargetAtTime(0.55, now, 0.3);
+      this.masterGain.gain.setTargetAtTime(0.62, now, 0.25);
+      this.speakerGain.gain.cancelScheduledValues(now);
+      this.speakerGain.gain.setTargetAtTime(muted ? 0.0001 : 1.0, now, 0.15);
 
       if (!this.trailerGain) {
         const tGain = this.ctx.createGain();
         tGain.gain.setValueAtTime(0.0001, now);
         const filter = this.ctx.createBiquadFilter();
         filter.type = 'lowpass';
-        filter.frequency.value = 340;
-        filter.Q.value = 0.8;
+        filter.frequency.value = 380;
+        filter.Q.value = 0.9;
 
         const osc1 = this.ctx.createOscillator();
-        osc1.type = 'triangle';
-        osc1.frequency.setValueAtTime(55, now); // Deep A1 bass pad
+        osc1.type = 'sawtooth';
+        osc1.frequency.setValueAtTime(55, now);
 
         const osc2 = this.ctx.createOscillator();
-        osc2.type = 'sine';
-        osc2.frequency.setValueAtTime(110, now); // Warm A2 harmonic
+        osc2.type = 'triangle';
+        osc2.frequency.setValueAtTime(110, now);
 
         osc1.connect(filter);
         osc2.connect(filter);
@@ -93,7 +119,7 @@ class CampusSoundEngine {
       }
 
       this.trailerGain.gain.cancelScheduledValues(now);
-      this.trailerGain.gain.setTargetAtTime(0.24, now, 0.45);
+      this.trailerGain.gain.setTargetAtTime(0.16, now, 0.35);
       this.startTrailerArp();
     } else {
       this.stopTrailerArp();
@@ -102,49 +128,139 @@ class CampusSoundEngine {
         this.trailerGain.gain.cancelScheduledValues(now);
         this.trailerGain.gain.setTargetAtTime(0.0001, now, 0.2);
       }
-      if (!this.enabled && this.ctx && this.masterGain) {
-        this.masterGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.25);
+      if (!this.enabled && this.ctx && this.speakerGain) {
+        this.speakerGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.2);
       }
     }
   }
 
+  private playBeatKick(now: number): void {
+    if (!this.ctx || !this.masterGain) return;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(132, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.13);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.28, now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + 0.26);
+  }
+
+  private playBeatSnare(now: number): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'highpass';
+    bp.frequency.value = 1150;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.11, now + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + 0.15);
+  }
+
+  private playBeatHat(now: number): void {
+    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 5400;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.036, now + 0.004);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.048);
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(this.masterGain);
+    src.start(now);
+    src.stop(now + 0.055);
+  }
+
   private startTrailerArp(): void {
     if (this.trailerTimer !== null) return;
-    // Cinematic D-minor / A-minor uplifting progression (Hz)
+    this.trailerNoteIdx = 0;
+    // 104 BPM Rockstar / GTA West-Coast Minor Groove (8th-note grid = 288ms)
     const chords = [
-      [220.0, 261.63, 329.63, 440.0],
-      [196.0, 246.94, 293.66, 392.0],
-      [174.61, 220.0, 261.63, 349.23],
-      [164.81, 246.94, 329.63, 493.88],
+      [220.0, 261.63, 329.63, 440.0], // Am
+      [196.0, 246.94, 293.66, 392.0], // G
+      [174.61, 220.0, 261.63, 349.23], // F
+      [164.81, 246.94, 329.63, 493.88], // Em
     ];
-    const tickNote = () => {
-      if (!this.trailerActive || this.trailerMuted || !this.ctx || !this.masterGain) return;
+    const tickStep = () => {
+      if (!this.trailerActive || !this.ctx || !this.masterGain) return;
       const now = this.ctx.currentTime;
-      const chord = chords[Math.floor(this.trailerNoteIdx / 4) % chords.length];
-      const freq = chord[this.trailerNoteIdx % chord.length];
+      const step = this.trailerNoteIdx % 8;
+      const bar = Math.floor(this.trailerNoteIdx / 8) % chords.length;
+      const chord = chords[bar];
       this.trailerNoteIdx++;
 
       if (this.trailerPadOsc1 && this.trailerPadOsc2) {
         const bassHz = chord[0] * 0.25;
-        this.trailerPadOsc1.frequency.setTargetAtTime(bassHz, now, 0.25);
-        this.trailerPadOsc2.frequency.setTargetAtTime(bassHz * 2, now, 0.25);
+        this.trailerPadOsc1.frequency.setTargetAtTime(bassHz, now, 0.16);
+        this.trailerPadOsc2.frequency.setTargetAtTime(bassHz * 2, now, 0.16);
       }
 
-      const osc = this.ctx.createOscillator();
-      const gain = this.ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now);
-      gain.gain.setValueAtTime(0.0001, now);
-      gain.gain.linearRampToValueAtTime(0.065, now + 0.08);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.45);
-      osc.connect(gain);
-      gain.connect(this.masterGain);
-      osc.start(now);
-      osc.stop(now + 1.5);
+      // Kick on 0, 3, 4 · Snare on 2, 6 · Hats on every offbeat
+      if (step === 0 || step === 3 || step === 4) {
+        this.playBeatKick(now);
+      }
+      if (step === 2 || step === 6) {
+        this.playBeatSnare(now);
+      }
+      if (step % 2 === 1) {
+        this.playBeatHat(now);
+      }
 
-      this.trailerTimer = window.setTimeout(tickNote, 820);
+      // Deep synth bass pluck on steps 0, 2, 4, 6
+      if (step % 2 === 0) {
+        const bOsc = this.ctx.createOscillator();
+        const bGain = this.ctx.createGain();
+        bOsc.type = 'sawtooth';
+        const bFreq = chord[0] * (step === 6 ? 0.375 : 0.25);
+        bOsc.frequency.setValueAtTime(bFreq, now);
+        const lp = this.ctx.createBiquadFilter();
+        lp.type = 'lowpass';
+        lp.frequency.setValueAtTime(480, now);
+        lp.frequency.exponentialRampToValueAtTime(140, now + 0.22);
+        bGain.gain.setValueAtTime(0.0001, now);
+        bGain.gain.linearRampToValueAtTime(0.11, now + 0.015);
+        bGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.25);
+        bOsc.connect(lp);
+        lp.connect(bGain);
+        bGain.connect(this.masterGain);
+        bOsc.start(now);
+        bOsc.stop(now + 0.26);
+      }
+
+      // Bright melodic chime stab on accents
+      if (step === 0 || step === 3 || step === 5) {
+        const freq = chord[(bar + step) % chord.length];
+        const osc = this.ctx.createOscillator();
+        const gain = this.ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(0.055, now + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+        osc.connect(gain);
+        gain.connect(this.masterGain);
+        osc.start(now);
+        osc.stop(now + 0.58);
+      }
+
+      this.trailerTimer = window.setTimeout(tickStep, 288);
     };
-    this.trailerTimer = window.setTimeout(tickNote, 120);
+    this.trailerTimer = window.setTimeout(tickStep, 60);
   }
 
   private stopTrailerArp(): void {
@@ -239,9 +355,19 @@ class CampusSoundEngine {
       this.ctx = ctx;
 
       const master = ctx.createGain();
-      master.gain.setValueAtTime(0.0001, ctx.currentTime);
-      master.connect(ctx.destination);
+      master.gain.setValueAtTime(0.52, ctx.currentTime);
+
+      const speaker = ctx.createGain();
+      speaker.gain.setValueAtTime(0.0001, ctx.currentTime);
+      master.connect(speaker);
+      speaker.connect(ctx.destination);
+
+      if (this.recordDest) {
+        master.connect(this.recordDest);
+      }
+
       this.masterGain = master;
+      this.speakerGain = speaker;
 
       const bufferSize = ctx.sampleRate * 2;
       const noiseBuffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
@@ -253,6 +379,7 @@ class CampusSoundEngine {
         lastOut = data[i];
         data[i] *= 2.4;
       }
+      this.noiseBuffer = noiseBuffer;
 
       const createFilteredBed = (
         type: BiquadFilterType,

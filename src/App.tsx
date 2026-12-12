@@ -71,6 +71,7 @@ import {
   LIGHTING_MODE_HOURS,
 } from './data/campusSchedule';
 import { campusAudio } from './services/campusAudio';
+import { TrailerVideoRecorder } from './services/trailerRecorder';
 import type {
   ActiveInteractPrompt,
   ActiveTourMode,
@@ -90,7 +91,10 @@ import type {
   TechnoparkProjectId,
   TeleportLocation,
   TerminalInfoModalData,
+  TrailerAspect,
+  TrailerExportState,
   VirtualInputState,
+  WalkPerspective,
 } from './types/campus';
 
 const LANG_STORAGE_KEY = 'tsulbp_lang_v1';
@@ -150,6 +154,8 @@ export default function App() {
   const [timeOfDay, setTimeOfDay] = useState<number>(10.5);
   const [scheduleMode, setScheduleMode] = useState<CampusScheduleMode>('auto');
   const [navigationMode, setNavigationMode] = useState<NavigationMode>('orbit');
+  const [walkPerspective, setWalkPerspective] =
+    useState<WalkPerspective>('third');
   const [tourMode, setTourMode] = useState<ActiveTourMode>('none');
   const autoTourActive = tourMode === 'standard' || tourMode === 'vip';
   const [tourStopIndex, setTourStopIndex] = useState(0);
@@ -164,10 +170,21 @@ export default function App() {
   const [expoProjectId, setExpoProjectId] =
     useState<TechnoparkProjectId | null>(null);
   const [trailerSceneIndex, setTrailerSceneIndex] = useState(0);
+  const [trailerNonce, setTrailerNonce] = useState(0);
   const [trailerCompleted, setTrailerCompleted] = useState(false);
   const [trailerMuted, setTrailerMuted] = useState(false);
   const [storiesAspectMode, setStoriesAspectMode] = useState(false);
   const trailerFadeElRef = useRef<HTMLDivElement | null>(null);
+  const trailerRecorderRef = useRef<TrailerVideoRecorder | null>(null);
+  const [trailerExportState, setTrailerExportState] =
+    useState<TrailerExportState>({
+      recording: false,
+      progressPct: 0,
+      aspect: '9:16',
+      videoUrl: null,
+      fileExt: 'webm',
+      errorMsg: null,
+    });
   const [xrayMode, setXrayMode] = useState(false);
   const [selectedFloor, setSelectedFloor] = useState<FloorSelection>('all');
   const [cutawayEnabled, setCutawayEnabled] = useState(false);
@@ -285,9 +302,11 @@ export default function App() {
     return () => window.removeEventListener('resize', checkTouch);
   }, []);
 
-  // Cleanup audio on unmount
+  // Cleanup audio & trailer recorder on unmount
   useEffect(() => {
     return () => {
+      trailerRecorderRef.current?.dispose();
+      trailerRecorderRef.current = null;
       campusAudio.setTrailerScore(false, false);
       campusAudio.setEnabled(false);
     };
@@ -453,29 +472,90 @@ export default function App() {
     setTourMode('vip');
   }, []);
 
-  const handleStartTrailer = useCallback(() => {
-    setShowWelcome(false);
-    setPassportOpen(false);
-    setLegalModalOpen(false);
-    setSelectedBuildingId(null);
-    setNavPanelOpen(false);
-    setCutawayEnabled(false);
-    setSelectedFloor('all');
-    setXrayMode(false);
-    setNavigationMode('orbit');
-    setTrailerSceneIndex(0);
-    setTrailerCompleted(false);
-    setTourMode('trailer');
-    campusAudio.setTrailerScore(true, trailerMuted);
-  }, [trailerMuted]);
+  const handleToggleWalkPerspective = useCallback(() => {
+    setWalkPerspective((prev) => (prev === 'third' ? 'first' : 'third'));
+  }, []);
+
+  const handleStartTrailer = useCallback(
+    (aspect: TrailerAspect = '16:9', recordVideo = false) => {
+      setShowWelcome(false);
+      setPassportOpen(false);
+      setLegalModalOpen(false);
+      setSelectedBuildingId(null);
+      setNavPanelOpen(false);
+      setCutawayEnabled(false);
+      setSelectedFloor('all');
+      setXrayMode(false);
+      setNavigationMode('orbit');
+      setStoriesAspectMode(aspect === '9:16');
+      setTrailerSceneIndex(0);
+      setTrailerNonce((n) => n + 1);
+      setTrailerCompleted(false);
+      setTourMode('trailer');
+      campusAudio.setTrailerScore(true, trailerMuted);
+
+      if (recordVideo) {
+        if (!trailerRecorderRef.current) {
+          trailerRecorderRef.current = new TrailerVideoRecorder();
+        }
+        setTrailerExportState({
+          recording: true,
+          progressPct: 0,
+          aspect,
+          videoUrl: null,
+          fileExt: 'webm',
+          errorMsg: null,
+        });
+        const started = trailerRecorderRef.current.startRecording({
+          aspect,
+          onFinished: (res) => {
+            setTrailerExportState((prev) => ({
+              ...prev,
+              recording: false,
+              progressPct: 100,
+              videoUrl: res.url,
+              fileExt: res.ext,
+            }));
+          },
+          onError: (msg) => {
+            setTrailerExportState((prev) => ({
+              ...prev,
+              recording: false,
+              errorMsg: msg,
+            }));
+          },
+        });
+        if (!started) {
+          setTrailerExportState((prev) => ({
+            ...prev,
+            recording: false,
+            errorMsg: 'MediaRecorder unavailable',
+          }));
+        }
+      } else {
+        trailerRecorderRef.current?.stopRecording(false);
+        setTrailerExportState({
+          recording: false,
+          progressPct: 0,
+          aspect,
+          videoUrl: null,
+          fileExt: 'webm',
+          errorMsg: null,
+        });
+      }
+    },
+    [trailerMuted]
+  );
 
   const handleExitTrailerToWalk = useCallback(() => {
+    trailerRecorderRef.current?.stopRecording(false);
     campusAudio.setTrailerScore(false, false);
     setStoriesAspectMode(false);
     setTrailerCompleted(false);
     setCutawayEnabled(false);
     setSelectedFloor('all');
     setTourMode('none');
+    setWalkPerspective('third');
     setNavigationMode('walk');
     setWalkTeleportTarget({
       siteX: -54,
@@ -489,16 +569,32 @@ export default function App() {
   const handleTrailerComplete = useCallback(() => {
     setTrailerCompleted(true);
     campusAudio.setTrailerScore(false, false);
+    if (trailerRecorderRef.current?.isRecording()) {
+      trailerRecorderRef.current.stopRecording(true);
+    }
   }, []);
 
-  // Auto-transition smoothly from finished Premiere Teaser finale into free Walk Mode
+  // Auto-transition smoothly from finished trailer into 3P Walk Mode (unless exporting video preview)
   useEffect(() => {
-    if (tourMode !== 'trailer' || !trailerCompleted) return;
+    if (
+      tourMode !== 'trailer' ||
+      !trailerCompleted ||
+      trailerExportState.recording ||
+      Boolean(trailerExportState.videoUrl)
+    ) {
+      return;
+    }
     const timer = window.setTimeout(() => {
       handleExitTrailerToWalk();
     }, 3500);
     return () => window.clearTimeout(timer);
-  }, [handleExitTrailerToWalk, tourMode, trailerCompleted]);
+  }, [
+    handleExitTrailerToWalk,
+    tourMode,
+    trailerCompleted,
+    trailerExportState.recording,
+    trailerExportState.videoUrl,
+  ]);
 
   const handleToggleTrailerMute = useCallback(() => {
     setTrailerMuted((prev) => {
@@ -824,10 +920,18 @@ export default function App() {
         lang={lang}
         timeOfDay={timeOfDay}
         navigationMode={navigationMode}
+        walkPerspective={walkPerspective}
         autoTourActive={autoTourActive}
         tourMode={tourMode}
         storiesAspectMode={storiesAspectMode}
+        trailerNonce={trailerNonce}
         trailerFadeElRef={trailerFadeElRef}
+        trailerRecorderRef={trailerRecorderRef}
+        onTrailerRecordProgress={(pct) =>
+          setTrailerExportState((prev) =>
+            prev.recording ? { ...prev, progressPct: pct } : prev
+          )
+        }
         xrayMode={xrayMode}
         selectedFloor={selectedFloor}
         cutawayEnabled={cutawayEnabled}
@@ -843,6 +947,7 @@ export default function App() {
         interactPulse={interactPulse}
         virtualInputRef={virtualInputRef}
         onSelectBuilding={handleSelectBuildingFromViewport}
+        onToggleWalkPerspective={handleToggleWalkPerspective}
         onCameraTargetChange={() => {}}
         onTelemetryChange={setTelemetry}
         onRouteProgressChange={setRouteProgress}
@@ -950,22 +1055,22 @@ export default function App() {
               </span>
             </button>
 
-            {/* Premiere Teaser v1.0 Cinema Trailer */}
+            {/* Premiere Teaser v1.0 Cinema Trailer & Stories Export */}
             <button
               type="button"
-              onClick={handleStartTrailer}
+              onClick={() => handleStartTrailer('9:16', true)}
               title={
                 isRu
-                  ? 'Смотреть кино-трейлер v1.0'
+                  ? 'Скачать видео-трейлер (Stories 9:16)'
                   : isEn
-                    ? 'Watch Premiere Trailer v1.0'
-                    : 'Тамошои трейлери v1.0'
+                    ? 'Record Video Trailer (Stories 9:16)'
+                    : 'Боргирии трейлер (Stories 9:16)'
               }
-              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-md border border-rose-400/35 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-md border border-amber-400/45 bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Film className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+              <Film className="w-3.5 h-3.5 text-amber-400 shrink-0" />
               <span className="hidden lg:inline">
-                {isRu ? 'Трейлер v1.0' : isEn ? 'Trailer v1.0' : 'Трейлер v1.0'}
+                {isRu ? 'Трейлер 9:16' : isEn ? 'Trailer 9:16' : 'Трейлер 9:16'}
               </span>
             </button>
 
@@ -1082,22 +1187,26 @@ export default function App() {
               <Info className="w-3.5 h-3.5 text-amber-400 shrink-0" />
             </button>
 
-            {/* Bug Report / Feedback v1.0 */}
+            {/* Prominent Bug Report / Feedback Button */}
             <button
               type="button"
               onClick={() => openLegalTab('feedback', 'bug')}
               title={
                 isRu
-                  ? 'Нашли баг? / Оставить отзыв'
+                  ? 'Пожаловаться / Оставить отзыв'
                   : isEn
-                    ? 'Report a bug / Feedback'
-                    : 'Хабар дар бораи хатогӣ'
+                    ? 'Report Bug / Feedback'
+                    : 'Хатогӣ / Пешниҳод'
               }
-              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md border border-white/15 bg-slate-900/90 hover:bg-slate-800 text-[11px] font-medium text-slate-100 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-md border border-rose-400/45 bg-rose-500/20 hover:bg-rose-500/35 text-[11px] font-semibold text-rose-200 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Bug className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-              <span className="hidden 2xl:inline">
-                {isRu ? 'Баг / Отзыв' : isEn ? 'Bug / Feedback' : 'Хатогӣ'}
+              <span className="hidden xl:inline">
+                {isRu
+                  ? 'Пожаловаться / Отзыв'
+                  : isEn
+                    ? 'Report / Feedback'
+                    : 'Шикоят / Фикр'}
               </span>
             </button>
 
@@ -1399,40 +1508,51 @@ export default function App() {
         </div>
       )}
 
-      {/* Virtual Dual-Thumb Joystick & Jump/Altitude Controls on Touch Devices */}
+      {/* Virtual Dual-Thumb Joystick, Contextual Action & Mobile Thumb Bar */}
       {!isHudHidden && isTouchDevice && (
         <VirtualTouchControls
           lang={lang}
           navigationMode={navigationMode}
+          walkPerspective={walkPerspective}
+          interactPrompt={interactPrompt}
+          liveElevatorState={liveElevatorState}
           virtualInputRef={virtualInputRef}
+          onToggleWalkPerspective={handleToggleWalkPerspective}
+          onTriggerInteract={() => setInteractPulse((p) => p + 1)}
+          onOpenElevator={() => {
+            if (liveElevatorState) setElevatorModal(liveElevatorState);
+          }}
+          onOpenPhotoMode={() => setPhotoMode(true)}
+          onStartTrailerStories={() => handleStartTrailer('9:16', true)}
         />
       )}
 
-      {/* Compact Circular Live Campus Radar + Smart Campus Classroom Monitoring */}
-      {!isHudHidden &&
-        layers.radar &&
-        !(
-          isTouchDevice &&
-          (navigationMode === 'walk' || navigationMode === 'drone')
-        ) && (
-          <div className="fixed bottom-16 md:bottom-28 right-3 sm:right-4 z-20">
-            <LiveCampusRadar
-              lang={lang}
-              telemetry={telemetry}
-              scheduleStatus={scheduleStatus}
-              scheduleMode={scheduleMode}
-              monitoringMode={monitoringMode}
-              onToggleMonitoringMode={() =>
-                setMonitoringMode((prev) => !prev)
-              }
-              selectedFloor={selectedFloor}
-              activeRoute={activeRoute}
-              routeProgress={routeProgress}
-              selectedBuildingId={selectedBuildingId}
-              onSelectBuilding={handleSelectBuildingFromRadar}
-            />
-          </div>
-        )}
+      {/* GTA-Style Corner Minimap / Live Campus Radar */}
+      {!isHudHidden && layers.radar && (
+        <div
+          className={`fixed z-20 ${
+            isTouchDevice && (navigationMode === 'walk' || navigationMode === 'drone')
+              ? 'bottom-[192px] left-3'
+              : 'bottom-16 md:bottom-28 right-3 sm:right-4'
+          }`}
+        >
+          <LiveCampusRadar
+            lang={lang}
+            telemetry={telemetry}
+            scheduleStatus={scheduleStatus}
+            scheduleMode={scheduleMode}
+            monitoringMode={monitoringMode}
+            onToggleMonitoringMode={() =>
+              setMonitoringMode((prev) => !prev)
+            }
+            selectedFloor={selectedFloor}
+            activeRoute={activeRoute}
+            routeProgress={routeProgress}
+            selectedBuildingId={selectedBuildingId}
+            onSelectBuilding={handleSelectBuildingFromRadar}
+          />
+        </div>
+      )}
 
       {/* Desktop Quiet Legal & Bug-Report Footer Links */}
       {!isHudHidden && (
@@ -1492,7 +1612,7 @@ export default function App() {
         onClose={() => setPhotoMode(false)}
       />
 
-      {/* Premiere Teaser v1.0 Cinema Letterbox Trailer */}
+      {/* Premiere Teaser v1.0 Cinema Letterbox Trailer & Browser Exporter */}
       <CinemaTrailerOverlay
         isOpen={isTrailerActive}
         lang={lang}
@@ -1500,12 +1620,15 @@ export default function App() {
         trailerCompleted={trailerCompleted}
         trailerMuted={trailerMuted}
         storiesAspectMode={storiesAspectMode}
+        exportState={trailerExportState}
         fadeElRef={trailerFadeElRef}
         onChangeLang={setLang}
         onToggleMute={handleToggleTrailerMute}
         onToggleStoriesMode={() => setStoriesAspectMode((prev) => !prev)}
+        onStartRecord={(aspect) => handleStartTrailer(aspect, true)}
         onEnterCampus={handleExitTrailerToWalk}
         onReportBug={() => {
+          trailerRecorderRef.current?.stopRecording(false);
           campusAudio.setTrailerScore(false, false);
           setStoriesAspectMode(false);
           setTourMode('none');
@@ -1588,8 +1711,10 @@ export default function App() {
           onChangeLang={setLang}
           onSelectStudent={handleSelectStudentMode}
           onSelectVipTour={handleStartVipTour}
-          onStartTrailer={handleStartTrailer}
+          onStartTrailer={() => handleStartTrailer('16:9', false)}
+          onStartTrailerRecord={(aspect) => handleStartTrailer(aspect, true)}
           onOpenLegal={() => openLegalTab('copyright', 'suggestion')}
+          onReportBug={() => openLegalTab('feedback', 'bug')}
           onClose={() => setShowWelcome(false)}
         />
       )}

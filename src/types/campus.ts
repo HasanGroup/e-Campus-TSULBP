@@ -12,6 +12,19 @@ export type CameraPresetId =
 
 export type NavigationMode = 'orbit' | 'walk' | 'drone';
 
+export type WalkPerspective = 'third' | 'first';
+
+export type TrailerAspect = '9:16' | '16:9';
+
+export interface TrailerExportState {
+  recording: boolean;
+  aspect: TrailerAspect;
+  progressPct: number;
+  videoUrl: string | null;
+  fileExt: 'mp4' | 'webm';
+  errorMsg: string | null;
+}
+
 export type LightingMode = 'morning' | 'day' | 'midday' | 'sunset' | 'night';
 
 export interface LayerVisibility {

@@ -354,3 +354,81 @@ export function resolveWalkCollision(
   return [curX, curZ];
 }
 
+function hitsCameraSphere(
+  spatial: CampusSpatialMap,
+  x: number,
+  y: number,
+  z: number,
+  radius: number
+): boolean {
+  if (spatial.gridDirty) {
+    buildSpatialHash(spatial);
+  }
+  const boxes = spatial.colliders;
+  const stamp = ++spatial.queryCounter;
+
+  const cMinX = Math.floor((x - 1.5) / GRID_CELL_SIZE);
+  const cMaxX = Math.floor((x + 1.5) / GRID_CELL_SIZE);
+  const cMinZ = Math.floor((z - 1.5) / GRID_CELL_SIZE);
+  const cMaxZ = Math.floor((z + 1.5) / GRID_CELL_SIZE);
+
+  for (let cx = cMinX; cx <= cMaxX; cx++) {
+    for (let cz = cMinZ; cz <= cMaxZ; cz++) {
+      const key = cellHash(cx, cz);
+      const boxBucket = spatial.boxGrid.get(key);
+      if (!boxBucket) continue;
+      for (let k = 0; k < boxBucket.length; k++) {
+        const idx = boxBucket[k];
+        if (spatial.boxStamp[idx] === stamp) continue;
+        spatial.boxStamp[idx] = stamp;
+
+        const b = boxes[idx];
+        const bMinY = b.minY ?? -4;
+        const bMaxY = b.maxY ?? 30;
+        if (y + radius <= bMinY || y - radius >= bMaxY) continue;
+        if (
+          x + radius > b.minX &&
+          x - radius < b.maxX &&
+          z + radius > b.minZ &&
+          z - radius < b.maxZ
+        ) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Returns safe [0.22 .. 1.0] arm fraction along pivot -> desiredCam in site-local space
+ * so the GTA 3rd-person chase camera compresses smoothly in corridors/doorways instead of clipping walls.
+ */
+export function resolveCameraSpringArm(
+  spatial: CampusSpatialMap,
+  pivotSx: number,
+  pivotY: number,
+  pivotSz: number,
+  desiredCamSx: number,
+  desiredCamY: number,
+  desiredCamSz: number
+): number {
+  const dx = desiredCamSx - pivotSx;
+  const dy = desiredCamY - pivotY;
+  const dz = desiredCamSz - pivotSz;
+  const dist = Math.hypot(dx, dy, dz);
+  if (dist < 0.25) return 1.0;
+
+  const steps = Math.max(4, Math.min(18, Math.ceil(dist / 0.24)));
+  for (let s = 2; s <= steps; s++) {
+    const t = s / steps;
+    const sx = pivotSx + dx * t;
+    const sy = pivotY + dy * t;
+    const sz = pivotSz + dz * t;
+    const groundY = getWalkGroundHeight(spatial, sx, sz, pivotY - 0.5);
+    if (sy < groundY + 0.34 || hitsCameraSphere(spatial, sx, sy, sz, 0.24)) {
+      return Math.max(0.24, (s - 1) / steps);
+    }
+  }
+  return 1.0;
+}

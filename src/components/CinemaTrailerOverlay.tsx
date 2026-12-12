@@ -1,14 +1,24 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   ArrowRight,
   Bug,
+  Download,
   Film,
+  Monitor,
   Smartphone,
+  Video,
   Volume2,
   VolumeX,
 } from 'lucide-react';
 import { CINEMA_TRAILER_SCENES } from '../data/campusExecutiveData';
-import type { AppLanguage } from '../types/campus';
+import type {
+  AppLanguage,
+  TrailerAspect,
+  TrailerExportState,
+} from '../types/campus';
+import { encodeQrMatrixV3 } from '../utils/miniQr';
+
+const PORTAL_QR_URL = 'https://hasangroup.github.io/e-Campus-TSULBP';
 
 interface CinemaTrailerOverlayProps {
   isOpen: boolean;
@@ -17,10 +27,12 @@ interface CinemaTrailerOverlayProps {
   trailerCompleted: boolean;
   trailerMuted: boolean;
   storiesAspectMode: boolean;
+  exportState: TrailerExportState;
   fadeElRef: React.RefObject<HTMLDivElement | null>;
   onChangeLang: (lang: AppLanguage) => void;
   onToggleMute: () => void;
   onToggleStoriesMode: () => void;
+  onStartRecord: (aspect: TrailerAspect) => void;
   onEnterCampus: () => void;
   onReportBug: () => void;
 }
@@ -32,13 +44,17 @@ export const CinemaTrailerOverlay: React.FC<CinemaTrailerOverlayProps> = ({
   trailerCompleted,
   trailerMuted,
   storiesAspectMode,
+  exportState,
   fadeElRef,
   onChangeLang,
   onToggleMute,
   onToggleStoriesMode,
+  onStartRecord,
   onEnterCampus,
   onReportBug,
 }) => {
+  const qrMatrix = useMemo(() => encodeQrMatrixV3(PORTAL_QR_URL), []);
+
   if (!isOpen) return null;
 
   const isRu = lang === 'ru';
@@ -49,6 +65,8 @@ export const CinemaTrailerOverlay: React.FC<CinemaTrailerOverlayProps> = ({
     ];
   const isFinale =
     trailerCompleted || sceneIndex === CINEMA_TRAILER_SCENES.length - 1;
+  const isRecording = exportState.recording;
+  const isVideoReady = !exportState.recording && Boolean(exportState.videoUrl);
 
   const headline = isRu
     ? scene.headlineRu
@@ -86,11 +104,23 @@ export const CinemaTrailerOverlay: React.FC<CinemaTrailerOverlayProps> = ({
         <div className="flex items-center gap-2.5 min-w-0">
           <span className="inline-flex items-center gap-1.5 text-[11px] font-mono-tabular font-bold text-amber-400 tracking-wider uppercase whitespace-nowrap">
             <Film className="w-3.5 h-3.5 shrink-0" />
-            <span>PREMIERE TEASER v1.0</span>
+            <span>TRAILER v1.0 · GTA CAM</span>
           </span>
           <span className="text-[11px] font-mono-tabular text-slate-400 whitespace-nowrap">
             {scene.sceneNum} / {CINEMA_TRAILER_SCENES.length}
           </span>
+          {isRecording && (
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-rose-500/20 border border-rose-400/50 text-rose-200 text-[10.5px] font-mono-tabular font-semibold whitespace-nowrap">
+              <Video className="w-3 h-3 text-rose-400 shrink-0" />
+              <span>
+                {isRu
+                  ? `Запись трейлера: ${exportState.progressPct}%...`
+                  : isEn
+                    ? `Recording trailer: ${exportState.progressPct}%...`
+                    : `Сабти трейлер: ${exportState.progressPct}%...`}
+              </span>
+            </span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
@@ -112,24 +142,45 @@ export const CinemaTrailerOverlay: React.FC<CinemaTrailerOverlayProps> = ({
             ))}
           </div>
 
-          {/* Stories 9:16 Recording Frame Toggle */}
+          {/* One-Tap Record Stories 9:16 */}
           <button
             type="button"
-            onClick={onToggleStoriesMode}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded border text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
-              storiesAspectMode
+            onClick={() => onStartRecord('9:16')}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+              storiesAspectMode || (isRecording && exportState.aspect === '9:16')
                 ? 'bg-rose-500 border-rose-400 text-white'
                 : 'bg-slate-900 border-white/20 text-slate-200 hover:text-white'
             }`}
           >
             <Smartphone className="w-3.5 h-3.5 shrink-0" />
             <span>
-              {isRu
-                ? 'Формат Stories (9:16)'
-                : isEn
-                  ? 'Stories Frame (9:16)'
-                  : 'Формати Stories (9:16)'}
+              {isRu ? 'Запись 9:16' : isEn ? 'Record 9:16' : 'Сабт 9:16'}
             </span>
+          </button>
+
+          {/* One-Tap Record Widescreen 16:9 */}
+          <button
+            type="button"
+            onClick={() => onStartRecord('16:9')}
+            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded border text-[11px] font-semibold whitespace-nowrap cursor-pointer transition-colors ${
+              !storiesAspectMode && isRecording && exportState.aspect === '16:9'
+                ? 'bg-amber-500 border-amber-300 text-slate-950'
+                : 'bg-slate-900 border-white/20 text-slate-200 hover:text-white'
+            }`}
+          >
+            <Monitor className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              {isRu ? 'Запись 16:9' : isEn ? 'Record 16:9' : 'Сабт 16:9'}
+            </span>
+          </button>
+
+          {/* Toggle Preview Aspect */}
+          <button
+            type="button"
+            onClick={onToggleStoriesMode}
+            className="hidden sm:inline-flex items-center gap-1 px-2 py-1 rounded border border-white/20 bg-slate-900 text-slate-200 hover:text-white text-[11px] whitespace-nowrap cursor-pointer"
+          >
+            <span>{storiesAspectMode ? '9:16' : '16:9'}</span>
           </button>
 
           {/* Soundtrack Mute Toggle */}
@@ -163,6 +214,93 @@ export const CinemaTrailerOverlay: React.FC<CinemaTrailerOverlayProps> = ({
         </div>
       </div>
 
+      {/* Center QR Finale Card + Inline Video Export Preview */}
+      {isFinale && (
+        <div className="pointer-events-auto relative z-30 flex flex-col items-center justify-center px-3">
+          <div className="rounded-2xl border border-white/20 bg-[rgba(8,14,28,0.92)] p-3.5 sm:p-4 shadow-2xl flex flex-col sm:flex-row items-center gap-4 max-w-xl">
+            {/* Crisp Scannable QR Code for Portal */}
+            <div className="flex flex-col items-center bg-white rounded-xl p-2.5 shrink-0 shadow-lg">
+              <svg
+                viewBox={`0 0 ${qrMatrix.length + 2} ${qrMatrix.length + 2}`}
+                className="w-24 h-24 sm:w-28 sm:h-28 block"
+                shapeRendering="crispEdges"
+              >
+                <rect
+                  x={0}
+                  y={0}
+                  width={qrMatrix.length + 2}
+                  height={qrMatrix.length + 2}
+                  fill="#ffffff"
+                />
+                {qrMatrix.map((row, r) =>
+                  row.map((on, c) =>
+                    on ? (
+                      <rect
+                        key={`${r}_${c}`}
+                        x={c + 1}
+                        y={r + 1}
+                        width={1}
+                        height={1}
+                        fill="#0f172a"
+                      />
+                    ) : null
+                  )
+                )}
+              </svg>
+              <span className="mt-1 text-[9px] font-mono-tabular font-bold text-slate-900">
+                e-Campus TSULBP
+              </span>
+            </div>
+
+            <div className="text-center sm:text-left space-y-2">
+              <div className="text-xs font-bold text-amber-300 uppercase tracking-wider">
+                {isRu
+                  ? 'Открой цифровой кампус в телефоне'
+                  : isEn
+                    ? 'Scan to launch on your phone'
+                    : 'Кампусро дар телефон кушоед'}
+              </div>
+              <div className="text-[11px] font-mono-tabular text-sky-300 break-all">
+                {PORTAL_QR_URL}
+              </div>
+
+              {isVideoReady && exportState.videoUrl && (
+                <div className="space-y-2 pt-1">
+                  <video
+                    controls
+                    playsInline
+                    src={exportState.videoUrl}
+                    className="w-full max-w-[230px] max-h-[140px] rounded-lg border border-white/20 bg-black mx-auto sm:mx-0"
+                  />
+                  <a
+                    href={exportState.videoUrl}
+                    download={`tsulbp-campus-trailer-${
+                      exportState.aspect === '9:16' ? 'stories-9x16' : '16x9'
+                    }.${exportState.fileExt}`}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs cursor-pointer"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>
+                      {isRu
+                        ? 'Скачать видео заново'
+                        : isEn
+                          ? 'Download Video Again'
+                          : 'Боз боргирии видео'}
+                    </span>
+                  </a>
+                </div>
+              )}
+
+              {exportState.errorMsg && (
+                <div className="text-[11px] text-rose-300">
+                  {exportState.errorMsg}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Bottom Cinema Titles & Black Letterbox Bar */}
       <div className="relative z-30 flex flex-col items-center">
         {/* Scene Title Card Floating Cleanly Over Lower Third */}
@@ -171,7 +309,7 @@ export const CinemaTrailerOverlay: React.FC<CinemaTrailerOverlayProps> = ({
             storiesAspectMode ? 'max-w-[340px]' : 'max-w-3xl'
           }`}
         >
-          <div className="inline-block rounded-xl border border-white/15 bg-[rgba(6,10,20,0.84)] px-4 sm:px-6 py-3 shadow-2xl">
+          <div className="inline-block rounded-xl border border-white/15 bg-[rgba(6,10,20,0.88)] px-4 sm:px-6 py-3 shadow-2xl">
             <h2
               className={`font-extrabold tracking-wide text-white uppercase leading-tight ${
                 storiesAspectMode
@@ -185,7 +323,7 @@ export const CinemaTrailerOverlay: React.FC<CinemaTrailerOverlayProps> = ({
               {subline}
             </p>
 
-            {/* Scene 5 / Finale Interactive Call-to-Action Buttons */}
+            {/* Interactive Call-to-Action Buttons */}
             {isFinale && (
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                 <button
@@ -205,15 +343,15 @@ export const CinemaTrailerOverlay: React.FC<CinemaTrailerOverlayProps> = ({
                 <button
                   type="button"
                   onClick={onReportBug}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/20 text-white font-semibold text-xs cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-rose-500 hover:bg-rose-400 text-white font-semibold text-xs cursor-pointer shadow-lg"
                 >
-                  <Bug className="w-3.5 h-3.5 text-rose-400" />
+                  <Bug className="w-3.5 h-3.5 shrink-0" />
                   <span>
                     {isRu
-                      ? 'СООБЩИТЬ О БАГЕ / ОТЗЫВ'
+                      ? 'Пожаловаться / Оставить отзыв'
                       : isEn
-                        ? 'REPORT BUG / FEEDBACK'
-                        : 'ХАБАР ДАР БОРАИ ХАТОГӢ'}
+                        ? 'Report Bug / Feedback'
+                        : 'Хатогӣ / Пешниҳод'}
                   </span>
                 </button>
               </div>
@@ -221,12 +359,12 @@ export const CinemaTrailerOverlay: React.FC<CinemaTrailerOverlayProps> = ({
           </div>
         </div>
 
-        {/* Bottom Letterbox Bar + 5-Scene Progress Strip */}
+        {/* Bottom Letterbox Bar + 4-Scene Progress Strip */}
         <div
           style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
           className="pointer-events-auto w-full min-h-[46px] sm:min-h-[56px] bg-black border-t border-white/10 px-4 sm:px-8 flex flex-col justify-center gap-1.5"
         >
-          <div className="w-full max-w-4xl mx-auto grid grid-cols-5 gap-1.5">
+          <div className="w-full max-w-4xl mx-auto grid grid-cols-4 gap-1.5">
             {CINEMA_TRAILER_SCENES.map((sc, idx) => (
               <div
                 key={sc.id}
@@ -240,6 +378,14 @@ export const CinemaTrailerOverlay: React.FC<CinemaTrailerOverlayProps> = ({
               />
             ))}
           </div>
+          {isRecording && (
+            <div className="w-full max-w-4xl mx-auto h-1 rounded-full bg-white/15 overflow-hidden">
+              <div
+                style={{ width: `${exportState.progressPct}%` }}
+                className="h-full bg-rose-500 transition-all duration-150"
+              />
+            </div>
+          )}
           <div className="text-center text-[10px] font-mono-tabular text-slate-400 tracking-widest uppercase">
             e-Campus TSULBP · Hasan Group · 2026
           </div>

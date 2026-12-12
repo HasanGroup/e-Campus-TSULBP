@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
+  Bug,
   Building2,
   Compass,
   Crown,
+  Download,
   ExternalLink,
   Film,
   GraduationCap,
@@ -12,7 +14,7 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
-import type { AppLanguage } from '../types/campus';
+import type { AppLanguage, TrailerAspect } from '../types/campus';
 
 interface WelcomeModalProps {
   isOpen: boolean;
@@ -21,7 +23,9 @@ interface WelcomeModalProps {
   onSelectStudent: () => void;
   onSelectVipTour: () => void;
   onStartTrailer: () => void;
+  onStartTrailerRecord: (aspect: TrailerAspect) => void;
   onOpenLegal?: () => void;
+  onReportBug?: () => void;
   onClose: () => void;
 }
 
@@ -32,7 +36,9 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
   onSelectStudent,
   onSelectVipTour,
   onStartTrailer,
+  onStartTrailerRecord,
   onOpenLegal,
+  onReportBug,
   onClose,
 }) => {
   const [showAbout, setShowAbout] = useState(false);
@@ -75,10 +81,10 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
         ? 'Student / Applicant'
         : 'Донишҷӯ / Довталаб',
     studentDesc: isRu
-      ? 'Свободная прогулка по кампусу и этажам, поиск преподавателей, расписание пар, технопарк и столовая.'
+      ? 'Прогулка от 3-го лица в стиле GTA за студента, этажи, поиск преподавателей, расписание пар, технопарк и столовая.'
       : isEn
-        ? 'Free campus & indoor floor exploration, faculty locator, live schedule, Technopark startups & canteen.'
-        : 'Сайругашти озод дар биноҳо, ҷустуҷӯи омӯзгорон, ҷадвали дарсҳо, технопарк ва ошхона.',
+        ? 'GTA-style 3rd-person campus & indoor floor exploration, faculty locator, live schedule, Technopark & canteen.'
+        : 'Сайругашт аз намуди 3P дар симои донишҷӯ, ошёнаҳо, ҷустуҷӯи омӯзгорон, ҷадвал, технопарк ва ошхона.',
     studentCta: isRu
       ? 'Войти в кампус'
       : isEn
@@ -181,29 +187,56 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
 
         {/* Scrollable Content */}
         <div className="px-4 sm:px-6 py-4 space-y-4 overflow-y-auto inspector-scroll text-xs md:text-[13px] leading-relaxed">
-          {/* Primary Cinema Trailer Banner */}
-          <div className="rounded-xl border border-amber-400/35 bg-gradient-to-r from-amber-500/15 via-sky-500/10 to-slate-900/80 p-3.5 sm:p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-amber-300">
-                <Film className="w-4 h-4 shrink-0" />
-                <span>Premiere Teaser v1.0 · 16:9 / 9:16 Stories</span>
+          {/* Primary Cinema Trailer & Browser Video Export Banner */}
+          <div className="rounded-xl border border-amber-400/35 bg-gradient-to-r from-amber-500/15 via-sky-500/10 to-slate-900/80 p-3.5 sm:p-4 flex flex-col gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+                  <Film className="w-4 h-4 shrink-0" />
+                  <span>Premiere Teaser v1.0 · Stories 9:16 & 16:9</span>
+                </div>
+                <p className="mt-1 text-xs text-slate-200">
+                  {isRu
+                    ? '25-секундный трейлер в стиле Rockstar/GTA с битом, подъёмом на 6-й этаж и авто-скачиванием видео с QR-кодом.'
+                    : isEn
+                      ? '25-second GTA-style premiere flyover with soundtrack beat, 6th-floor climb & instant browser video download.'
+                      : 'Трейлери 25-сониявии синамоӣ бо мусиқӣ, ошёнаи 6 ва боргирии худкори видео бо QR-код.'}
+                </p>
               </div>
-              <p className="mt-1 text-xs text-slate-200">
-                {isRu
-                  ? '30-секундный кинематографичный облет всех 7 этажей, стадиона и ночного заката кампуса.'
-                  : isEn
-                    ? '27-second cinematic premiere flyover across the 7-story campus, conference hall, stadium & sunset.'
-                    : 'Намоиши синамоии 27-сониявии тамоми биноҳо, толори конфронс, варзишгоҳ ва ғуруби шаҳрак.'}
-              </p>
+              <button
+                type="button"
+                onClick={onStartTrailer}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-white/15 text-white font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Film className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>{txt.trailerCta}</span>
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={onStartTrailer}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-lg"
-            >
-              <Film className="w-4 h-4 shrink-0" />
-              <span>{txt.trailerCta}</span>
-            </button>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onStartTrailerRecord('9:16')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition-colors whitespace-nowrap cursor-pointer shadow-lg"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {isRu
+                    ? 'Скачать видео-трейлер (Stories 9:16)'
+                    : isEn
+                      ? 'Download Video Trailer (Stories 9:16)'
+                      : 'Боргирии видео-трейлер (Stories 9:16)'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => onStartTrailerRecord('16:9')}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/45 text-sky-200 font-bold text-xs transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>16:9</span>
+              </button>
+            </div>
           </div>
 
           {/* 2 Role Selection Cards */}
@@ -340,7 +373,7 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
 
         {/* Footer Actions */}
         <div className="px-4 sm:px-6 py-3.5 border-t border-white/10 bg-slate-950/75 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={() => setShowAbout((v) => !v)}
@@ -359,6 +392,25 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
               >
                 <ShieldCheck className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                 <span>{txt.legalBtn}</span>
+              </button>
+            )}
+            {onReportBug && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onReportBug();
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/50 text-[11px] font-semibold text-rose-200 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <Bug className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                <span>
+                  {isRu
+                    ? 'Пожаловаться / Оставить отзыв'
+                    : isEn
+                      ? 'Report Bug / Feedback'
+                      : 'Хатогӣ / Пешниҳод'}
+                </span>
               </button>
             )}
           </div>

@@ -22,10 +22,13 @@ import {
 } from '../three/campusBuilders';
 import {
   getWalkGroundHeight,
+  resolveCameraSpringArm,
   resolveWalkCollision,
 } from '../three/campusCollision';
+import { updatePlayerStudentActor } from '../three/gtaActors';
 import { TextureRegistry } from '../three/textures';
 import { campusAudio } from '../services/campusAudio';
+import type { TrailerVideoRecorder } from '../services/trailerRecorder';
 import {
   CINEMA_TRAILER_SCENES,
   VIP_TOUR_STOPS,
@@ -47,16 +50,21 @@ import type {
   TechnoparkProjectId,
   TerminalInfoModalData,
   VirtualInputState,
+  WalkPerspective,
 } from '../types/campus';
 
 interface CampusViewportProps {
   lang: AppLanguage;
   timeOfDay: number;
   navigationMode: NavigationMode;
+  walkPerspective?: WalkPerspective;
   autoTourActive: boolean;
   tourMode?: ActiveTourMode;
   storiesAspectMode?: boolean;
+  trailerNonce?: number;
   trailerFadeElRef?: React.RefObject<HTMLDivElement | null>;
+  trailerRecorderRef?: React.MutableRefObject<TrailerVideoRecorder | null>;
+  onTrailerRecordProgress?: (pct: number) => void;
   xrayMode: boolean;
   selectedFloor: FloorSelection;
   cutawayEnabled: boolean;
@@ -86,6 +94,7 @@ interface CampusViewportProps {
   } | null;
   virtualInputRef?: React.MutableRefObject<VirtualInputState>;
   onSelectBuilding: (id: string | null) => void;
+  onToggleWalkPerspective?: () => void;
   onDoorHoverChange?: (door: DoorPlaqueInfo | null) => void;
   onInteractPromptChange?: (prompt: ActiveInteractPrompt | null) => void;
   onElevatorStateChange?: (state: ElevatorHudState | null) => void;
@@ -498,10 +507,14 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   lang,
   timeOfDay,
   navigationMode,
+  walkPerspective = 'third',
   autoTourActive,
   tourMode = 'none',
   storiesAspectMode = false,
+  trailerNonce = 0,
   trailerFadeElRef,
+  trailerRecorderRef,
+  onTrailerRecordProgress,
   xrayMode,
   selectedFloor,
   cutawayEnabled,
@@ -517,6 +530,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   cameraCommand,
   virtualInputRef,
   onSelectBuilding,
+  onToggleWalkPerspective,
   onDoorHoverChange,
   onInteractPromptChange,
   onElevatorStateChange,
@@ -540,11 +554,15 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   const [contextLost, setContextLost] = useState(false);
 
   // Mutable refs so React UI updates never re-initialize the WebGL canvas
+  const langRef = useRef<AppLanguage>(lang);
   const timeOfDayRef = useRef<number>(timeOfDay);
   const navModeRef = useRef<NavigationMode>(navigationMode);
+  const walkPerspectiveRef = useRef<WalkPerspective>(walkPerspective);
   const autoTourRef = useRef<boolean>(autoTourActive);
   const tourModeRef = useRef<ActiveTourMode>(tourMode);
   const trailerFadeDomRef = useRef(trailerFadeElRef);
+  const trailerRecorderDomRef = useRef(trailerRecorderRef);
+  const onTrailerRecordProgressRef = useRef(onTrailerRecordProgress);
   const xrayRef = useRef<boolean>(xrayMode);
   const selectedFloorRef = useRef<FloorSelection>(selectedFloor);
   const cutawayRef = useRef<boolean>(cutawayEnabled);
@@ -554,6 +572,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   const selectedIdRef = useRef<string | null>(selectedBuildingId);
   const activeRouteRef = useRef<CampusRouteResult | null>(activeRoute);
   const onSelectRef = useRef(onSelectBuilding);
+  const onToggleWalkPerspectiveRef = useRef(onToggleWalkPerspective);
   const onDoorHoverRef = useRef(onDoorHoverChange);
   const onInteractPromptRef = useRef(onInteractPromptChange);
   const onElevatorStateRef = useRef(onElevatorStateChange);
@@ -572,11 +591,15 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   const onTrailerCompleteRef = useRef(onTrailerComplete);
   const onRegisterCaptureRef = useRef(onRegisterCapture);
 
+  langRef.current = lang;
   timeOfDayRef.current = timeOfDay;
   navModeRef.current = navigationMode;
+  walkPerspectiveRef.current = walkPerspective;
   autoTourRef.current = autoTourActive;
   tourModeRef.current = tourMode;
   trailerFadeDomRef.current = trailerFadeElRef;
+  trailerRecorderDomRef.current = trailerRecorderRef;
+  onTrailerRecordProgressRef.current = onTrailerRecordProgress;
   xrayRef.current = xrayMode;
   selectedFloorRef.current = selectedFloor;
   cutawayRef.current = cutawayEnabled;
@@ -586,6 +609,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   selectedIdRef.current = selectedBuildingId;
   activeRouteRef.current = activeRoute;
   onSelectRef.current = onSelectBuilding;
+  onToggleWalkPerspectiveRef.current = onToggleWalkPerspective;
   onDoorHoverRef.current = onDoorHoverChange;
   onInteractPromptRef.current = onInteractPromptChange;
   onElevatorStateRef.current = onElevatorStateChange;
@@ -629,7 +653,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       flyStateRef.current.active = false;
       tourResetRef.current?.();
     }
-  }, [autoTourActive, tourMode]);
+  }, [autoTourActive, tourMode, trailerNonce]);
 
   useEffect(() => {
     if (!cameraCommand) return;
@@ -680,6 +704,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareWebGL();
+    const isMobileGpu =
+      typeof window !== 'undefined' &&
+      (window.matchMedia('(pointer: coarse)').matches || window.innerWidth <= 900);
+    const maxAllowedDpr = isMobileGpu ? 1.25 : 1.5;
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
 
@@ -700,12 +728,14 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     camera.position.set(...OVERVIEW_POS);
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
+      antialias: !isSoftwareGl && !isMobileGpu,
       powerPreference: 'high-performance',
     });
     renderer.setSize(width, height);
     renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(Math.max(window.devicePixelRatio || 1, 1), 1.5)
+      isSoftwareGl
+        ? 1
+        : Math.min(Math.max(window.devicePixelRatio || 1, 1), maxAllowedDpr)
     );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -799,7 +829,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     );
     sunLight.position.copy(currentLighting.sunPos);
     sunLight.castShadow = !isSoftwareGl;
-    sunLight.shadow.mapSize.set(1024, 1024);
+    sunLight.shadow.mapSize.set(isMobileGpu ? 512 : 1024, isMobileGpu ? 512 : 1024);
     sunLight.shadow.camera.near = 20;
     sunLight.shadow.camera.far = 480;
     sunLight.shadow.camera.left = -165;
@@ -1190,13 +1220,17 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       }
     };
 
-    // First-Person Walk & FPV Drone Flight Mode State
+    // First/Third-Person GTA Student Walk & FPV Drone Flight Mode State
     const pressedKeys = new Set<string>();
     let walkYaw = CAMPUS_TILT_RAD;
-    let walkPitch = -0.04;
+    let walkPitch = -0.1;
     let walkFeetY = 0.24;
     let walkVelY = 0;
     let walkHeightOffset = 0;
+    let playerSiteX = -65.5;
+    let playerSiteZ = 42.0;
+    let playerFacingYaw = CAMPUS_TILT_RAD + Math.PI;
+    let currentChaseArm = 3.55;
     let droneYaw = CAMPUS_TILT_RAD - 0.35;
     let dronePitch = -0.22;
     let droneBank = 0;
@@ -1211,15 +1245,17 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       if (mode === 'walk') {
         flyStateRef.current.active = false;
         controls.enabled = false;
-        const spawnSx = -65.5;
-        const spawnSz = 42.0;
-        walkFeetY = getWalkGroundHeight(campusArtifacts.spatial, spawnSx, spawnSz);
+        playerSiteX = -65.5;
+        playerSiteZ = 42.0;
+        walkFeetY = getWalkGroundHeight(campusArtifacts.spatial, playerSiteX, playerSiteZ);
         walkVelY = 0;
         walkHeightOffset = 0;
-        const startPos = siteVecToWorld(spawnSx, walkFeetY + 1.72, spawnSz);
-        camera.position.set(startPos[0], startPos[1], startPos[2]);
         walkYaw = CAMPUS_TILT_RAD;
-        walkPitch = -0.03;
+        walkPitch = walkPerspectiveRef.current === 'third' ? -0.14 : -0.03;
+        playerFacingYaw = Math.PI;
+        currentChaseArm = 3.55;
+        const startPos = siteVecToWorld(playerSiteX, walkFeetY + 1.72, playerSiteZ);
+        camera.position.set(startPos[0], startPos[1], startPos[2]);
         camera.rotation.order = 'YXZ';
         camera.rotation.set(walkPitch, walkYaw, 0);
       } else if (mode === 'drone') {
@@ -1248,8 +1284,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         controls.enabled = true;
         controls.update();
       }
-      const [csx, csz] = worldToSite(camera.position.x, camera.position.z);
       const isWalkNow = mode === 'walk';
+      const [rawCsx, rawCsz] = worldToSite(camera.position.x, camera.position.z);
+      const csx = isWalkNow ? playerSiteX : rawCsx;
+      const csz = isWalkNow ? playerSiteZ : rawCsz;
       const inside = isWalkNow ? detectInsideBuildingAndFloor(csx, csz, walkFeetY) : null;
       campusArtifacts.updateDynamicCulling(
         csx,
@@ -1336,6 +1374,8 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     };
 
     walkTeleportFnRef.current = (target) => {
+      playerSiteX = target.siteX;
+      playerSiteZ = target.siteZ;
       walkFeetY = target.siteY;
       walkVelY = 0;
       walkHeightOffset = 0;
@@ -1343,7 +1383,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       const wp = siteVecToWorld(target.siteX, target.siteY + 1.72, target.siteZ);
       camera.position.set(wp[0], wp[1], wp[2]);
       walkYaw = target.yawRad ?? CAMPUS_TILT_RAD + Math.PI * 0.5;
-      walkPitch = -0.04;
+      walkPitch = walkPerspectiveRef.current === 'third' ? -0.14 : -0.04;
+      const [fsx, fsz] = worldToSite(-Math.sin(walkYaw), -Math.cos(walkYaw));
+      const [zox, zoz] = worldToSite(0, 0);
+      playerFacingYaw = Math.atan2(fsx - zox, fsz - zoz);
+      currentChaseArm = 3.55;
       camera.rotation.order = 'YXZ';
       camera.rotation.set(walkPitch, walkYaw, 0);
     };
@@ -1380,6 +1424,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       }
       if (e.code === 'KeyE' && navModeRef.current === 'walk' && !e.repeat) {
         triggerInteractAction();
+        return;
+      }
+      if (e.code === 'KeyC' && navModeRef.current === 'walk' && !e.repeat) {
+        onToggleWalkPerspectiveRef.current?.();
         return;
       }
       if (e.code === 'Space' && navModeRef.current === 'drone') {
@@ -1581,7 +1629,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       const w = container.clientWidth || window.innerWidth;
       const h = container.clientHeight || window.innerHeight;
       renderer.setPixelRatio(
-        isSoftwareGl ? 1 : Math.min(Math.max(window.devicePixelRatio || 1, 1), 1.5)
+        isSoftwareGl
+          ? 1
+          : Math.min(Math.max(window.devicePixelRatio || 1, 1), maxAllowedDpr)
       );
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
@@ -1725,10 +1775,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       }
 
       // 2. Camera Navigation & Zone-Aware Campus Soundscape
-      const [playerSx, playerSz] = worldToSite(
-        camera.position.x,
-        camera.position.z
-      );
+      const [camSx, camSz] = worldToSite(camera.position.x, camera.position.z);
+      const playerSx = navModeRef.current === 'walk' ? playerSiteX : camSx;
+      const playerSz = navModeRef.current === 'walk' ? playerSiteZ : camSz;
       const isNightEmpty = curHour >= 20.0 || curHour < 7.0;
       const isTwilightThin = curHour >= 19.0 && curHour < 20.0;
       const autoBreakTime =
@@ -1828,27 +1877,39 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           pressedKeys.has('ShiftLeft') ||
           pressedKeys.has('ShiftRight') ||
           Boolean(vInput?.sprint);
-        let finalSx = playerSx;
-        let finalSz = playerSz;
+        let finalSx = playerSiteX;
+        let finalSz = playerSiteZ;
+        let actualSpeedMs = 0;
 
         if (isMoving) {
           const mag = Math.min(1, _walkMove.length());
           const speed = (isSprinting ? 13.5 : 6.8) * mag;
+          actualSpeedMs = speed;
           currentSpeedKmh = speed * 3.6;
           _walkMove.normalize().multiplyScalar(speed * dt);
+          const [curWx, curWz] = siteToWorld(playerSiteX, playerSiteZ);
           const [targetSx, targetSz] = worldToSite(
-            camera.position.x + _walkMove.x,
-            camera.position.z + _walkMove.z
+            curWx + _walkMove.x,
+            curWz + _walkMove.z
           );
           [finalSx, finalSz] = resolveWalkCollision(
             campusArtifacts.spatial,
-            playerSx,
-            playerSz,
+            playerSiteX,
+            playerSiteZ,
             targetSx,
             targetSz,
             walkFeetY,
             0.44
           );
+          const moveDsx = targetSx - playerSiteX;
+          const moveDsz = targetSz - playerSiteZ;
+          if (moveDsx * moveDsx + moveDsz * moveDsz > 1e-6) {
+            const targetFacing = Math.atan2(moveDsx, moveDsz);
+            let diff = targetFacing - playerFacingYaw;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            playerFacingYaw += diff * Math.min(1, dt * 12);
+          }
           if (walkHeightOffset <= 0.02 && mag > 0.2) {
             campusAudio.triggerFootstep(isSprinting);
           }
@@ -1862,9 +1923,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           const inShaftX = Math.abs(finalSx - elev.siteX) < 1.12;
           const inShaftZ = finalSz < elev.doorSiteZ + 0.36 && finalSz > elev.cabinCenterZ - 1.15;
           const wasInside =
-            Math.abs(playerSx - elev.siteX) < 1.05 &&
-            playerSz <= elev.doorSiteZ + 0.05 &&
-            playerSz >= elev.cabinCenterZ - 1.1;
+            Math.abs(playerSiteX - elev.siteX) < 1.05 &&
+            playerSiteZ <= elev.doorSiteZ + 0.05 &&
+            playerSiteZ >= elev.cabinCenterZ - 1.1;
           const doorSlice = elev.doors[elev.currentFloor - 1];
           const cabAligned =
             !elev.moving &&
@@ -1903,13 +1964,81 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           walkFeetY = THREE.MathUtils.damp(walkFeetY, targetFeetY, 12.0, dt);
         }
 
+        playerSiteX = finalSx;
+        playerSiteZ = finalSz;
+
         const [wx, wz] = siteToWorld(finalSx, finalSz);
         const bob =
           isMoving && walkHeightOffset <= 0.02 && !ridingElev?.moving
             ? Math.sin(elapsed * 9.5) * 0.045
             : 0;
-        camera.position.set(wx, walkFeetY + walkHeightOffset + 1.72 + bob, wz);
-        camera.rotation.set(walkPitch, walkYaw, 0, 'YXZ');
+
+        const isThirdPerson = walkPerspectiveRef.current === 'third';
+        campusArtifacts.playerAvatar.group.visible = isThirdPerson;
+        if (isThirdPerson) {
+          campusArtifacts.playerAvatar.group.position.set(
+            finalSx,
+            walkFeetY + walkHeightOffset,
+            finalSz
+          );
+          campusArtifacts.playerAvatar.group.rotation.y = playerFacingYaw;
+          updatePlayerStudentActor(
+            campusArtifacts.playerAvatar,
+            dt,
+            actualSpeedMs,
+            isSprinting,
+            walkHeightOffset > 0.05
+          );
+
+          const clampedPitch = THREE.MathUtils.clamp(walkPitch, -0.35, 0.72);
+          const pivotX = wx + _walkRight.x * 0.42;
+          const pivotY = walkFeetY + walkHeightOffset + 1.5;
+          const pivotZ = wz + _walkRight.z * 0.42;
+
+          const cosP = Math.cos(clampedPitch);
+          const backX = Math.sin(walkYaw) * cosP;
+          const backY = -Math.sin(clampedPitch) + 0.14;
+          const backZ = Math.cos(walkYaw) * cosP;
+          const maxArm = 3.55;
+
+          const [pivSx, pivSz] = worldToSite(pivotX, pivotZ);
+          const [desSx, desSz] = worldToSite(
+            pivotX + backX * maxArm,
+            pivotZ + backZ * maxArm
+          );
+          const springFrac = resolveCameraSpringArm(
+            campusArtifacts.spatial,
+            pivSx,
+            pivotY,
+            pivSz,
+            desSx,
+            Math.max(walkFeetY + 0.36, pivotY + backY * maxArm),
+            desSz
+          );
+          const desiredArm = Math.max(0.72, maxArm * springFrac);
+          currentChaseArm = THREE.MathUtils.damp(
+            currentChaseArm,
+            desiredArm,
+            desiredArm < currentChaseArm ? 22 : 9,
+            dt
+          );
+
+          camera.position.set(
+            pivotX + backX * currentChaseArm,
+            Math.max(walkFeetY + 0.36, pivotY + backY * currentChaseArm),
+            pivotZ + backZ * currentChaseArm
+          );
+          camera.lookAt(
+            pivotX - Math.sin(walkYaw) * 10,
+            pivotY + Math.sin(clampedPitch) * 10,
+            pivotZ - Math.cos(walkYaw) * 10
+          );
+          interactRaycaster.far = 7.2;
+        } else {
+          camera.position.set(wx, walkFeetY + walkHeightOffset + 1.72 + bob, wz);
+          camera.rotation.set(walkPitch, walkYaw, 0, 'YXZ');
+          interactRaycaster.far = 4.2;
+        }
       } else if (navModeRef.current === 'drone') {
         if (vInput && (vInput.lookDx !== 0 || vInput.lookDy !== 0)) {
           droneYaw -= vInput.lookDx * 0.0048;
@@ -2045,6 +2174,27 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         // Smooth ease in-out for cinematic tracking shot
         const easedU = localU * localU * (3 - 2 * localU);
 
+        // Animate playable student hero inside Trailer Scene 2 (climb) & Scene 4 (finale w/ smartphone)
+        const avatar = campusArtifacts.playerAvatar;
+        if (sceneSpec.followStudent) {
+          avatar.group.visible = true;
+          const sx = THREE.MathUtils.lerp(-58.0, -82.0, easedU);
+          const sy = localU < 0.35
+            ? THREE.MathUtils.lerp(0.35, 1.0, localU / 0.35)
+            : THREE.MathUtils.lerp(1.0, 18.2, (localU - 0.35) / 0.65);
+          const sz = THREE.MathUtils.lerp(20.0, 19.6, easedU);
+          avatar.group.position.set(sx, sy, sz);
+          avatar.group.rotation.y = -Math.PI * 0.5;
+          updatePlayerStudentActor(avatar, dt, 2.4, false, false);
+        } else if (sceneSpec.showPlayerHero) {
+          avatar.group.visible = true;
+          avatar.group.position.set(-55.2, 0.25, 20.4);
+          avatar.group.rotation.y = Math.atan2(-44 - -55.2, 34 - 20.4);
+          updatePlayerStudentActor(avatar, dt, 0, false, false);
+        } else {
+          avatar.group.visible = false;
+        }
+
         _tourPos.set(
           THREE.MathUtils.lerp(sceneSpec.startPos[0], sceneSpec.endPos[0], easedU),
           THREE.MathUtils.lerp(sceneSpec.startPos[1], sceneSpec.endPos[1], easedU),
@@ -2171,6 +2321,21 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           }
         }
         controls.update();
+      }
+
+      if (navModeRef.current !== 'walk' && tourModeRef.current !== 'trailer') {
+        campusArtifacts.playerAvatar.group.visible = false;
+      }
+
+      const showBeacons = navModeRef.current === 'walk' && tourModeRef.current !== 'trailer';
+      const beaconPulse = 1 + Math.sin(elapsed * 3.5) * 0.1;
+      for (let bIdx = 0; bIdx < campusArtifacts.doorBeacons.length; bIdx++) {
+        const bcn = campusArtifacts.doorBeacons[bIdx];
+        bcn.group.visible = showBeacons;
+        if (showBeacons) {
+          bcn.ring.scale.setScalar(beaconPulse);
+          bcn.beam.rotation.y = elapsed * 1.4;
+        }
       }
 
       skyDomeMesh.position.copy(camera.position);
@@ -2555,6 +2720,30 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
 
       renderer.render(scene, camera);
 
+      if (
+        tourModeRef.current === 'trailer' &&
+        trailerRecorderDomRef.current?.current?.isRecording()
+      ) {
+        const recScene = CINEMA_TRAILER_SCENES[trailerSceneIdx];
+        const lU = THREE.MathUtils.clamp(
+          trailerSceneLocalElapsed / recScene.durationSec,
+          0,
+          1
+        );
+        const totalProg = Math.min(1, trailerElapsed / TOTAL_TRAILER_SEC);
+        trailerRecorderDomRef.current.current.drawFrame(
+          renderer.domElement,
+          recScene,
+          lU,
+          trailerSceneIdx,
+          langRef.current,
+          totalProg
+        );
+        if (labelFrameCounter % 4 === 0) {
+          onTrailerRecordProgressRef.current?.(Math.round(totalProg * 100));
+        }
+      }
+
       // 8. Throttled Screen-Projected Bilingual Building Labels
       labelFrameCounter++;
       if (layersRef.current.buildingLabels && labelFrameCounter % 3 === 0) {
@@ -2587,18 +2776,23 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       // 9. Throttled Real-Time GPS Telemetry, Live Route Progress & Mini-Map Sync
       targetEmitCounter++;
       telemetryEmitCounter++;
-      const refWorldX =
-        navModeRef.current === 'orbit' ? controls.target.x : camera.position.x;
-      const refWorldZ =
-        navModeRef.current === 'orbit' ? controls.target.z : camera.position.z;
+      const isWalkModeTelemetry = navModeRef.current === 'walk';
+      const [refWPosX, refWPosZ] = isWalkModeTelemetry
+        ? siteToWorld(playerSiteX, playerSiteZ)
+        : [
+            navModeRef.current === 'orbit' ? controls.target.x : camera.position.x,
+            navModeRef.current === 'orbit' ? controls.target.z : camera.position.z,
+          ];
+      const refWorldX = refWPosX;
+      const refWorldZ = refWPosZ;
 
       if (labelFrameCounter % 4 === 0) {
         const isWalkNow = navModeRef.current === 'walk';
-        const cullRefX =
-          navModeRef.current === 'orbit' ? controls.target.x : camera.position.x;
-        const cullRefZ =
-          navModeRef.current === 'orbit' ? controls.target.z : camera.position.z;
-        const [cSx, cSz] = worldToSite(cullRefX, cullRefZ);
+        const cullRefX = refWPosX;
+        const cullRefZ = refWPosZ;
+        const [cSx, cSz] = isWalkNow
+          ? [playerSiteX, playerSiteZ]
+          : worldToSite(cullRefX, cullRefZ);
 
         // Tour / Trailer interior cutaway inspection override
         let inspectBuildingId: string | null = null;
@@ -2641,7 +2835,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       }
 
       if (telemetryEmitCounter % 8 === 0) {
-        const [tSx, tSz] = worldToSite(refWorldX, refWorldZ);
+        const [tSx, tSz] = isWalkModeTelemetry
+          ? [playerSiteX, playerSiteZ]
+          : worldToSite(refWorldX, refWorldZ);
         const geo = localToLatLon(refWorldX, refWorldZ);
         _orbitLookDir.set(0, 0, -1).applyQuaternion(camera.quaternion);
         const siteHeadingRad =
@@ -2759,20 +2955,29 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         }`}
       />
 
-      {/* First-Person Walk Mode HUD Bar */}
+      {/* Walk Mode HUD Bar (3rd-Person GTA Default + 1P Toggle) */}
       {navigationMode === 'walk' && !photoMode && tourMode !== 'trailer' && (
         <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-20 max-w-[94vw]">
-          <div className="pointer-events-auto flex items-center gap-2.5 sm:gap-3 rounded-lg border border-amber-400/35 bg-[rgba(15,23,42,0.92)] px-3 py-1.5 text-xs text-slate-200 shadow-xl">
+          <div className="pointer-events-auto flex items-center gap-2 sm:gap-2.5 rounded-lg border border-amber-400/35 bg-[rgba(15,23,42,0.92)] px-3 py-1.5 text-xs text-slate-200 shadow-xl">
             <span className="font-semibold text-amber-300 whitespace-nowrap">
               {lang === 'ru' ? 'Прогулка' : lang === 'en' ? 'Walk Mode' : 'Сайругашт'}
             </span>
             <span className="text-slate-300 hidden md:inline whitespace-nowrap">
               {lang === 'ru'
-                ? 'WASD · Space прыжок · Shift бег · Мышь обзор · Открытые входы в корпуса'
+                ? 'WASD · Space прыжок · Shift бег · C вид'
                 : lang === 'en'
-                  ? 'WASD · Space jump · Shift sprint · Mouse look · Open building entrances'
-                  : 'WASD · Space ҷаҳиш · Shift давидан · Муш нигоҳ'}
+                  ? 'WASD · Space jump · Shift sprint · C view'
+                  : 'WASD · Space ҷаҳиш · Shift давидан · C намуд'}
             </span>
+            {onToggleWalkPerspective && (
+              <button
+                type="button"
+                onClick={() => onToggleWalkPerspective()}
+                className="rounded px-2 py-0.5 text-[11px] font-semibold bg-sky-500/20 border border-sky-400/40 text-sky-200 hover:bg-sky-500/35 transition-colors whitespace-nowrap cursor-pointer"
+              >
+                {walkPerspective === 'third' ? '3P GTA' : '1P'}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onExitWalkMode?.()}

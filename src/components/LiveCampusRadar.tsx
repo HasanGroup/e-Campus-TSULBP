@@ -36,14 +36,14 @@ interface RadarFootprint {
 }
 
 const RADAR_FOOTPRINTS: RadarFootprint[] = [
-  { id: 'rectorate', code: 'B1', x: -86, z: 20, w: 38, d: 18 },
-  { id: 'northeast_main_hall', code: 'К2', x: 40, z: -64, w: 49, d: 16 },
-  { id: 'building_5_new', code: 'БИБ', x: 44, z: -12, w: 12, d: 28 },
-  { id: 'east_rotunda_hall', code: 'ТП', x: 46, z: 19, w: 15, d: 15 },
-  { id: 'south_stadium_pavilion', code: 'К5', x: 46, z: -94, w: 22, d: 13 },
-  { id: 'sports_gym', code: 'СЗ', x: 19, z: -94, w: 22, d: 13 },
-  { id: 'stadium', code: 'СТ', x: 2, z: -10, w: 34, d: 38 },
-  { id: 'main_gate', code: 'Д1', x: -76, z: 98, w: 26, d: 6 },
+  { id: 'rectorate', code: 'R', x: -86, z: 20, w: 38, d: 18 },
+  { id: 'northeast_main_hall', code: '2', x: 40, z: -64, w: 49, d: 16 },
+  { id: 'building_5_new', code: 'L', x: 44, z: -12, w: 12, d: 28 },
+  { id: 'east_rotunda_hall', code: 'T', x: 46, z: 19, w: 15, d: 15 },
+  { id: 'south_stadium_pavilion', code: '5', x: 46, z: -94, w: 22, d: 13 },
+  { id: 'sports_gym', code: 'G', x: 19, z: -94, w: 22, d: 13 },
+  { id: 'stadium', code: 'S', x: 2, z: -10, w: 34, d: 38 },
+  { id: 'main_gate', code: 'GATE', x: -76, z: 98, w: 26, d: 6 },
 ];
 
 export const LiveCampusRadar: React.FC<LiveCampusRadarProps> = ({
@@ -348,10 +348,10 @@ export const LiveCampusRadar: React.FC<LiveCampusRadarProps> = ({
 
       <div
         aria-label={isRu ? 'Live-радар кампуса' : isEn ? 'Live campus radar' : 'Радари зиндаи шаҳрак'}
-        className="flex items-center gap-2.5 rounded-full border border-white/15 bg-[rgba(11,18,34,0.92)] p-1.5 pr-3.5 shadow-2xl"
+        className="flex items-center gap-2 rounded-2xl border border-white/15 bg-[rgba(11,18,34,0.92)] p-1.5 pr-3 shadow-2xl"
       >
-        {/* Circular Compact Campus Radar / Auto Floor-Plan Mode */}
-        <div className="relative w-[84px] h-[84px] sm:w-[104px] sm:h-[104px] rounded-full overflow-hidden border border-sky-400/35 bg-[#07101f] shrink-0">
+        {/* GTA-Style Corner Square Minimap / Auto Floor-Plan Mode */}
+        <div className="relative w-[86px] h-[86px] sm:w-[108px] sm:h-[108px] rounded-xl overflow-hidden border-2 border-amber-400/35 bg-[#07101f] shrink-0">
           {floorPlan ? (
             renderIndoorFloorPlanSvg()
           ) : (
@@ -395,19 +395,35 @@ export const LiveCampusRadar: React.FC<LiveCampusRadarProps> = ({
               {RADAR_FOOTPRINTS.map((b) => {
                 const isTarget = targetMeta?.id === b.id;
                 return (
-                  <rect
+                  <g
                     key={b.id}
-                    x={b.x - b.w * 0.5}
-                    y={b.z - b.d * 0.5}
-                    width={b.w}
-                    height={b.d}
-                    rx={2}
-                    fill={isTarget ? '#f59e0b' : '#24344e'}
-                    stroke={isTarget ? '#fef3c7' : '#475569'}
-                    strokeWidth={isTarget ? 2.2 : 1.1}
                     onClick={() => onSelectBuilding(b.id)}
                     className="cursor-pointer"
-                  />
+                  >
+                    <rect
+                      x={b.x - b.w * 0.5}
+                      y={b.z - b.d * 0.5}
+                      width={b.w}
+                      height={b.d}
+                      rx={2}
+                      fill={isTarget ? '#f59e0b' : '#24344e'}
+                      stroke={isTarget ? '#fef3c7' : '#475569'}
+                      strokeWidth={isTarget ? 2.2 : 1.1}
+                    />
+                    {b.code.length <= 2 && (
+                      <text
+                        x={b.x}
+                        y={b.z + 4}
+                        textAnchor="middle"
+                        fill={isTarget ? '#020617' : '#fde68a'}
+                        fontSize="12"
+                        fontWeight="bold"
+                        fontFamily="sans-serif"
+                      >
+                        {b.code}
+                      </text>
+                    )}
+                  </g>
                 );
               })}
 
