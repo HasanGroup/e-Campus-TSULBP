@@ -13,16 +13,17 @@ import {
 import type { AppLanguage } from '../types/campus';
 
 export type LegalModalTab = 'copyright' | 'privacy' | 'terms' | 'feedback';
+export type FeedbackCategory = 'suggestion' | 'bug' | 'complaint';
 
 interface LegalFeedbackModalProps {
   isOpen: boolean;
   initialTab?: LegalModalTab;
+  initialCategory?: FeedbackCategory;
   lang: AppLanguage;
   onChangeLang: (lang: AppLanguage) => void;
   onClose: () => void;
 }
 
-type FeedbackCategory = 'suggestion' | 'bug' | 'complaint';
 type FeedbackRole = 'student' | 'faculty' | 'guest';
 
 interface StoredFeedbackEntry {
@@ -50,12 +51,13 @@ function loadFeedbackHistory(): StoredFeedbackEntry[] {
 export const LegalFeedbackModal: React.FC<LegalFeedbackModalProps> = ({
   isOpen,
   initialTab = 'copyright',
+  initialCategory = 'suggestion',
   lang,
   onChangeLang,
   onClose,
 }) => {
   const [activeTab, setActiveTab] = useState<LegalModalTab>(initialTab);
-  const [category, setCategory] = useState<FeedbackCategory>('suggestion');
+  const [category, setCategory] = useState<FeedbackCategory>(initialCategory);
   const [name, setName] = useState('');
   const [role, setRole] = useState<FeedbackRole>('student');
   const [message, setMessage] = useState('');
@@ -68,10 +70,11 @@ export const LegalFeedbackModal: React.FC<LegalFeedbackModalProps> = ({
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
+      setCategory(initialCategory);
       setSubmittedBanner(false);
       setFormError(null);
     }
-  }, [isOpen, initialTab]);
+  }, [isOpen, initialTab, initialCategory]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -224,7 +227,7 @@ export const LegalFeedbackModal: React.FC<LegalFeedbackModalProps> = ({
 
           <div className="flex items-center gap-2 shrink-0">
             <div className="flex items-center bg-slate-950/80 p-0.5 rounded-md border border-white/15">
-              {(['ru', 'tj'] as const).map((code) => (
+              {(['tj', 'ru', 'en'] as const).map((code) => (
                 <button
                   key={code}
                   type="button"

@@ -1,4 +1,6 @@
-export type AppLanguage = 'ru' | 'tj';
+export type AppLanguage = 'ru' | 'tj' | 'en';
+
+export type ActiveTourMode = 'none' | 'standard' | 'vip' | 'trailer';
 
 export type CameraPresetId =
   | 'overview'
@@ -46,7 +48,12 @@ export type InteractableKind =
   | 'elevator'
   | 'schedule'
   | 'computer'
-  | 'printer';
+  | 'printer'
+  | 'ereception'
+  | 'cafeteria'
+  | 'project_expo';
+
+export type TechnoparkProjectId = 'mars' | 'vtortj' | 'vatan360';
 
 export interface ActiveInteractPrompt {
   id: string;
@@ -61,6 +68,7 @@ export interface ActiveInteractPrompt {
   elevatorBuildingId?: string;
   roomTitleRu?: string;
   roomTitleTj?: string;
+  projectId?: TechnoparkProjectId;
 }
 
 export interface ElevatorHudState {
@@ -79,6 +87,8 @@ export interface TerminalInfoModalData {
   subtitleTj: string;
   buildingId: string;
 }
+
+export type SmartRoomStatus = 'class' | 'free' | 'lab_conf';
 
 export interface TeleportLocation {
   id: string;

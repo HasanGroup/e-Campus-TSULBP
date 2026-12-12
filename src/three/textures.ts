@@ -1998,5 +1998,115 @@ export function createInteriorWayfindingSignTexture(
   return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
 }
 
+export function createKioskScreenTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number,
+  title: string,
+  subtitle: string,
+  accentHex = '#38bdf8'
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0, '#091529');
+  grad.addColorStop(1, '#112645');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 512);
+
+  ctx.strokeStyle = accentHex;
+  ctx.lineWidth = 8;
+  ctx.strokeRect(12, 12, 488, 488);
+
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(24, 24, 464, 76);
+
+  ctx.fillStyle = '#071222';
+  ctx.font = '800 32px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(title, 256, 62);
+
+  ctx.fillStyle = '#e2e8f0';
+  ctx.font = '600 22px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText(subtitle, 256, 148);
+
+  // Stylized UI cards
+  for (let i = 0; i < 3; i++) {
+    const y = 192 + i * 86;
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.fillRect(42, y, 428, 66);
+    ctx.fillStyle = accentHex;
+    ctx.fillRect(42, y, 14, 66);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.fillRect(76, y + 18, 250 - i * 28, 12);
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.fillRect(76, y + 40, 180, 10);
+  }
+
+  ctx.fillStyle = accentHex;
+  ctx.font = '700 22px "JetBrains Mono", monospace';
+  ctx.fillText('[ E ] · TOUCH / CLICK', 256, 468);
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
+}
+
+export function createProjectExpoTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number,
+  title: string,
+  subtitle: string,
+  accentHex: string
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 384;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 512, 384);
+  grad.addColorStop(0, '#071324');
+  grad.addColorStop(1, '#102846');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 384);
+
+  ctx.strokeStyle = accentHex;
+  ctx.lineWidth = 8;
+  ctx.strokeRect(10, 10, 492, 364);
+
+  ctx.fillStyle = accentHex;
+  ctx.fillRect(10, 10, 492, 64);
+
+  ctx.fillStyle = '#071222';
+  ctx.font = '800 30px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(title, 256, 42);
+
+  ctx.fillStyle = '#bae6fd';
+  ctx.font = '600 21px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText(subtitle, 256, 118);
+
+  // Graphic icon ring
+  ctx.strokeStyle = accentHex;
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(256, 224, 62, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';
+  ctx.beginPath();
+  ctx.arc(256, 224, 48, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '700 22px "JetBrains Mono", monospace';
+  ctx.fillText('HASAN GROUP · ДДҲБСТ', 256, 336);
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
+}
+
+
 
 

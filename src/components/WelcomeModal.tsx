@@ -1,9 +1,11 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Building2,
   Compass,
+  Crown,
   ExternalLink,
+  Film,
   GraduationCap,
   ShieldCheck,
   Sparkles,
@@ -16,6 +18,9 @@ interface WelcomeModalProps {
   isOpen: boolean;
   lang: AppLanguage;
   onChangeLang: (lang: AppLanguage) => void;
+  onSelectStudent: () => void;
+  onSelectVipTour: () => void;
+  onStartTrailer: () => void;
   onOpenLegal?: () => void;
   onClose: () => void;
 }
@@ -24,9 +29,14 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
   isOpen,
   lang,
   onChangeLang,
+  onSelectStudent,
+  onSelectVipTour,
+  onStartTrailer,
   onOpenLegal,
   onClose,
 }) => {
+  const [showAbout, setShowAbout] = useState(false);
+
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -41,44 +51,108 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
   if (!isOpen) return null;
 
   const isRu = lang === 'ru';
+  const isEn = lang === 'en';
+
+  const txt = {
+    location: isRu
+      ? 'Худжанд · 17-й микрорайон'
+      : isEn
+        ? 'Khujand · 17th Microdistrict'
+        : 'Хуҷанд · Маҳаллаи 17-ум',
+    uniTitle: isRu
+      ? 'Таджикский государственный университет права, бизнеса и политики (ТГУПБП / ДДҲБСТ)'
+      : isEn
+        ? 'Tajik State University of Law, Business and Politics (TSULBP)'
+        : 'Донишгоҳи давлатии ҳуқуқ, бизнес ва сиёсати Тоҷикистон (ДДҲБСТ / ТГУПБП)',
+    subtitle: isRu
+      ? 'Интерактивный 3D-двойник кампуса v1.0 · Выберите режим входа или посмотрите кино-трейлер'
+      : isEn
+        ? 'Interactive 3D Digital Campus Twin v1.0 · Choose your entry experience or watch the premiere trailer'
+        : 'Дугоники интерактивии 3D-и шаҳрак v1.0 · Реҷаи воридшавиро интихоб кунед ё трейлерро тамошо намоед',
+    studentTitle: isRu
+      ? 'Студент / Абитуриент'
+      : isEn
+        ? 'Student / Applicant'
+        : 'Донишҷӯ / Довталаб',
+    studentDesc: isRu
+      ? 'Свободная прогулка по кампусу и этажам, поиск преподавателей, расписание пар, технопарк и столовая.'
+      : isEn
+        ? 'Free campus & indoor floor exploration, faculty locator, live schedule, Technopark startups & canteen.'
+        : 'Сайругашти озод дар биноҳо, ҷустуҷӯи омӯзгорон, ҷадвали дарсҳо, технопарк ва ошхона.',
+    studentCta: isRu
+      ? 'Войти в кампус'
+      : isEn
+        ? 'Enter Campus'
+        : 'Ворид шудан',
+    vipTitle: isRu
+      ? 'VIP-тур / Делегация'
+      : isEn
+        ? 'VIP Tour / Delegation'
+        : 'VIP-сайр / Меҳмонон',
+    vipDesc: isRu
+      ? 'Автоматическая кинематографичная экскурсия для руководства и гостей: Ректорат, приёмная, актовый зал, IT-классы, Технопарк.'
+      : isEn
+        ? 'Guided automated executive tour across Rectorate reception, 6th-floor conference hall, IT labs, Technopark & Stadium.'
+        : 'Экскурсияи худкори ташрифотӣ барои роҳбарият ва меҳмонон: Раёсат, қабулгоҳ, толори конфронс, Технопарк.',
+    vipCta: isRu
+      ? 'Начать VIP-тур'
+      : isEn
+        ? 'Start VIP Tour'
+        : 'Оғози VIP-сайр',
+    trailerCta: isRu
+      ? 'Смотреть трейлер v1.0'
+      : isEn
+        ? 'Watch Trailer v1.0'
+        : 'Тамошои трейлер v1.0',
+    skipCta: isRu
+      ? 'Пропустить в кампус →'
+      : isEn
+        ? 'Skip to Campus →'
+        : 'Гузаштан ба шаҳрак →',
+    aboutBtn: isRu
+      ? 'О проекте и авторах'
+      : isEn
+        ? 'About & Credits'
+        : 'Дар бораи лоиҳа',
+    legalBtn: isRu
+      ? 'Права и обратная связь'
+      : isEn
+        ? 'Legal & Feedback'
+        : 'Ҳуқуқ ва муроҷиат',
+  };
 
   return (
     <div
       role="dialog"
       aria-modal="true"
       aria-labelledby="welcome-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80"
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/65"
     >
-      <div className="relative w-full max-w-2xl max-h-[90dvh] flex flex-col rounded-xl border border-white/15 bg-[rgba(11,18,34,0.97)] text-slate-100 shadow-2xl overflow-hidden">
+      <div className="relative w-full max-w-3xl max-h-[92dvh] flex flex-col rounded-2xl border border-white/15 bg-[rgba(11,18,34,0.92)] text-slate-100 shadow-2xl overflow-hidden">
         {/* Top Accent Strip */}
         <div className="h-1 w-full bg-gradient-to-r from-amber-500 via-sky-400 to-emerald-400 shrink-0" />
 
         {/* Header */}
-        <div className="px-5 py-4 border-b border-white/10 flex items-start justify-between gap-3 shrink-0">
+        <div className="px-4 sm:px-6 py-4 border-b border-white/10 flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono-tabular text-amber-400">
-              <span>e-Campus TSULBP</span>
+              <span>e-Campus TSULBP · v1.0</span>
               <span aria-hidden="true">·</span>
-              <span className="text-slate-400">
-                {isRu
-                  ? 'Худжанд · 17-й микрорайон'
-                  : 'Хуҷанд · Маҳаллаи 17-ум'}
-              </span>
+              <span className="text-slate-400">{txt.location}</span>
             </div>
             <h2
               id="welcome-modal-title"
-              className="mt-1 text-lg md:text-xl font-bold text-white leading-snug tracking-tight"
+              className="mt-1 text-base sm:text-xl font-bold text-white leading-snug tracking-tight"
             >
-              {isRu
-                ? 'Таджикский государственный университет права, бизнеса и политики (ТГУПБП / ДДҲБСТ)'
-                : 'Донишгоҳи давлатии ҳуқуқ, бизнес ва сиёсати Тоҷикистон (ДДҲБСТ / ТГУПБП)'}
+              {txt.uniTitle}
             </h2>
+            <p className="mt-1 text-xs text-slate-300">{txt.subtitle}</p>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {/* Language Switcher */}
-            <div className="flex items-center bg-slate-950/80 p-0.5 rounded-md border border-white/15">
-              {(['ru', 'tj'] as const).map((code) => (
+            {/* 3-Language Switcher: TJ / RU / EN */}
+            <div className="flex items-center bg-slate-950/85 p-0.5 rounded-md border border-white/15">
+              {(['tj', 'ru', 'en'] as const).map((code) => (
                 <button
                   key={code}
                   type="button"
@@ -89,7 +163,7 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
-                  {code === 'ru' ? 'RU' : 'TJ'}
+                  {code === 'tj' ? 'Тоҷикӣ' : code === 'ru' ? 'RU' : 'EN'}
                 </button>
               ))}
             </div>
@@ -97,7 +171,7 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              aria-label={isRu ? 'Закрыть окно' : 'Пӯшидани равзана'}
+              aria-label={isRu ? 'Закрыть' : isEn ? 'Close' : 'Пӯшидан'}
               className="p-1.5 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -106,157 +180,195 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
         </div>
 
         {/* Scrollable Content */}
-        <div className="px-5 py-4 space-y-4 overflow-y-auto inspector-scroll text-xs md:text-[13px] leading-relaxed">
-          {/* 1. Welcome & University Info */}
-          <section className="rounded-lg border border-white/10 bg-slate-900/70 p-3.5 space-y-2">
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2 text-amber-300 font-semibold text-xs uppercase tracking-wider">
-                <GraduationCap className="w-4 h-4 shrink-0" />
-                <span>
-                  {isRu ? 'Добро пожаловать в кампус' : 'Хуш омадед ба кампус'}
-                </span>
+        <div className="px-4 sm:px-6 py-4 space-y-4 overflow-y-auto inspector-scroll text-xs md:text-[13px] leading-relaxed">
+          {/* Primary Cinema Trailer Banner */}
+          <div className="rounded-xl border border-amber-400/35 bg-gradient-to-r from-amber-500/15 via-sky-500/10 to-slate-900/80 p-3.5 sm:p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wider text-amber-300">
+                <Film className="w-4 h-4 shrink-0" />
+                <span>Premiere Teaser v1.0 · 16:9 / 9:16 Stories</span>
               </div>
-              <a
-                href="https://tsulbp.tj"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-400 hover:text-sky-300 underline"
-              >
-                <span>tsulbp.tj</span>
-                <ExternalLink className="w-3 h-3" />
-              </a>
+              <p className="mt-1 text-xs text-slate-200">
+                {isRu
+                  ? '30-секундный кинематографичный облет всех 7 этажей, стадиона и ночного заката кампуса.'
+                  : isEn
+                    ? '27-second cinematic premiere flyover across the 7-story campus, conference hall, stadium & sunset.'
+                    : 'Намоиши синамоии 27-сониявии тамоми биноҳо, толори конфронс, варзишгоҳ ва ғуруби шаҳрак.'}
+              </p>
             </div>
-            <p className="text-slate-200">
-              {isRu
-                ? 'Добро пожаловать на интерактивный 3D-портал Таджикского государственного университета права, бизнеса и политики (ТГУПБП / ДДҲБСТ), расположенного в 17-м микрорайоне города Худжанд вдоль проспекта Ташкентский. Цифровой двойник объединяет Главный 7-этажный корпус (Ректорат), 2-й и 5-й учебные корпуса, Технопарк, Научную библиотеку, Спортзал и центральный стадион.'
-                : 'Хуш омадед ба портали интерактивии 3D-и Донишгоҳи давлатии ҳуқуқ, бизнес ва сиёсати Тоҷикистон (ДДҲБСТ), ки дар маҳаллаи 17-уми шаҳри Хуҷанд дар канори хиёбони Тошканд ҷойгир аст. Ин муҳити рақамӣ бинои 7-ошёнаи асосӣ (Раёсат), биноҳои 2-юм ва 5-ум, Парки технологӣ, Китобхонаи илмӣ, Толори варзишӣ ва варзишгоҳи марказиро фаро мегирад.'}
-            </p>
-          </section>
-
-          {/* 2. Purpose of the Project */}
-          <section className="rounded-lg border border-white/10 bg-slate-900/70 p-3.5 space-y-2">
-            <div className="flex items-center gap-2 text-sky-300 font-semibold text-xs uppercase tracking-wider">
-              <Compass className="w-4 h-4 shrink-0" />
-              <span>{isRu ? 'Цель проекта' : 'Мақсади лоиҳа'}</span>
-            </div>
-            <p className="text-slate-300">
-              {isRu
-                ? 'Помочь студентам, абитуриентам, преподавателям и гостям свободно ориентироваться на территории кампуса, находить нужные корпуса, факультеты и кафедры в реальном времени, а также совершать виртуальные прогулки и панорамные экскурсии с открытыми интерьерами ключевых зданий.'
-                : 'Кумак ба донишҷӯён, довталабон, омӯзгорон ва меҳмонон барои шиносоии осон бо қаламрави донишгоҳ, ҷустуҷӯи фаврии биноҳо, факултетҳо ва кафедраҳо, инчунин анҷоми сайругашти виртуалӣ ва тамошои дохили биноҳои асосӣ.'}
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 pt-1 text-[11px] text-slate-300">
-              <div className="rounded border border-white/10 bg-slate-950/60 px-2.5 py-2 flex items-center gap-2">
-                <Building2 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                <span>
-                  {isRu
-                    ? 'Кликабельные корпуса и интерьеры'
-                    : 'Биноҳои интерактивӣ ва дохили онҳо'}
-                </span>
-              </div>
-              <div className="rounded border border-white/10 bg-slate-950/60 px-2.5 py-2 flex items-center gap-2">
-                <Compass className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>
-                  {isRu
-                    ? 'Режим прогулки WASD и авто-экскурсия'
-                    : 'Сайругашти WASD ва экскурсия'}
-                </span>
-              </div>
-              <div className="rounded border border-white/10 bg-slate-950/60 px-2.5 py-2 flex items-center gap-2">
-                <Sparkles className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                <span>
-                  {isRu
-                    ? 'День · Закат · Ночь и поиск'
-                    : 'Рӯз · Ғуруб · Шаб ва ҷустуҷӯ'}
-                </span>
-              </div>
-            </div>
-          </section>
-
-          {/* 3. Authorship & Credits */}
-          <section className="rounded-lg border border-amber-400/25 bg-amber-950/20 p-3.5 space-y-2">
-            <div className="flex items-center gap-2 text-amber-300 font-semibold text-xs uppercase tracking-wider">
-              <UserCheck className="w-4 h-4 shrink-0" />
-              <span>
-                {isRu ? 'Авторство и разработчики' : 'Муаллиф ва таҳиягарон'}
-              </span>
-            </div>
-            <p className="text-slate-100">
-              {isRu ? (
-                <>
-                  Проект спроектирован и разработан{' '}
-                  <strong className="text-white">
-                    Хасаном Абдуллоевым (Абдуллоев Хасан Акпарович / Hasan Abdulloev)
-                  </strong>{' '}
-                  — студентом 2-го курса факультета инновационных технологий и
-                  бухгалтерии (специальность «Веб-дизайн и компьютерная
-                  графика», группа{' '}
-                  <span className="font-mono-tabular text-amber-300">
-                    1-31.03.04.08
-                  </span>
-                  ) и основателем{' '}
-                  <strong className="text-amber-300">Hasan Group</strong> — в
-                  сотрудничестве с{' '}
-                  <strong className="text-sky-300">
-                    Искусственным интеллектом (Gemini / AI-assisted 3D engineering)
-                  </strong>{' '}
-                  в рамках цифровой трансформации ТГУПБП (ДДҲБСТ).
-                </>
-              ) : (
-                <>
-                  Лоиҳа аз ҷониби{' '}
-                  <strong className="text-white">
-                    Ҳасан Абдуллоев (Абдуллоев Хасан Акпарович / Hasan Abdulloev)
-                  </strong>{' '}
-                  — донишҷӯи курси 2-юми факултети технологияҳои инноватсионӣ
-                  ва баҳисобгирӣ (ихтисоси «Веб-дизайн ва графикаи компютерӣ»,
-                  гурӯҳи{' '}
-                  <span className="font-mono-tabular text-amber-300">
-                    1-31.03.04.08
-                  </span>
-                  ) ва муассиси{' '}
-                  <strong className="text-amber-300">Hasan Group</strong> — дар
-                  ҳамкорӣ бо{' '}
-                  <strong className="text-sky-300">
-                    Зеҳни сунъӣ (Gemini / AI-assisted 3D engineering)
-                  </strong>{' '}
-                  дар доираи табдилдиҳии рақамии ДДҲБСТ тарроҳӣ ва таҳия
-                  шудааст.
-                </>
-              )}
-            </p>
-          </section>
-        </div>
-
-        {/* Footer CTA */}
-        <div className="px-5 py-3.5 border-t border-white/10 bg-slate-950/70 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          {onOpenLegal ? (
             <button
               type="button"
-              onClick={() => {
-                onClose();
-                onOpenLegal();
-              }}
-              className="inline-flex items-center gap-1.5 text-[11px] text-slate-300 hover:text-amber-300 underline cursor-pointer"
+              onClick={onStartTrailer}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-lg"
             >
-              <ShieldCheck className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span>
-                {isRu
-                  ? 'Правовая информация и обратная связь'
-                  : 'Маълумоти ҳуқуқӣ ва робита'}
-              </span>
+              <Film className="w-4 h-4 shrink-0" />
+              <span>{txt.trailerCta}</span>
             </button>
-          ) : (
-            <span className="text-[11px] text-slate-400 font-mono-tabular">
-              © 2026 Hasan Group
-            </span>
+          </div>
+
+          {/* 2 Role Selection Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={onSelectStudent}
+              className="group text-left rounded-xl border border-sky-400/30 bg-slate-900/75 hover:bg-sky-950/40 hover:border-sky-400/70 p-4 flex flex-col justify-between gap-3 transition-colors cursor-pointer"
+            >
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-sm font-bold text-white">
+                    <GraduationCap className="w-4 h-4 text-sky-400 shrink-0" />
+                    <span>{txt.studentTitle}</span>
+                  </span>
+                  <ArrowRight className="w-4 h-4 text-sky-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  {txt.studentDesc}
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-sky-300">
+                <Compass className="w-3.5 h-3.5" />
+                <span>{txt.studentCta}</span>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={onSelectVipTour}
+              className="group text-left rounded-xl border border-amber-400/30 bg-slate-900/75 hover:bg-amber-950/35 hover:border-amber-400/70 p-4 flex flex-col justify-between gap-3 transition-colors cursor-pointer"
+            >
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-sm font-bold text-white">
+                    <Crown className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>{txt.vipTitle}</span>
+                  </span>
+                  <ArrowRight className="w-4 h-4 text-amber-400 group-hover:translate-x-0.5 transition-transform shrink-0" />
+                </div>
+                <p className="text-xs text-slate-300 leading-relaxed">
+                  {txt.vipDesc}
+                </p>
+              </div>
+              <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-300">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{txt.vipCta}</span>
+              </div>
+            </button>
+          </div>
+
+          {/* Expandable About & Authorship Credits */}
+          {showAbout && (
+            <div className="space-y-3 pt-1">
+              <section className="rounded-lg border border-white/10 bg-slate-900/70 p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 text-sky-300 font-semibold text-xs uppercase tracking-wider">
+                    <Building2 className="w-4 h-4 shrink-0" />
+                    <span>
+                      {isRu
+                        ? 'Цифровой двойник кампуса'
+                        : isEn
+                          ? 'Digital Campus Twin'
+                          : 'Дугоники рақамии шаҳрак'}
+                    </span>
+                  </div>
+                  <a
+                    href="https://tsulbp.tj"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-sky-400 hover:text-sky-300 underline"
+                  >
+                    <span>tsulbp.tj</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+                <p className="text-slate-300 text-xs">
+                  {isRu
+                    ? 'Объединяет Главный 7-этажный корпус (Ректорат), 2-й и 5-й учебные корпуса, Технопарк, Научную библиотеку, Спортзал и центральный стадион с открытыми этажами, лифтами и живым расписанием.'
+                    : isEn
+                      ? 'Unites the 7-story Main Rectorate tower, 2nd & 5th Academic buildings, Technopark, Scientific Library, Sports Arena, and Central Stadium with open interior floors, working elevators, and live schedules.'
+                      : 'Бинои 7-ошёнаи Раёсат, биноҳои таълимии 2 ва 5, Парки технологӣ, Китобхонаи илмӣ, Толори варзишӣ ва Варзишгоҳи марказиро бо ошёнаҳои кушода ва лифтҳо муттаҳид месозад.'}
+                </p>
+              </section>
+
+              <section className="rounded-lg border border-amber-400/25 bg-amber-950/20 p-3.5 space-y-2">
+                <div className="flex items-center gap-2 text-amber-300 font-semibold text-xs uppercase tracking-wider">
+                  <UserCheck className="w-4 h-4 shrink-0" />
+                  <span>
+                    {isRu
+                      ? 'Авторство и разработчики'
+                      : isEn
+                        ? 'Authorship & Engineering'
+                        : 'Муаллиф ва таҳиягарон'}
+                  </span>
+                </div>
+                <p className="text-slate-100 text-xs">
+                  {isRu ? (
+                    <>
+                      Проект спроектирован и разработан{' '}
+                      <strong className="text-white">
+                        Хасаном Абдуллоевым (Абдуллоев Хасан Акпарович / Hasan Abdulloev)
+                      </strong>{' '}
+                      — студентом 2-го курса факультета инновационных технологий и бухгалтерии (группа{' '}
+                      <span className="font-mono-tabular text-amber-300">1-31.03.04.08</span>) и основателем{' '}
+                      <strong className="text-amber-300">Hasan Group</strong> в рамках цифровой трансформации ТГУПБП (ДДҲБСТ).
+                    </>
+                  ) : isEn ? (
+                    <>
+                      Designed and engineered by{' '}
+                      <strong className="text-white">
+                        Hasan Abdulloev (Abdulloev Hasan Akparovich)
+                      </strong>{' '}
+                      — 2nd-year student of the Faculty of Innovation Technologies & Accounting (Group{' '}
+                      <span className="font-mono-tabular text-amber-300">1-31.03.04.08</span>) and founder of{' '}
+                      <strong className="text-amber-300">Hasan Group</strong> as part of the digital transformation of TSULBP.
+                    </>
+                  ) : (
+                    <>
+                      Лоиҳа аз ҷониби{' '}
+                      <strong className="text-white">
+                        Ҳасан Абдуллоев (Абдуллоев Хасан Акпарович / Hasan Abdulloev)
+                      </strong>{' '}
+                      — донишҷӯи курси 2-юми факултети технологияҳои инноватсионӣ ва баҳисобгирӣ (гурӯҳи{' '}
+                      <span className="font-mono-tabular text-amber-300">1-31.03.04.08</span>) ва муассиси{' '}
+                      <strong className="text-amber-300">Hasan Group</strong> дар доираи рақамикунонии ДДҲБСТ таҳия шудааст.
+                    </>
+                  )}
+                </p>
+              </section>
+            </div>
           )}
+        </div>
+
+        {/* Footer Actions */}
+        <div className="px-4 sm:px-6 py-3.5 border-t border-white/10 bg-slate-950/75 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setShowAbout((v) => !v)}
+              className="text-[11px] font-medium text-slate-300 hover:text-white underline cursor-pointer"
+            >
+              {txt.aboutBtn}
+            </button>
+            {onOpenLegal && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenLegal();
+                }}
+                className="inline-flex items-center gap-1 text-[11px] text-slate-300 hover:text-amber-300 underline cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span>{txt.legalBtn}</span>
+              </button>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={onClose}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer ml-auto"
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-md bg-slate-800 hover:bg-slate-700 border border-white/15 text-slate-100 font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer ml-auto"
           >
-            <span>{isRu ? 'Войти в кампус' : 'Ворид шудан ба донишгоҳ'}</span>
-            <ArrowRight className="w-3.5 h-3.5" />
+            <span>{txt.skipCta}</span>
           </button>
         </div>
       </div>

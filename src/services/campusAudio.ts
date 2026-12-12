@@ -17,6 +17,13 @@ class CampusSoundEngine {
   private curCampusOpen = true;
   private ambientTimer: number | null = null;
   private lastStepTime = 0;
+  private trailerActive = false;
+  private trailerMuted = false;
+  private trailerGain: GainNode | null = null;
+  private trailerPadOsc1: OscillatorNode | null = null;
+  private trailerPadOsc2: OscillatorNode | null = null;
+  private trailerTimer: number | null = null;
+  private trailerNoteIdx = 0;
 
   public isEnabled(): boolean {
     return this.enabled;
@@ -36,10 +43,114 @@ class CampusSoundEngine {
       this.startAmbientScheduler();
     } else {
       this.stopAmbientScheduler();
-      if (this.masterGain && this.ctx) {
+      if (this.masterGain && this.ctx && !this.trailerActive) {
         this.masterGain.gain.cancelScheduledValues(this.ctx.currentTime);
         this.masterGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.12);
       }
+    }
+  }
+
+  public setTrailerScore(active: boolean, muted = false): void {
+    this.trailerActive = active;
+    this.trailerMuted = muted;
+
+    if (active && !muted) {
+      this.ensureContext();
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      if (!this.ctx || !this.masterGain) return;
+      const now = this.ctx.currentTime;
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.setTargetAtTime(0.55, now, 0.3);
+
+      if (!this.trailerGain) {
+        const tGain = this.ctx.createGain();
+        tGain.gain.setValueAtTime(0.0001, now);
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 340;
+        filter.Q.value = 0.8;
+
+        const osc1 = this.ctx.createOscillator();
+        osc1.type = 'triangle';
+        osc1.frequency.setValueAtTime(55, now); // Deep A1 bass pad
+
+        const osc2 = this.ctx.createOscillator();
+        osc2.type = 'sine';
+        osc2.frequency.setValueAtTime(110, now); // Warm A2 harmonic
+
+        osc1.connect(filter);
+        osc2.connect(filter);
+        filter.connect(tGain);
+        tGain.connect(this.masterGain);
+        osc1.start(now);
+        osc2.start(now);
+
+        this.trailerGain = tGain;
+        this.trailerPadOsc1 = osc1;
+        this.trailerPadOsc2 = osc2;
+      }
+
+      this.trailerGain.gain.cancelScheduledValues(now);
+      this.trailerGain.gain.setTargetAtTime(0.24, now, 0.45);
+      this.startTrailerArp();
+    } else {
+      this.stopTrailerArp();
+      if (this.ctx && this.trailerGain) {
+        const now = this.ctx.currentTime;
+        this.trailerGain.gain.cancelScheduledValues(now);
+        this.trailerGain.gain.setTargetAtTime(0.0001, now, 0.2);
+      }
+      if (!this.enabled && this.ctx && this.masterGain) {
+        this.masterGain.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.25);
+      }
+    }
+  }
+
+  private startTrailerArp(): void {
+    if (this.trailerTimer !== null) return;
+    // Cinematic D-minor / A-minor uplifting progression (Hz)
+    const chords = [
+      [220.0, 261.63, 329.63, 440.0],
+      [196.0, 246.94, 293.66, 392.0],
+      [174.61, 220.0, 261.63, 349.23],
+      [164.81, 246.94, 329.63, 493.88],
+    ];
+    const tickNote = () => {
+      if (!this.trailerActive || this.trailerMuted || !this.ctx || !this.masterGain) return;
+      const now = this.ctx.currentTime;
+      const chord = chords[Math.floor(this.trailerNoteIdx / 4) % chords.length];
+      const freq = chord[this.trailerNoteIdx % chord.length];
+      this.trailerNoteIdx++;
+
+      if (this.trailerPadOsc1 && this.trailerPadOsc2) {
+        const bassHz = chord[0] * 0.25;
+        this.trailerPadOsc1.frequency.setTargetAtTime(bassHz, now, 0.25);
+        this.trailerPadOsc2.frequency.setTargetAtTime(bassHz * 2, now, 0.25);
+      }
+
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now);
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.065, now + 0.08);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 1.45);
+      osc.connect(gain);
+      gain.connect(this.masterGain);
+      osc.start(now);
+      osc.stop(now + 1.5);
+
+      this.trailerTimer = window.setTimeout(tickNote, 820);
+    };
+    this.trailerTimer = window.setTimeout(tickNote, 120);
+  }
+
+  private stopTrailerArp(): void {
+    if (this.trailerTimer !== null) {
+      window.clearTimeout(this.trailerTimer);
+      this.trailerTimer = null;
     }
   }
 

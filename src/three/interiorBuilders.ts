@@ -18,8 +18,10 @@ import {
   createGoalNetTexture,
   createHonorBoardTexture,
   createInteriorWayfindingSignTexture,
+  createKioskScreenTexture,
   createMarbleFloorPbrTextures,
   createNoticeboardTexture,
+  createProjectExpoTexture,
   createSportsCourtTexture,
   createTechScreenTexture,
   createWoodFloorPbrTextures,
@@ -74,6 +76,13 @@ export interface SharedInteriorKit {
     kafedra: THREE.MeshStandardMaterial;
     hall: THREE.MeshStandardMaterial;
     lab: THREE.MeshStandardMaterial;
+  };
+  ereceptionScreenMat: THREE.MeshStandardMaterial;
+  cafeteriaScreenMat: THREE.MeshStandardMaterial;
+  projectExpoMats: {
+    mars: THREE.MeshStandardMaterial;
+    vtortj: THREE.MeshStandardMaterial;
+    vatan360: THREE.MeshStandardMaterial;
   };
 }
 
@@ -243,7 +252,83 @@ export function createSharedInteriorKit(
     lab: makeHallSignMat('Компьютерный класс', 'Синфхонаи компютерӣ', '#0ea5e9'),
   };
 
-  nightEmissiveMaterials.push(ceilingLightMat, lampShadeMat, techScreenMat);
+  const makeScreenMat = (tex: THREE.CanvasTexture, emissiveHex: number) =>
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        emissiveMap: tex,
+        emissive: new THREE.Color(emissiveHex),
+        emissiveIntensity: 0.62,
+        roughness: 0.24,
+        metalness: 0.1,
+      })
+    );
+
+  const ereceptionScreenMat = makeScreenMat(
+    createKioskScreenTexture(
+      registry,
+      maxAnisotropy,
+      'ЭЛЕКТРОННАЯ ПРИЁМНАЯ',
+      'ОТЗЫВЫ · АЛЛЕЯ СЛАВЫ · ИДЕИ',
+      '#38bdf8'
+    ),
+    0x38bdf8
+  );
+
+  const cafeteriaScreenMat = makeScreenMat(
+    createKioskScreenTexture(
+      registry,
+      maxAnisotropy,
+      'МЕНЮ СТОЛОВОЙ ДДҲБСТ',
+      'ОШ · САМБӮСА · КОМБО СТУДЕНТ',
+      '#f59e0b'
+    ),
+    0xf59e0b
+  );
+
+  const projectExpoMats = {
+    mars: makeScreenMat(
+      createProjectExpoTexture(
+        registry,
+        maxAnisotropy,
+        'MARS MISSION SIM',
+        '3D ROVER & PHYSICS ENGINE',
+        '#f97316'
+      ),
+      0xf97316
+    ),
+    vtortj: makeScreenMat(
+      createProjectExpoTexture(
+        registry,
+        maxAnisotropy,
+        'VTORTJ ECO-HUB',
+        'SMART RECYCLING IN SUGHD',
+        '#10b981'
+      ),
+      0x10b981
+    ),
+    vatan360: makeScreenMat(
+      createProjectExpoTexture(
+        registry,
+        maxAnisotropy,
+        'ВАТАН 360° VR',
+        'HERITAGE TOURS OF TAJIKISTAN',
+        '#38bdf8'
+      ),
+      0x38bdf8
+    ),
+  };
+
+  nightEmissiveMaterials.push(
+    ceilingLightMat,
+    lampShadeMat,
+    techScreenMat,
+    ereceptionScreenMat,
+    cafeteriaScreenMat,
+    projectExpoMats.mars,
+    projectExpoMats.vtortj,
+    projectExpoMats.vatan360
+  );
 
   return {
     marbleFloorMat,
@@ -267,6 +352,9 @@ export function createSharedInteriorKit(
     propPaperMat,
     honorBoardMat,
     hallSignMats,
+    ereceptionScreenMat,
+    cafeteriaScreenMat,
+    projectExpoMats,
   };
 }
 
@@ -549,6 +637,73 @@ function addReceptionDesk(
   );
 }
 
+function addInteractiveLobbyKiosk(
+  group: THREE.Group,
+  ctx: InteriorBuildContext,
+  screenMat: THREE.Material,
+  siteOffsetX: number,
+  siteOffsetZ: number,
+  kx: number,
+  kz: number,
+  floorY: number,
+  rotY: number,
+  prompt: ActiveInteractPrompt
+): void {
+  const kioskGroup = new THREE.Group();
+  kioskGroup.position.set(kx, floorY, kz);
+  kioskGroup.rotation.y = rotY;
+
+  const base = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(0.68, 0.1, 0.48)),
+    ctx.darkIronMat
+  );
+  base.position.set(0, 0.05, 0);
+  base.castShadow = false;
+  kioskGroup.add(base);
+
+  const stand = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(0.42, 1.08, 0.24)),
+    ctx.darkIronMat
+  );
+  stand.position.set(0, 0.62, -0.04);
+  stand.castShadow = false;
+  kioskGroup.add(stand);
+
+  const bezel = new THREE.Mesh(
+    ctx.trackGeo(new THREE.BoxGeometry(0.66, 0.72, 0.08)),
+    ctx.darkIronMat
+  );
+  bezel.position.set(0, 1.32, 0.04);
+  bezel.rotation.x = -0.28;
+  bezel.castShadow = false;
+  kioskGroup.add(bezel);
+
+  const screen = new THREE.Mesh(
+    ctx.trackGeo(new THREE.PlaneGeometry(0.58, 0.62)),
+    screenMat
+  );
+  screen.position.set(0, 1.33, 0.085);
+  screen.rotation.x = -0.28;
+  kioskGroup.add(screen);
+
+  group.add(kioskGroup);
+
+  addColliderCenter(
+    ctx.spatial,
+    siteOffsetX + kx,
+    siteOffsetZ + kz,
+    0.72,
+    0.58,
+    floorY,
+    floorY + 1.8
+  );
+
+  if (ctx.extras) {
+    tagInteractable(bezel, prompt, ctx.extras.interactableMeshes);
+    tagInteractable(screen, prompt, ctx.extras.interactableMeshes);
+  }
+}
+
 /**
  * 1. MAIN ACADEMIC BUILDING (7 Stories) — Enterable Ground Floor + Interactive Double Doors
  */
@@ -717,6 +872,50 @@ export function buildMainBuildingGroundFloor(
   batch.addPlantPot(-24.4, floorY, 5.2);
   batch.addWallClock(19.6, floorY + 2.65, -8.48, 0);
 
+  // Interactive E-Reception & Student Wall Kiosk + Cafeteria Menu Terminal
+  addInteractiveLobbyKiosk(
+    detailGroup,
+    ctx,
+    kit.ereceptionScreenMat,
+    siteX,
+    siteZ,
+    13.8,
+    3.6,
+    floorY,
+    0,
+    {
+      id: 'rect_ereception_kiosk',
+      kind: 'ereception',
+      labelRu: 'Электронная приёмная и Аллея славы',
+      labelTj: 'Қабулгоҳи электронӣ ва Лавҳаи шараф',
+      subRu: 'Отзывы студентов и обращения · Нажмите E',
+      subTj: 'Фикру мулоҳиза ва дастовардҳо · E',
+      buildingId: 'rectorate',
+      floor: 1,
+    }
+  );
+  addInteractiveLobbyKiosk(
+    detailGroup,
+    ctx,
+    kit.cafeteriaScreenMat,
+    siteX,
+    siteZ,
+    24.4,
+    4.4,
+    floorY,
+    -Math.PI * 0.5,
+    {
+      id: 'rect_cafeteria_kiosk',
+      kind: 'cafeteria',
+      labelRu: 'Терминал меню столовой ДДҲБСТ',
+      labelTj: 'Терминали менюи ошхонаи ДДҲБСТ',
+      subRu: 'Блюда, цены и график работы · Нажмите E',
+      subTj: 'Таомҳо, нарх ва реҷаи кор · E',
+      buildingId: 'rectorate',
+      floor: 1,
+    }
+  );
+
   batch.flushToGroup(detailGroup, ctx, kit);
 }
 
@@ -883,6 +1082,49 @@ export function buildSecondBuildingGroundFloor(
   batch.addPlantPot(-3.8, floorY, 5.8);
   batch.addPlantPot(3.8, floorY, 5.8);
   batch.addWallClock(-1.6, floorY + 2.6, -6.98, 0);
+
+  addInteractiveLobbyKiosk(
+    detailGroup,
+    ctx,
+    kit.ereceptionScreenMat,
+    siteX,
+    siteZ,
+    3.2,
+    2.2,
+    floorY,
+    0,
+    {
+      id: 'b2_ereception_kiosk',
+      kind: 'ereception',
+      labelRu: 'Электронная приёмная и Аллея славы',
+      labelTj: 'Қабулгоҳи электронӣ ва Лавҳаи шараф',
+      subRu: 'Стена отзывов и идеи студентов · Нажмите E',
+      subTj: 'Девори фикрҳо ва пешниҳодҳо · E',
+      buildingId: 'northeast_main_hall',
+      floor: 1,
+    }
+  );
+  addInteractiveLobbyKiosk(
+    detailGroup,
+    ctx,
+    kit.cafeteriaScreenMat,
+    siteX,
+    siteZ,
+    -3.6,
+    3.8,
+    floorY,
+    Math.PI * 0.5,
+    {
+      id: 'b2_cafeteria_kiosk',
+      kind: 'cafeteria',
+      labelRu: 'Меню студенческой столовой',
+      labelTj: 'Менюи ошхонаи донишҷӯён',
+      subRu: 'Горячие блюда, самбуса и комбо · Нажмите E',
+      subTj: 'Хӯрокҳои гарм ва комбо · E',
+      buildingId: 'northeast_main_hall',
+      floor: 1,
+    }
+  );
 
   batch.flushToGroup(detailGroup, ctx, kit);
 }
@@ -1368,17 +1610,79 @@ export function buildTechnoparkBuilding(
     }
   }
 
-  // Exhibition Project Stands near entrance
-  for (const sx of [-2.4, 2.4]) {
-    const stand = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(0.95, 1.25, 0.2)), ctx.darkIronMat);
-    stand.position.set(sx, floorY + 0.625, -3.6);
+  // Exhibition Startup Project Stands: Mars Mission Simulator, VtorTj, Ватан 360
+  const expoProjects: Array<{
+    sx: number;
+    projectId: 'mars' | 'vtortj' | 'vatan360';
+    titleRu: string;
+    titleTj: string;
+    subRu: string;
+    subTj: string;
+    mat: THREE.Material;
+  }> = [
+    {
+      sx: -3.2,
+      projectId: 'mars',
+      titleRu: 'Стенд: Mars Mission Simulator',
+      titleTj: 'Стенд: Mars Mission Simulator',
+      subRu: '3D симулятор марсохода · Нажмите E',
+      subTj: '3D симулятори марсгард · E',
+      mat: kit.projectExpoMats.mars,
+    },
+    {
+      sx: 0.0,
+      projectId: 'vtortj',
+      titleRu: 'Стенд: VtorTj',
+      titleTj: 'Стенд: VtorTj',
+      subRu: 'Эко-платформа переработки · Нажмите E',
+      subTj: 'Платформаи экологии коркард · E',
+      mat: kit.projectExpoMats.vtortj,
+    },
+    {
+      sx: 3.2,
+      projectId: 'vatan360',
+      titleRu: 'Стенд: Ватан 360',
+      titleTj: 'Стенд: Ватан 360',
+      subRu: '360° туры по Таджикистану · Нажмите E',
+      subTj: 'Сайри 360° ба Тоҷикистон · E',
+      mat: kit.projectExpoMats.vatan360,
+    },
+  ];
+
+  for (const proj of expoProjects) {
+    const stand = new THREE.Mesh(
+      ctx.trackGeo(new THREE.BoxGeometry(1.05, 1.25, 0.22)),
+      ctx.darkIronMat
+    );
+    stand.position.set(proj.sx, floorY + 0.625, -3.8);
     stand.castShadow = false;
     detailGroup.add(stand);
 
-    const board = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(0.88, 0.62, 0.08)), kit.techScreenMat);
-    board.position.set(sx, floorY + 1.48, -3.6);
+    const board = new THREE.Mesh(
+      ctx.trackGeo(new THREE.BoxGeometry(1.12, 0.84, 0.08)),
+      proj.mat
+    );
+    board.position.set(proj.sx, floorY + 1.52, -3.8);
+    board.castShadow = false;
     detailGroup.add(board);
-    addColliderCenter(ctx.spatial, siteX + sx, siteZ - 3.6, 1.0, 0.35, floorY, floorY + 1.8);
+
+    addColliderCenter(ctx.spatial, siteX + proj.sx, siteZ - 3.8, 1.15, 0.4, floorY, floorY + 1.9);
+
+    if (ctx.extras) {
+      const prompt: ActiveInteractPrompt = {
+        id: `tp_expo_${proj.projectId}`,
+        kind: 'project_expo',
+        projectId: proj.projectId,
+        labelRu: proj.titleRu,
+        labelTj: proj.titleTj,
+        subRu: proj.subRu,
+        subTj: proj.subTj,
+        buildingId: 'east_rotunda_hall',
+        floor: 1,
+      };
+      tagInteractable(stand, prompt, ctx.extras.interactableMeshes);
+      tagInteractable(board, prompt, ctx.extras.interactableMeshes);
+    }
   }
 
   batch.addExtinguisher(-11.0, floorY, 4.4);

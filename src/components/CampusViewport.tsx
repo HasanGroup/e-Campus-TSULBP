@@ -26,8 +26,13 @@ import {
 } from '../three/campusCollision';
 import { TextureRegistry } from '../three/textures';
 import { campusAudio } from '../services/campusAudio';
+import {
+  CINEMA_TRAILER_SCENES,
+  VIP_TOUR_STOPS,
+} from '../data/campusExecutiveData';
 import type {
   ActiveInteractPrompt,
+  ActiveTourMode,
   AppLanguage,
   CampusRouteResult,
   CampusScheduleMode,
@@ -39,6 +44,7 @@ import type {
   PlayerTelemetry,
   ProjectedLabel,
   RouteLiveProgress,
+  TechnoparkProjectId,
   TerminalInfoModalData,
   VirtualInputState,
 } from '../types/campus';
@@ -48,6 +54,9 @@ interface CampusViewportProps {
   timeOfDay: number;
   navigationMode: NavigationMode;
   autoTourActive: boolean;
+  tourMode?: ActiveTourMode;
+  storiesAspectMode?: boolean;
+  trailerFadeElRef?: React.RefObject<HTMLDivElement | null>;
   xrayMode: boolean;
   selectedFloor: FloorSelection;
   cutawayEnabled: boolean;
@@ -82,12 +91,17 @@ interface CampusViewportProps {
   onElevatorStateChange?: (state: ElevatorHudState | null) => void;
   onRequestElevatorModal?: (state: ElevatorHudState) => void;
   onOpenTerminalModal?: (modal: TerminalInfoModalData) => void;
+  onOpenEReception?: () => void;
+  onOpenCafeteria?: () => void;
+  onOpenProjectShowcase?: (projectId: TechnoparkProjectId) => void;
   onCameraTargetChange: (coords: { lat: number; lng: number }) => void;
   onTelemetryChange?: (telemetry: PlayerTelemetry) => void;
   onRouteProgressChange?: (progress: RouteLiveProgress | null) => void;
   onExitWalkMode?: () => void;
   onStopAutoTour?: () => void;
   onTourStopChange?: (stopIndex: number) => void;
+  onTrailerSceneChange?: (sceneIndex: number) => void;
+  onTrailerComplete?: () => void;
   onRegisterCapture?: (captureFn: (() => string | null) | null) => void;
 }
 
@@ -485,6 +499,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   timeOfDay,
   navigationMode,
   autoTourActive,
+  tourMode = 'none',
+  storiesAspectMode = false,
+  trailerFadeElRef,
   xrayMode,
   selectedFloor,
   cutawayEnabled,
@@ -505,12 +522,17 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   onElevatorStateChange,
   onRequestElevatorModal,
   onOpenTerminalModal,
+  onOpenEReception,
+  onOpenCafeteria,
+  onOpenProjectShowcase,
   onCameraTargetChange,
   onTelemetryChange,
   onRouteProgressChange,
   onExitWalkMode,
   onStopAutoTour,
   onTourStopChange,
+  onTrailerSceneChange,
+  onTrailerComplete,
   onRegisterCapture,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
@@ -521,6 +543,8 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   const timeOfDayRef = useRef<number>(timeOfDay);
   const navModeRef = useRef<NavigationMode>(navigationMode);
   const autoTourRef = useRef<boolean>(autoTourActive);
+  const tourModeRef = useRef<ActiveTourMode>(tourMode);
+  const trailerFadeDomRef = useRef(trailerFadeElRef);
   const xrayRef = useRef<boolean>(xrayMode);
   const selectedFloorRef = useRef<FloorSelection>(selectedFloor);
   const cutawayRef = useRef<boolean>(cutawayEnabled);
@@ -535,17 +559,24 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   const onElevatorStateRef = useRef(onElevatorStateChange);
   const onRequestElevatorModalRef = useRef(onRequestElevatorModal);
   const onOpenTerminalModalRef = useRef(onOpenTerminalModal);
+  const onOpenEReceptionRef = useRef(onOpenEReception);
+  const onOpenCafeteriaRef = useRef(onOpenCafeteria);
+  const onOpenProjectShowcaseRef = useRef(onOpenProjectShowcase);
   const onTargetChangeRef = useRef(onCameraTargetChange);
   const onTelemetryRef = useRef(onTelemetryChange);
   const onRouteProgressRef = useRef(onRouteProgressChange);
   const onExitWalkRef = useRef(onExitWalkMode);
   const onStopAutoTourRef = useRef(onStopAutoTour);
   const onTourStopChangeRef = useRef(onTourStopChange);
+  const onTrailerSceneChangeRef = useRef(onTrailerSceneChange);
+  const onTrailerCompleteRef = useRef(onTrailerComplete);
   const onRegisterCaptureRef = useRef(onRegisterCapture);
 
   timeOfDayRef.current = timeOfDay;
   navModeRef.current = navigationMode;
   autoTourRef.current = autoTourActive;
+  tourModeRef.current = tourMode;
+  trailerFadeDomRef.current = trailerFadeElRef;
   xrayRef.current = xrayMode;
   selectedFloorRef.current = selectedFloor;
   cutawayRef.current = cutawayEnabled;
@@ -560,12 +591,17 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   onElevatorStateRef.current = onElevatorStateChange;
   onRequestElevatorModalRef.current = onRequestElevatorModal;
   onOpenTerminalModalRef.current = onOpenTerminalModal;
+  onOpenEReceptionRef.current = onOpenEReception;
+  onOpenCafeteriaRef.current = onOpenCafeteria;
+  onOpenProjectShowcaseRef.current = onOpenProjectShowcase;
   onTargetChangeRef.current = onCameraTargetChange;
   onTelemetryRef.current = onTelemetryChange;
   onRouteProgressRef.current = onRouteProgressChange;
   onExitWalkRef.current = onExitWalkMode;
   onStopAutoTourRef.current = onStopAutoTour;
   onTourStopChangeRef.current = onTourStopChange;
+  onTrailerSceneChangeRef.current = onTrailerSceneChange;
+  onTrailerCompleteRef.current = onTrailerComplete;
   onRegisterCaptureRef.current = onRegisterCapture;
 
   const flyStateRef = useRef<{
@@ -589,11 +625,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   const floorCutawaySyncRef = useRef<((fl: FloorSelection, cut: boolean) => void) | null>(null);
 
   useEffect(() => {
-    if (autoTourActive) {
+    if (autoTourActive || tourMode !== 'none') {
       flyStateRef.current.active = false;
       tourResetRef.current?.();
     }
-  }, [autoTourActive]);
+  }, [autoTourActive, tourMode]);
 
   useEffect(() => {
     if (!cameraCommand) return;
@@ -1097,7 +1133,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       }
     });
 
-    // Cinematic Auto-Tour CatmullRomCurve3 Spline Paths
+    // Cinematic Auto-Tour & VIP Delegation CatmullRomCurve3 Spline Paths + 5-Scene Trailer
     const tourPosCurve = new THREE.CatmullRomCurve3(
       AUTO_TOUR_STOPS.map((s) => new THREE.Vector3(...s.position)),
       true,
@@ -1110,13 +1146,48 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       'catmullrom',
       0.45
     );
+    const vipPosCurve = new THREE.CatmullRomCurve3(
+      VIP_TOUR_STOPS.map((s) => new THREE.Vector3(...s.position)),
+      true,
+      'catmullrom',
+      0.4
+    );
+    const vipLookCurve = new THREE.CatmullRomCurve3(
+      VIP_TOUR_STOPS.map((s) => new THREE.Vector3(...s.target)),
+      true,
+      'catmullrom',
+      0.4
+    );
     const TOUR_DURATION_SEC = 42;
+    const VIP_TOUR_DURATION_SEC = 56;
+    const TOTAL_TRAILER_SEC = CINEMA_TRAILER_SCENES.reduce(
+      (sum, sc) => sum + sc.durationSec,
+      0
+    );
     let tourElapsed = 0;
+    let trailerElapsed = 0;
+    let trailerCompletedEmitted = false;
     let lastEmittedStopIdx = -1;
+    let lastEmittedTrailerScene = -1;
+    let activeInspectKey = '';
+
     tourResetRef.current = () => {
       tourElapsed = 0;
+      trailerElapsed = 0;
+      trailerCompletedEmitted = false;
       lastEmittedStopIdx = 0;
+      lastEmittedTrailerScene = 0;
       onTourStopChangeRef.current?.(0);
+      onTrailerSceneChangeRef.current?.(0);
+      if (trailerFadeDomRef.current?.current) {
+        trailerFadeDomRef.current.current.style.opacity = '1';
+      }
+      if (tourModeRef.current === 'trailer') {
+        const s0 = CINEMA_TRAILER_SCENES[0];
+        camera.position.set(...s0.startPos);
+        controls.target.set(...s0.startTarget);
+        controls.update();
+      }
     };
 
     // First-Person Walk & FPV Drone Flight Mode State
@@ -1227,6 +1298,12 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
             moving: elev.moving,
           });
         }
+      } else if (target.kind === 'ereception') {
+        onOpenEReceptionRef.current?.();
+      } else if (target.kind === 'cafeteria') {
+        onOpenCafeteriaRef.current?.();
+      } else if (target.kind === 'project_expo') {
+        onOpenProjectShowcaseRef.current?.(target.projectId ?? 'mars');
       } else if (
         target.kind === 'schedule' ||
         target.kind === 'computer' ||
@@ -1352,6 +1429,32 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
       raycaster.setFromCamera(pointerNdc, camera);
+
+      // Direct pointer click on visible interactive social kiosks / Technopark project stands
+      const interactHits = raycaster.intersectObjects(
+        campusArtifacts.interactableMeshes,
+        false
+      );
+      const visibleInteractHit = interactHits.find((h) =>
+        isObjectVisibleInTree(h.object)
+      );
+      if (visibleInteractHit?.object.userData.interactable) {
+        const meta = visibleInteractHit.object.userData
+          .interactable as ActiveInteractPrompt;
+        if (meta.kind === 'ereception') {
+          onOpenEReceptionRef.current?.();
+          return;
+        }
+        if (meta.kind === 'cafeteria') {
+          onOpenCafeteriaRef.current?.();
+          return;
+        }
+        if (meta.kind === 'project_expo') {
+          onOpenProjectShowcaseRef.current?.(meta.projectId ?? 'mars');
+          return;
+        }
+      }
+
       const hits = raycaster.intersectObjects(
         campusArtifacts.clickableMeshes,
         false
@@ -1472,7 +1575,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       return renderer.domElement.toDataURL('image/png');
     });
 
-    // Handle Resize
+    // Handle Resize + Stories 9:16 Container ResizeObserver
     const handleResize = () => {
       if (!container) return;
       const w = container.clientWidth || window.innerWidth;
@@ -1485,6 +1588,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       renderer.setSize(w, h);
     };
     window.addEventListener('resize', handleResize);
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined'
+        ? new ResizeObserver(() => handleResize())
+        : null;
+    resizeObserver?.observe(container);
 
     // Animation Loop with Software-WebGL pacing
     let frameId = 0;
@@ -1521,7 +1629,26 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       const elapsed = now * 0.001;
 
       // 1. Continuous Solar Time-of-Day & X-Ray Lighting Damping
-      const curHour = timeOfDayRef.current;
+      let trailerSceneIdx = 0;
+      let trailerSceneLocalElapsed = 0;
+      let trailerSceneActive = false;
+      if (tourModeRef.current === 'trailer') {
+        trailerSceneActive = true;
+        const clampedT = Math.min(trailerElapsed, TOTAL_TRAILER_SEC - 0.001);
+        let acc = 0;
+        for (let i = 0; i < CINEMA_TRAILER_SCENES.length; i++) {
+          const dur = CINEMA_TRAILER_SCENES[i].durationSec;
+          if (clampedT < acc + dur || i === CINEMA_TRAILER_SCENES.length - 1) {
+            trailerSceneIdx = i;
+            trailerSceneLocalElapsed = Math.max(0, clampedT - acc);
+            break;
+          }
+          acc += dur;
+        }
+      }
+      const curHour = trailerSceneActive
+        ? CINEMA_TRAILER_SCENES[trailerSceneIdx].timeOfDay
+        : timeOfDayRef.current;
       evaluateSolarLighting(curHour, xrayRef.current, targetLighting);
 
       const dampRate = 6.0;
@@ -1902,62 +2029,95 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           droneBank,
           'YXZ'
         );
-      } else if (autoTourRef.current) {
-        tourElapsed = (tourElapsed + dt) % TOUR_DURATION_SEC;
-        const rawU = tourElapsed / TOUR_DURATION_SEC;
-        // Subtle segment dwell easing so camera glides gently past each stop
-        const segCount = AUTO_TOUR_STOPS.length;
-        const segFloat = rawU * segCount;
-        const segIdx = Math.floor(segFloat) % segCount;
+      } else if (tourModeRef.current === 'trailer') {
+        trailerElapsed = Math.min(TOTAL_TRAILER_SEC, trailerElapsed + dt);
+        const sceneSpec = CINEMA_TRAILER_SCENES[trailerSceneIdx];
+        if (trailerSceneIdx !== lastEmittedTrailerScene) {
+          lastEmittedTrailerScene = trailerSceneIdx;
+          onTrailerSceneChangeRef.current?.(trailerSceneIdx);
+        }
+
+        const localU = THREE.MathUtils.clamp(
+          trailerSceneLocalElapsed / sceneSpec.durationSec,
+          0,
+          1
+        );
+        // Smooth ease in-out for cinematic tracking shot
+        const easedU = localU * localU * (3 - 2 * localU);
+
+        _tourPos.set(
+          THREE.MathUtils.lerp(sceneSpec.startPos[0], sceneSpec.endPos[0], easedU),
+          THREE.MathUtils.lerp(sceneSpec.startPos[1], sceneSpec.endPos[1], easedU),
+          THREE.MathUtils.lerp(sceneSpec.startPos[2], sceneSpec.endPos[2], easedU)
+        );
+        _tourLook.set(
+          THREE.MathUtils.lerp(sceneSpec.startTarget[0], sceneSpec.endTarget[0], easedU),
+          THREE.MathUtils.lerp(sceneSpec.startTarget[1], sceneSpec.endTarget[1], easedU),
+          THREE.MathUtils.lerp(sceneSpec.startTarget[2], sceneSpec.endTarget[2], easedU)
+        );
+
+        // Snap on scene entry (when faded to black) then glide smoothly
+        if (trailerSceneLocalElapsed < 0.08) {
+          camera.position.copy(_tourPos);
+          controls.target.copy(_tourLook);
+        } else {
+          camera.position.lerp(_tourPos, 1 - Math.exp(-8 * dt));
+          controls.target.lerp(_tourLook, 1 - Math.exp(-8 * dt));
+        }
+        controls.update();
+
+        // Fade-to-Black Curtain between scenes (0.45s fade in / 0.45s fade out, stays clear at end)
+        if (trailerFadeDomRef.current?.current) {
+          const fadeDur = 0.45;
+          let fadeAlpha = 0;
+          if (trailerSceneLocalElapsed < fadeDur) {
+            fadeAlpha = 1 - trailerSceneLocalElapsed / fadeDur;
+          } else if (
+            trailerSceneIdx < CINEMA_TRAILER_SCENES.length - 1 &&
+            sceneSpec.durationSec - trailerSceneLocalElapsed < fadeDur
+          ) {
+            fadeAlpha =
+              1 - (sceneSpec.durationSec - trailerSceneLocalElapsed) / fadeDur;
+          }
+          trailerFadeDomRef.current.current.style.opacity = String(
+            THREE.MathUtils.clamp(fadeAlpha, 0, 1).toFixed(3)
+          );
+        }
+
+        if (trailerElapsed >= TOTAL_TRAILER_SEC && !trailerCompletedEmitted) {
+          trailerCompletedEmitted = true;
+          onTrailerCompleteRef.current?.();
+        }
+      } else if (tourModeRef.current === 'vip' || autoTourRef.current) {
+        const isVip = tourModeRef.current === 'vip';
+        const durSec = isVip ? VIP_TOUR_DURATION_SEC : TOUR_DURATION_SEC;
+        const stopsCount = isVip ? VIP_TOUR_STOPS.length : AUTO_TOUR_STOPS.length;
+        const pCurve = isVip ? vipPosCurve : tourPosCurve;
+        const lCurve = isVip ? vipLookCurve : tourLookCurve;
+
+        tourElapsed = (tourElapsed + dt) % durSec;
+        const rawU = tourElapsed / durSec;
+        const segFloat = rawU * stopsCount;
+        const segIdx = Math.floor(segFloat) % stopsCount;
         const localT = segFloat - Math.floor(segFloat);
         const easedLocal = localT - 0.08 * Math.sin(localT * Math.PI * 2);
-        const smoothU = (segIdx + easedLocal) / segCount;
+        const smoothU = (segIdx + easedLocal) / stopsCount;
 
         if (segIdx !== lastEmittedStopIdx) {
           lastEmittedStopIdx = segIdx;
           onTourStopChangeRef.current?.(segIdx);
         }
 
-        tourPosCurve.getPointAt((smoothU + 1) % 1, _tourPos);
-        tourLookCurve.getPointAt((smoothU + 1) % 1, _tourLook);
+        pCurve.getPointAt((smoothU + 1) % 1, _tourPos);
+        lCurve.getPointAt((smoothU + 1) % 1, _tourLook);
 
-        camera.position.x = THREE.MathUtils.damp(
-          camera.position.x,
-          _tourPos.x,
-          3.4,
-          dt
-        );
-        camera.position.y = THREE.MathUtils.damp(
-          camera.position.y,
-          _tourPos.y,
-          3.4,
-          dt
-        );
-        camera.position.z = THREE.MathUtils.damp(
-          camera.position.z,
-          _tourPos.z,
-          3.4,
-          dt
-        );
+        camera.position.x = THREE.MathUtils.damp(camera.position.x, _tourPos.x, 3.4, dt);
+        camera.position.y = THREE.MathUtils.damp(camera.position.y, _tourPos.y, 3.4, dt);
+        camera.position.z = THREE.MathUtils.damp(camera.position.z, _tourPos.z, 3.4, dt);
 
-        controls.target.x = THREE.MathUtils.damp(
-          controls.target.x,
-          _tourLook.x,
-          3.8,
-          dt
-        );
-        controls.target.y = THREE.MathUtils.damp(
-          controls.target.y,
-          _tourLook.y,
-          3.8,
-          dt
-        );
-        controls.target.z = THREE.MathUtils.damp(
-          controls.target.z,
-          _tourLook.z,
-          3.8,
-          dt
-        );
+        controls.target.x = THREE.MathUtils.damp(controls.target.x, _tourLook.x, 3.8, dt);
+        controls.target.y = THREE.MathUtils.damp(controls.target.y, _tourLook.y, 3.8, dt);
+        controls.target.z = THREE.MathUtils.damp(controls.target.z, _tourLook.z, 3.8, dt);
 
         controls.update();
       } else {
@@ -2439,18 +2599,44 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         const cullRefZ =
           navModeRef.current === 'orbit' ? controls.target.z : camera.position.z;
         const [cSx, cSz] = worldToSite(cullRefX, cullRefZ);
+
+        // Tour / Trailer interior cutaway inspection override
+        let inspectBuildingId: string | null = null;
+        let inspectFloor: number | null = null;
+        if (tourModeRef.current === 'vip') {
+          const vipStop = VIP_TOUR_STOPS[Math.max(0, lastEmittedStopIdx)] ?? VIP_TOUR_STOPS[0];
+          inspectBuildingId = vipStop.inspectBuildingId ?? null;
+          inspectFloor = vipStop.inspectFloor ?? null;
+        } else if (tourModeRef.current === 'trailer') {
+          const trScene = CINEMA_TRAILER_SCENES[trailerSceneIdx];
+          inspectBuildingId = trScene?.inspectBuildingId ?? null;
+          inspectFloor = trScene?.inspectFloor ?? null;
+        }
+
+        const nextInspectKey = inspectBuildingId ? `${inspectBuildingId}:${inspectFloor ?? 1}` : '';
+        if (nextInspectKey !== activeInspectKey) {
+          activeInspectKey = nextInspectKey;
+          if (inspectFloor) {
+            campusArtifacts.setFloorCutaway(inspectFloor as FloorSelection, true);
+          } else {
+            campusArtifacts.setFloorCutaway(selectedFloorRef.current, cutawayRef.current);
+          }
+        }
+
         const insideCulling = isWalkNow
           ? detectInsideBuildingAndFloor(cSx, cSz, walkFeetY)
-          : null;
+          : inspectBuildingId
+            ? { buildingId: inspectBuildingId, floor: inspectFloor ?? 1 }
+            : null;
         campusArtifacts.updateDynamicCulling(
           cSx,
           cSz,
           insideCulling?.buildingId ?? null,
           insideCulling?.floor ?? null,
-          selectedFloorRef.current,
-          cutawayRef.current,
+          inspectFloor ? (inspectFloor as FloorSelection) : selectedFloorRef.current,
+          inspectFloor ? true : cutawayRef.current,
           xrayRef.current,
-          isWalkNow
+          isWalkNow || Boolean(inspectBuildingId)
         );
       }
 
@@ -2529,6 +2715,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       disposed = true;
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
+      resizeObserver?.disconnect();
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('keydown', handleWalkKeyDown);
       window.removeEventListener('keyup', handleWalkKeyUp);
@@ -2561,35 +2748,44 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   }, []);
 
   return (
-    <div className="relative w-full h-full overflow-hidden touch-none">
-      {/* Isolated WebGL mount container */}
-      <div ref={mountRef} className="w-full h-full touch-none" />
+    <div className="relative w-full h-full overflow-hidden touch-none bg-black flex items-center justify-center">
+      {/* Isolated WebGL mount container (auto-crops cleanly to 9:16 for Stories recording when active) */}
+      <div
+        ref={mountRef}
+        className={`touch-none transition-all duration-300 ${
+          storiesAspectMode
+            ? 'w-[min(100vw,calc(100dvh*9/16))] h-full border-x border-white/15 shadow-2xl'
+            : 'w-full h-full'
+        }`}
+      />
 
       {/* First-Person Walk Mode HUD Bar */}
-      {navigationMode === 'walk' && !photoMode && (
+      {navigationMode === 'walk' && !photoMode && tourMode !== 'trailer' && (
         <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-20 max-w-[94vw]">
           <div className="pointer-events-auto flex items-center gap-2.5 sm:gap-3 rounded-lg border border-amber-400/35 bg-[rgba(15,23,42,0.92)] px-3 py-1.5 text-xs text-slate-200 shadow-xl">
             <span className="font-semibold text-amber-300 whitespace-nowrap">
-              {lang === 'ru' ? 'Прогулка' : 'Сайругашт'}
+              {lang === 'ru' ? 'Прогулка' : lang === 'en' ? 'Walk Mode' : 'Сайругашт'}
             </span>
             <span className="text-slate-300 hidden md:inline whitespace-nowrap">
               {lang === 'ru'
                 ? 'WASD · Space прыжок · Shift бег · Мышь обзор · Открытые входы в корпуса'
-                : 'WASD · Space ҷаҳиш · Shift давидан · Муш нигоҳ'}
+                : lang === 'en'
+                  ? 'WASD · Space jump · Shift sprint · Mouse look · Open building entrances'
+                  : 'WASD · Space ҷаҳиш · Shift давидан · Муш нигоҳ'}
             </span>
             <button
               type="button"
               onClick={() => onExitWalkMode?.()}
               className="rounded px-2 py-0.5 text-[11px] font-medium bg-white/10 hover:bg-white/20 text-white transition-colors whitespace-nowrap cursor-pointer"
             >
-              {lang === 'ru' ? 'Выйти (Esc)' : 'Баромад (Esc)'}
+              {lang === 'ru' ? 'Выйти (Esc)' : lang === 'en' ? 'Exit (Esc)' : 'Баромад (Esc)'}
             </button>
           </div>
         </div>
       )}
 
       {/* Projected Floating Bilingual Building Labels */}
-      {layers.buildingLabels && !photoMode && (
+      {layers.buildingLabels && !photoMode && tourMode !== 'trailer' && (
         <div className="pointer-events-none absolute inset-0 overflow-hidden z-10">
           {labels.map((lbl) =>
             lbl.visible ? (

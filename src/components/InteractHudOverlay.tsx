@@ -4,7 +4,10 @@ import {
   CalendarClock,
   Cpu,
   DoorOpen,
+  MessageSquare,
   Printer,
+  Rocket,
+  UtensilsCrossed,
   X,
 } from 'lucide-react';
 import type {
@@ -58,6 +61,9 @@ export const InteractHudOverlay: React.FC<InteractHudOverlayProps> = ({
     if (kind === 'elevator') return <ArrowDownUp className="w-4 h-4 text-sky-300 shrink-0" />;
     if (kind === 'schedule') return <CalendarClock className="w-4 h-4 text-emerald-300 shrink-0" />;
     if (kind === 'printer') return <Printer className="w-4 h-4 text-amber-300 shrink-0" />;
+    if (kind === 'ereception') return <MessageSquare className="w-4 h-4 text-sky-300 shrink-0" />;
+    if (kind === 'cafeteria') return <UtensilsCrossed className="w-4 h-4 text-amber-300 shrink-0" />;
+    if (kind === 'project_expo') return <Rocket className="w-4 h-4 text-emerald-300 shrink-0" />;
     return <Cpu className="w-4 h-4 text-sky-300 shrink-0" />;
   };
 

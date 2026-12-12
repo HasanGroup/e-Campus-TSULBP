@@ -5,12 +5,17 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Award,
   BatteryCharging,
+  Bug,
   Camera,
   Check,
   CheckCircle2,
+  Crown,
+  Film,
   Footprints,
   Info,
+  MessageSquare,
   Navigation,
   Radio,
   ScanLine,
@@ -22,19 +27,28 @@ import {
 } from 'lucide-react';
 import { BuildingInspector } from './components/BuildingInspector';
 import { CampusViewport } from './components/CampusViewport';
+import { CinemaTrailerOverlay } from './components/CinemaTrailerOverlay';
 import { ControlDock } from './components/ControlDock';
 import { ControlsHelpPopover } from './components/ControlsHelpPopover';
+import { DigitalPassportModal } from './components/DigitalPassportModal';
 import { DoorPlaqueOverlay } from './components/DoorPlaqueOverlay';
 import { FloorSelectorPanel } from './components/FloorSelectorPanel';
 import {
   LegalFeedbackModal,
+  type FeedbackCategory,
   type LegalModalTab,
 } from './components/LegalFeedbackModal';
 import { LiveCampusRadar } from './components/LiveCampusRadar';
 import { LiveScheduleBadge } from './components/LiveScheduleBadge';
+import { PhotoModeOverlay } from './components/PhotoModeOverlay';
 import { QuickBuildingSearch } from './components/QuickBuildingSearch';
 import { QuickTeleportMenu } from './components/QuickTeleportMenu';
 import { SmartNavigatorPanel } from './components/SmartNavigatorPanel';
+import {
+  CafeteriaMenuModal,
+  EReceptionModal,
+  TechnoparkExpoModal,
+} from './components/SocialHubModals';
 import { InteractHudOverlay } from './components/InteractHudOverlay';
 import { VirtualTouchControls } from './components/VirtualTouchControls';
 import { WelcomeModal } from './components/WelcomeModal';
@@ -45,6 +59,7 @@ import {
   CAMPUS_ORIGIN,
   resolveBuildingIdFromSlug,
 } from './data/campusData';
+import { VIP_TOUR_STOPS } from './data/campusExecutiveData';
 import {
   buildIndoorWayfindingRoute,
   CAMPUS_LOCATOR_ITEMS,
@@ -58,6 +73,7 @@ import {
 import { campusAudio } from './services/campusAudio';
 import type {
   ActiveInteractPrompt,
+  ActiveTourMode,
   AppLanguage,
   CameraPresetId,
   CampusBuildingMeta,
@@ -71,6 +87,7 @@ import type {
   NavigationMode,
   PlayerTelemetry,
   RouteLiveProgress,
+  TechnoparkProjectId,
   TeleportLocation,
   TerminalInfoModalData,
   VirtualInputState,
@@ -81,7 +98,7 @@ const LANG_STORAGE_KEY = 'tsulbp_lang_v1';
 function readInitialLang(): AppLanguage {
   try {
     const saved = window.localStorage.getItem(LANG_STORAGE_KEY);
-    return saved === 'tj' ? 'tj' : 'ru';
+    return saved === 'tj' || saved === 'en' ? saved : 'ru';
   } catch {
     return 'ru';
   }
@@ -124,6 +141,8 @@ export default function App() {
   const [legalModalOpen, setLegalModalOpen] = useState(false);
   const [legalInitialTab, setLegalInitialTab] =
     useState<LegalModalTab>('copyright');
+  const [legalInitialCategory, setLegalInitialCategory] =
+    useState<FeedbackCategory>('suggestion');
   const [helpOpen, setHelpOpen] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [isTouchDevice, setIsTouchDevice] = useState(false);
@@ -131,10 +150,24 @@ export default function App() {
   const [timeOfDay, setTimeOfDay] = useState<number>(10.5);
   const [scheduleMode, setScheduleMode] = useState<CampusScheduleMode>('auto');
   const [navigationMode, setNavigationMode] = useState<NavigationMode>('orbit');
-  const [autoTourActive, setAutoTourActive] = useState(false);
+  const [tourMode, setTourMode] = useState<ActiveTourMode>('none');
+  const autoTourActive = tourMode === 'standard' || tourMode === 'vip';
   const [tourStopIndex, setTourStopIndex] = useState(0);
   const [activePreset, setActivePreset] = useState<CameraPresetId>('overview');
   const [dockCollapsed, setDockCollapsed] = useState(false);
+
+  // Executive Suite, Social Hub & Cinema Trailer v1.0 States
+  const [passportOpen, setPassportOpen] = useState(false);
+  const [monitoringMode, setMonitoringMode] = useState(false);
+  const [ereceptionOpen, setEReceptionOpen] = useState(false);
+  const [cafeteriaOpen, setCafeteriaOpen] = useState(false);
+  const [expoProjectId, setExpoProjectId] =
+    useState<TechnoparkProjectId | null>(null);
+  const [trailerSceneIndex, setTrailerSceneIndex] = useState(0);
+  const [trailerCompleted, setTrailerCompleted] = useState(false);
+  const [trailerMuted, setTrailerMuted] = useState(false);
+  const [storiesAspectMode, setStoriesAspectMode] = useState(false);
+  const trailerFadeElRef = useRef<HTMLDivElement | null>(null);
   const [xrayMode, setXrayMode] = useState(false);
   const [selectedFloor, setSelectedFloor] = useState<FloorSelection>('all');
   const [cutawayEnabled, setCutawayEnabled] = useState(false);
@@ -227,6 +260,9 @@ export default function App() {
   }, []);
 
   const isRu = lang === 'ru';
+  const isEn = lang === 'en';
+  const isTrailerActive = tourMode === 'trailer';
+  const isHudHidden = photoMode || isTrailerActive;
   const lightingMode = useMemo(
     () => inferLightingModeFromHour(timeOfDay),
     [timeOfDay]
@@ -252,6 +288,7 @@ export default function App() {
   // Cleanup audio on unmount
   useEffect(() => {
     return () => {
+      campusAudio.setTrailerScore(false, false);
       campusAudio.setEnabled(false);
     };
   }, []);
@@ -277,7 +314,7 @@ export default function App() {
     if (!building) return;
 
     setShowWelcome(false);
-    setAutoTourActive(false);
+    setTourMode('none');
     setNavigationMode('orbit');
     setSelectedBuildingId(building.id);
     setCameraCommand({
@@ -339,10 +376,12 @@ export default function App() {
       if (key === 'h') {
         setDockCollapsed((prev) => !prev);
       } else if (key === 'f') {
-        setAutoTourActive(false);
+        setTourMode('none');
+        campusAudio.setTrailerScore(false, false);
         setNavigationMode((prev) => (prev === 'walk' ? 'orbit' : 'walk'));
       } else if (key === 'v') {
-        setAutoTourActive(false);
+        setTourMode('none');
+        campusAudio.setTrailerScore(false, false);
         setNavigationMode((prev) => (prev === 'drone' ? 'orbit' : 'drone'));
       } else if (key === 'x') {
         setXrayMode((prev) => !prev);
@@ -370,10 +409,13 @@ export default function App() {
     [routeToId]
   );
 
-  const currentTourStop = AUTO_TOUR_STOPS[tourStopIndex] ?? AUTO_TOUR_STOPS[0];
+  const currentTourStop =
+    tourMode === 'vip'
+      ? VIP_TOUR_STOPS[tourStopIndex] ?? VIP_TOUR_STOPS[0]
+      : AUTO_TOUR_STOPS[tourStopIndex] ?? AUTO_TOUR_STOPS[0];
 
   const handleSelectPreset = useCallback((presetId: CameraPresetId) => {
-    setAutoTourActive(false);
+    setTourMode('none');
     setNavigationMode('orbit');
     setActivePreset(presetId);
     const preset = CAMERA_PRESETS.find((p) => p.id === presetId);
@@ -386,14 +428,14 @@ export default function App() {
   }, []);
 
   const handleChangeNavigationMode = useCallback((mode: NavigationMode) => {
-    setAutoTourActive(false);
+    setTourMode('none');
     setNavigationMode(mode);
   }, []);
 
   const handleToggleAutoTour = useCallback(() => {
-    setAutoTourActive((prev) => {
-      const next = !prev;
-      if (next) {
+    setTourMode((prev) => {
+      const next: ActiveTourMode = prev === 'standard' ? 'none' : 'standard';
+      if (next === 'standard') {
         setNavigationMode('orbit');
         setSelectedBuildingId(null);
         setTourStopIndex(0);
@@ -402,8 +444,81 @@ export default function App() {
     });
   }, []);
 
+  const handleStartVipTour = useCallback(() => {
+    setShowWelcome(false);
+    setPassportOpen(false);
+    setNavigationMode('orbit');
+    setSelectedBuildingId(null);
+    setTourStopIndex(0);
+    setTourMode('vip');
+  }, []);
+
+  const handleStartTrailer = useCallback(() => {
+    setShowWelcome(false);
+    setPassportOpen(false);
+    setLegalModalOpen(false);
+    setSelectedBuildingId(null);
+    setNavPanelOpen(false);
+    setCutawayEnabled(false);
+    setSelectedFloor('all');
+    setXrayMode(false);
+    setNavigationMode('orbit');
+    setTrailerSceneIndex(0);
+    setTrailerCompleted(false);
+    setTourMode('trailer');
+    campusAudio.setTrailerScore(true, trailerMuted);
+  }, [trailerMuted]);
+
+  const handleExitTrailerToWalk = useCallback(() => {
+    campusAudio.setTrailerScore(false, false);
+    setStoriesAspectMode(false);
+    setTrailerCompleted(false);
+    setCutawayEnabled(false);
+    setSelectedFloor('all');
+    setTourMode('none');
+    setNavigationMode('walk');
+    setWalkTeleportTarget({
+      siteX: -54,
+      siteY: 0.9,
+      siteZ: 20,
+      yawRad: Math.PI / 2,
+      nonce: Date.now(),
+    });
+  }, []);
+
+  const handleTrailerComplete = useCallback(() => {
+    setTrailerCompleted(true);
+    campusAudio.setTrailerScore(false, false);
+  }, []);
+
+  // Auto-transition smoothly from finished Premiere Teaser finale into free Walk Mode
+  useEffect(() => {
+    if (tourMode !== 'trailer' || !trailerCompleted) return;
+    const timer = window.setTimeout(() => {
+      handleExitTrailerToWalk();
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [handleExitTrailerToWalk, tourMode, trailerCompleted]);
+
+  const handleToggleTrailerMute = useCallback(() => {
+    setTrailerMuted((prev) => {
+      const next = !prev;
+      if (tourMode === 'trailer') {
+        campusAudio.setTrailerScore(true, next);
+      }
+      return next;
+    });
+  }, [tourMode]);
+
+  const handleSelectStudentMode = useCallback(() => {
+    setShowWelcome(false);
+    setTourMode('none');
+    setNavigationMode('walk');
+  }, []);
+
   const handleStopAutoTour = useCallback(() => {
-    setAutoTourActive(false);
+    campusAudio.setTrailerScore(false, false);
+    setTourMode('none');
   }, []);
 
   const handleSelectLighting = useCallback((mode: LightingMode) => {
@@ -417,7 +532,7 @@ export default function App() {
   }, []);
 
   const handleFlyToBuilding = useCallback((building: CampusBuildingMeta) => {
-    setAutoTourActive(false);
+    setTourMode('none');
     setNavigationMode('orbit');
     setCameraCommand({
       position: building.cameraView.position,
@@ -428,7 +543,7 @@ export default function App() {
 
   const handleSelectBuildingFromSearch = useCallback(
     (building: CampusBuildingMeta) => {
-      setAutoTourActive(false);
+      setTourMode('none');
       setNavigationMode('orbit');
       setSelectedBuildingId(building.id);
       setCameraCommand({
@@ -442,7 +557,7 @@ export default function App() {
 
   const handleSelectBuildingFromViewport = useCallback((id: string | null) => {
     if (id) {
-      setAutoTourActive(false);
+      setTourMode((prev) => (prev === 'trailer' ? prev : 'none'));
     }
     setSelectedBuildingId(id);
   }, []);
@@ -455,7 +570,7 @@ export default function App() {
   }, []);
 
   const handleSelectBuildingFromRadar = useCallback((id: string) => {
-    setAutoTourActive(false);
+    setTourMode('none');
     setSelectedBuildingId(id);
     const b = CAMPUS_BUILDINGS.find((item) => item.id === id);
     if (b) {
@@ -489,9 +604,33 @@ export default function App() {
     []
   );
 
+  const handleJumpFromPassport = useCallback(
+    (buildingId: string, floor?: number) => {
+      setTourMode('none');
+      setNavigationMode('orbit');
+      setSelectedBuildingId(buildingId);
+      if (typeof floor === 'number') {
+        setSelectedFloor(toFloorSelection(floor));
+        setCutawayEnabled(true);
+      } else {
+        setSelectedFloor('all');
+        setCutawayEnabled(false);
+      }
+      const b = CAMPUS_BUILDINGS.find((item) => item.id === buildingId);
+      if (b) {
+        setCameraCommand({
+          position: b.cameraView.position,
+          target: b.cameraView.target,
+          nonce: Date.now(),
+        });
+      }
+    },
+    [toFloorSelection]
+  );
+
   const handleEnterFloorWalk = useCallback(
     (floor: number) => {
-      setAutoTourActive(false);
+      setTourMode('none');
       const isB2 = selectedBuildingId === 'northeast_main_hall' && floor <= 4;
       const clampedFloor = toFloorSelection(isB2 ? Math.min(4, floor) : floor);
       setSelectedFloor(clampedFloor);
@@ -520,7 +659,7 @@ export default function App() {
 
   const handleTeleportLocation = useCallback((loc: TeleportLocation) => {
     setShowWelcome(false);
-    setAutoTourActive(false);
+    setTourMode('none');
     setXrayMode(false);
     setCutawayEnabled(false);
     setSelectedFloor('all');
@@ -548,7 +687,7 @@ export default function App() {
 
   const handleSelectLocator = useCallback(
     (item: CampusLocatorItem) => {
-      setAutoTourActive(false);
+      setTourMode('none');
       setNavigationMode('orbit');
       setSelectedLocatorItem(item);
       setRouteFromId('main_gate');
@@ -574,7 +713,7 @@ export default function App() {
 
   const handleChangeRouteEndpoints = useCallback(
     (fromId: string, toId: string) => {
-      setAutoTourActive(false);
+      setTourMode('none');
       setSelectedLocatorItem(null);
       setRouteFromId(fromId);
       setRouteToId(toId);
@@ -587,7 +726,7 @@ export default function App() {
   );
 
   const handleRouteToBuilding = useCallback((building: CampusBuildingMeta) => {
-    setAutoTourActive(false);
+    setTourMode('none');
     setSelectedLocatorItem(null);
     setRouteFromId('main_gate');
     setRouteToId(building.id);
@@ -608,32 +747,75 @@ export default function App() {
     []
   );
 
-  const handleTakeScreenshot = useCallback(() => {
-    if (photoMode) return;
-    setPhotoMode(true);
-    window.setTimeout(() => {
-      try {
-        const dataUrl = captureFnRef.current?.();
-        if (dataUrl) {
-          const link = document.createElement('a');
-          link.href = dataUrl;
-          link.download = `tsulbp-campus-${lightingMode}.png`;
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-          setPhotoToast(true);
-          window.setTimeout(() => setPhotoToast(false), 2200);
-        }
-      } finally {
-        setPhotoMode(false);
-      }
-    }, 90);
-  }, [lightingMode, photoMode]);
+  const handleSavePhotoPng = useCallback(() => {
+    const rawDataUrl = captureFnRef.current?.();
+    if (!rawDataUrl) return;
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.drawImage(img, 0, 0);
+        // Subtle photographic edge vignette
+        const grad = ctx.createRadialGradient(
+          canvas.width / 2,
+          canvas.height / 2,
+          Math.min(canvas.width, canvas.height) * 0.35,
+          canvas.width / 2,
+          canvas.height / 2,
+          Math.max(canvas.width, canvas.height) * 0.72
+        );
+        grad.addColorStop(0, 'rgba(0,0,0,0)');
+        grad.addColorStop(1, 'rgba(0,0,0,0.42)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-  const openLegalTab = useCallback((tab: LegalModalTab = 'copyright') => {
-    setLegalInitialTab(tab);
-    setLegalModalOpen(true);
-  }, []);
+        // Clean bottom-right watermark badge
+        const pad = Math.max(18, Math.round(canvas.width * 0.018));
+        const fontSize = Math.max(14, Math.round(canvas.width * 0.014));
+        ctx.font = `600 ${fontSize}px system-ui, -apple-system, sans-serif`;
+        const label = 'e-Campus TSULBP • Hasan Group';
+        const metrics = ctx.measureText(label);
+        const boxW = metrics.width + 24;
+        const boxH = fontSize + 16;
+        const bx = canvas.width - boxW - pad;
+        const by = canvas.height - boxH - pad;
+        ctx.fillStyle = 'rgba(11, 18, 34, 0.78)';
+        ctx.fillRect(bx, by, boxW, boxH);
+        ctx.strokeStyle = 'rgba(245, 158, 11, 0.55)';
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(bx, by, boxW, boxH);
+        ctx.fillStyle = '#fcd34d';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, bx + 12, by + boxH / 2 + 1);
+      }
+
+      const finalUrl = canvas.toDataURL('image/png');
+      const link = document.createElement('a');
+      link.href = finalUrl;
+      link.download = `tsulbp-campus-${lightingMode}.png`;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setPhotoToast(true);
+      window.setTimeout(() => setPhotoToast(false), 2400);
+    };
+    img.src = rawDataUrl;
+  }, [lightingMode]);
+
+  const openLegalTab = useCallback(
+    (
+      tab: LegalModalTab = 'copyright',
+      category: FeedbackCategory = 'suggestion'
+    ) => {
+      setLegalInitialTab(tab);
+      setLegalInitialCategory(category);
+      setLegalModalOpen(true);
+    },
+    []
+  );
 
   return (
     <div className="relative w-screen h-dvh overflow-hidden bg-[#0b1322] select-none">
@@ -643,6 +825,9 @@ export default function App() {
         timeOfDay={timeOfDay}
         navigationMode={navigationMode}
         autoTourActive={autoTourActive}
+        tourMode={tourMode}
+        storiesAspectMode={storiesAspectMode}
+        trailerFadeElRef={trailerFadeElRef}
         xrayMode={xrayMode}
         selectedFloor={selectedFloor}
         cutawayEnabled={cutawayEnabled}
@@ -666,14 +851,19 @@ export default function App() {
         onElevatorStateChange={setLiveElevatorState}
         onRequestElevatorModal={setElevatorModal}
         onOpenTerminalModal={setTerminalModal}
+        onOpenEReception={() => setEReceptionOpen(true)}
+        onOpenCafeteria={() => setCafeteriaOpen(true)}
+        onOpenProjectShowcase={setExpoProjectId}
         onExitWalkMode={() => setNavigationMode('orbit')}
         onStopAutoTour={handleStopAutoTour}
         onTourStopChange={setTourStopIndex}
+        onTrailerSceneChange={setTrailerSceneIndex}
+        onTrailerComplete={handleTrailerComplete}
         onRegisterCapture={handleRegisterCapture}
       />
 
       {/* Responsive Top-Left Header Bar */}
-      {!photoMode && (
+      {!isHudHidden && (
         <header
           style={{ paddingTop: 'env(safe-area-inset-top)' }}
           className="pointer-events-none fixed top-2 sm:top-3 left-2 sm:left-3 z-30 max-w-[calc(100vw-1rem)] sm:max-w-[calc(100vw-1.5rem)]"
@@ -681,10 +871,10 @@ export default function App() {
           <div className="pointer-events-auto inline-flex flex-wrap lg:flex-nowrap items-center gap-1.5 sm:gap-2 rounded-lg border border-white/15 bg-[rgba(11,18,34,0.92)] px-2.5 sm:px-3 py-1.5 shadow-xl max-w-full overflow-visible">
             <div className="pr-1 shrink-0">
               <h1 className="text-[11.5px] sm:text-[13px] font-semibold text-white tracking-tight leading-tight whitespace-nowrap">
-                {isRu ? 'ТГУПБП · ДДҲБСТ' : 'ДДҲБСТ · ТГУПБП'}
+                {isRu ? 'ТГУПБП · ДДҲБСТ' : isEn ? 'TSULBP · KHUJAND' : 'ДДҲБСТ · ТГУПБП'}
               </h1>
               <div className="text-[9.5px] sm:text-[10px] text-slate-400 font-mono-tabular whitespace-nowrap">
-                {isRu ? 'Худжанд · 17-й мкр.' : 'Хуҷанд · маҳ. 17'}
+                {isRu ? 'Худжанд · 17-й мкр.' : isEn ? '17th Microdistrict' : 'Хуҷанд · маҳ. 17'}
               </div>
             </div>
 
@@ -711,11 +901,15 @@ export default function App() {
               }`}
             >
               <Navigation className="w-3.5 h-3.5 shrink-0" />
-              <span className="hidden sm:inline">
-                {isRu ? 'Найти преподавателя / Расписание' : 'Омӯзгор ва ҷадвал'}
+              <span className="hidden xl:inline">
+                {isRu
+                  ? 'Преподаватели и расписание'
+                  : isEn
+                    ? 'Faculty & Schedule'
+                    : 'Омӯзгор ва ҷадвал'}
               </span>
-              <span className="sm:hidden">
-                {isRu ? 'Преподаватели' : 'Омӯзгорон'}
+              <span className="xl:hidden">
+                {isRu ? 'Навигатор' : isEn ? 'Locator' : 'Омӯзгорон'}
               </span>
             </button>
 
@@ -726,6 +920,90 @@ export default function App() {
               />
             </div>
 
+            {/* Executive Digital University Passport */}
+            <button
+              type="button"
+              onClick={() => setPassportOpen(true)}
+              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-md border border-amber-400/35 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Award className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="hidden md:inline">
+                {isRu ? 'Паспорт' : isEn ? 'Passport' : 'Шиноснома'}
+              </span>
+            </button>
+
+            {/* VIP Delegation Tour */}
+            <button
+              type="button"
+              onClick={
+                tourMode === 'vip' ? handleStopAutoTour : handleStartVipTour
+              }
+              className={`hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                tourMode === 'vip'
+                  ? 'bg-amber-500 border-amber-400 text-slate-950'
+                  : 'bg-slate-900/90 border-white/15 text-amber-200 hover:bg-slate-800'
+              }`}
+            >
+              <Crown className="w-3.5 h-3.5 shrink-0" />
+              <span className="hidden xl:inline">
+                {isRu ? 'VIP-тур' : isEn ? 'VIP Tour' : 'VIP-сайр'}
+              </span>
+            </button>
+
+            {/* Premiere Teaser v1.0 Cinema Trailer */}
+            <button
+              type="button"
+              onClick={handleStartTrailer}
+              title={
+                isRu
+                  ? 'Смотреть кино-трейлер v1.0'
+                  : isEn
+                    ? 'Watch Premiere Trailer v1.0'
+                    : 'Тамошои трейлери v1.0'
+              }
+              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-md border border-rose-400/35 bg-rose-500/15 hover:bg-rose-500/25 text-rose-200 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Film className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+              <span className="hidden lg:inline">
+                {isRu ? 'Трейлер v1.0' : isEn ? 'Trailer v1.0' : 'Трейлер v1.0'}
+              </span>
+            </button>
+
+            {/* Interactive Photo Mode */}
+            <button
+              type="button"
+              onClick={() => setPhotoMode(true)}
+              title={
+                isRu
+                  ? 'Фоторежим и снимок 3D (PNG)'
+                  : isEn
+                    ? 'Interactive Photo Mode (PNG)'
+                    : 'Реҷаи аксгирӣ (PNG)'
+              }
+              aria-label={
+                isRu ? 'Фоторежим' : isEn ? 'Photo Mode' : 'Реҷаи аксгирӣ'
+              }
+              className="inline-flex items-center justify-center p-1.5 rounded-md border border-white/15 bg-slate-900/90 hover:bg-slate-800 text-slate-200 hover:text-white transition-colors shrink-0 cursor-pointer"
+            >
+              <Camera className="w-3.5 h-3.5 shrink-0" />
+            </button>
+
+            {/* Student E-Reception & Wall of Fame */}
+            <button
+              type="button"
+              onClick={() => setEReceptionOpen(true)}
+              title={
+                isRu
+                  ? 'Электронная приёмная и Аллея славы'
+                  : isEn
+                    ? 'E-Reception & Wall of Fame'
+                    : 'Қабулгоҳи электронӣ'
+              }
+              className="hidden md:inline-flex items-center justify-center p-1.5 rounded-md border border-white/15 bg-slate-900/90 hover:bg-slate-800 text-sky-300 hover:text-white transition-colors shrink-0 cursor-pointer"
+            >
+              <MessageSquare className="w-3.5 h-3.5 shrink-0" />
+            </button>
+
             {/* Ambient Campus Soundscape Mute/Unmute */}
             <button
               type="button"
@@ -734,10 +1012,14 @@ export default function App() {
                 soundEnabled
                   ? isRu
                     ? 'Выключить звуки кампуса'
-                    : 'Хомӯш кардани садо'
+                    : isEn
+                      ? 'Mute campus audio'
+                      : 'Хомӯш кардани садо'
                   : isRu
                     ? 'Включить звуки кампуса'
-                    : 'Фаъол кардани садои шаҳрак'
+                    : isEn
+                      ? 'Enable campus audio'
+                      : 'Фаъол кардани садои шаҳрак'
               }
               aria-label={
                 soundEnabled
@@ -769,35 +1051,18 @@ export default function App() {
               onClose={() => setHelpOpen(false)}
             />
 
-            <button
-              type="button"
-              onClick={handleTakeScreenshot}
-              title={
-                isRu
-                  ? 'Сделать чистый снимок 3D (PNG)'
-                  : 'Аксгирии тозаи 3D (PNG)'
-              }
-              aria-label={
-                isRu
-                  ? 'Сделать чистый снимок 3D (PNG)'
-                  : 'Аксгирии тозаи 3D (PNG)'
-              }
-              className="hidden sm:inline-flex items-center justify-center p-1.5 rounded-md border border-white/15 bg-slate-900/90 hover:bg-slate-800 text-slate-200 hover:text-white transition-colors shrink-0 cursor-pointer"
-            >
-              <Camera className="w-3.5 h-3.5 shrink-0" />
-            </button>
-
+            {/* 3-Language Switcher: TJ / RU / EN */}
             <div
               role="group"
               aria-label={isRu ? 'Язык интерфейса' : 'Забони интерфейс'}
               className="flex items-center bg-slate-950/80 p-0.5 rounded-md border border-white/15 shrink-0"
             >
-              {(['ru', 'tj'] as const).map((code) => (
+              {(['tj', 'ru', 'en'] as const).map((code) => (
                 <button
                   key={code}
                   type="button"
                   onClick={() => setLang(code)}
-                  className={`px-2 py-1 rounded text-[10.5px] sm:text-[11px] font-semibold uppercase transition-colors cursor-pointer ${
+                  className={`px-1.5 py-1 rounded text-[10px] sm:text-[10.5px] font-semibold uppercase transition-colors cursor-pointer ${
                     lang === code
                       ? 'bg-amber-500 text-slate-950'
                       : 'text-slate-300 hover:text-white'
@@ -811,36 +1076,51 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowWelcome(true)}
-              title={isRu ? 'О проекте' : 'Дар бораи лоиҳа'}
-              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-md border border-white/15 bg-slate-900/90 hover:bg-slate-800 text-[11px] font-medium text-slate-100 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              title={isRu ? 'Стартовое меню и о проекте' : isEn ? 'Start & About' : 'Дар бораи лоиҳа'}
+              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md border border-white/15 bg-slate-900/90 hover:bg-slate-800 text-[11px] font-medium text-slate-100 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Info className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-              <span className="hidden md:inline">
-                {isRu ? 'О проекте' : 'Дар бораи лоиҳа'}
+            </button>
+
+            {/* Bug Report / Feedback v1.0 */}
+            <button
+              type="button"
+              onClick={() => openLegalTab('feedback', 'bug')}
+              title={
+                isRu
+                  ? 'Нашли баг? / Оставить отзыв'
+                  : isEn
+                    ? 'Report a bug / Feedback'
+                    : 'Хабар дар бораи хатогӣ'
+              }
+              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-md border border-white/15 bg-slate-900/90 hover:bg-slate-800 text-[11px] font-medium text-slate-100 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Bug className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+              <span className="hidden 2xl:inline">
+                {isRu ? 'Баг / Отзыв' : isEn ? 'Bug / Feedback' : 'Хатогӣ'}
               </span>
             </button>
 
             <button
               type="button"
-              onClick={() => openLegalTab('copyright')}
+              onClick={() => openLegalTab('copyright', 'suggestion')}
               title={
                 isRu
-                  ? 'Правовая информация и обратная связь'
-                  : 'Маълумоти ҳуқуқӣ ва муроҷиат'
+                  ? 'Правовая информация'
+                  : isEn
+                    ? 'Legal & Copyright'
+                    : 'Маълумоти ҳуқуқӣ'
               }
-              className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-md border border-white/15 bg-slate-900/90 hover:bg-slate-800 text-[11px] font-medium text-slate-100 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              className="hidden sm:inline-flex items-center gap-1 px-2 py-1.5 rounded-md border border-white/15 bg-slate-900/90 hover:bg-slate-800 text-[11px] font-medium text-slate-100 hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ShieldCheck className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-              <span className="hidden xl:inline">
-                {isRu ? 'Права и отзывы' : 'Ҳуқуқ ва фикрҳо'}
-              </span>
             </button>
           </div>
         </header>
       )}
 
       {/* Top-Right Live Bell & Class Schedule Widget */}
-      {!photoMode && (
+      {!isHudHidden && (
         <div className="hidden lg:block">
           <LiveScheduleBadge
             lang={lang}
@@ -855,7 +1135,7 @@ export default function App() {
       )}
 
       {/* FPV Drone Telemetry HUD Overlay */}
-      {navigationMode === 'drone' && !photoMode && (
+      {navigationMode === 'drone' && !isHudHidden && (
         <>
           <div className="pointer-events-none fixed inset-4 sm:inset-6 z-10">
             <div className="absolute top-0 left-0 w-6 sm:w-7 h-6 sm:h-7 border-t-2 border-l-2 border-sky-400/60" />
@@ -871,7 +1151,7 @@ export default function App() {
           <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-20 max-w-[94vw]">
             <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 sm:gap-3 rounded-lg border border-sky-400/40 bg-[rgba(11,18,34,0.92)] px-3 py-1.5 text-xs text-slate-100 shadow-2xl">
               <span className="font-semibold text-sky-300 whitespace-nowrap">
-                {isRu ? 'FPV Дрон' : 'Парвози дрон'}
+                {isRu ? 'FPV Дрон' : isEn ? 'FPV Drone' : 'Парвози дрон'}
               </span>
               <span className="font-mono-tabular text-[11px] text-amber-300 whitespace-nowrap">
                 ALT: {telemetry.altitudeM}m · SPD: {telemetry.speedKmh} km/h · HDG:{' '}
@@ -888,7 +1168,7 @@ export default function App() {
                 onClick={() => setNavigationMode('orbit')}
                 className="rounded px-2 py-0.5 text-[11px] font-medium bg-white/10 hover:bg-white/20 text-white transition-colors whitespace-nowrap cursor-pointer"
               >
-                {isRu ? 'Выйти (Esc)' : 'Баромад (Esc)'}
+                {isRu ? 'Выйти (Esc)' : isEn ? 'Exit (Esc)' : 'Баромад (Esc)'}
               </button>
             </div>
           </div>
@@ -896,7 +1176,7 @@ export default function App() {
       )}
 
       {/* Holographic 3D X-Ray Scan Active Banner */}
-      {xrayMode && !photoMode && (
+      {xrayMode && !isHudHidden && (
         <div
           className={`pointer-events-none fixed ${
             navigationMode === 'drone' || navigationMode === 'walk'
@@ -909,21 +1189,23 @@ export default function App() {
             <span className="font-semibold whitespace-nowrap">
               {isRu
                 ? '3D-скан этажей (CAD Рентген)'
-                : 'Сканкунии 3D-ошёнаҳо'}
+                : isEn
+                  ? '3D X-Ray Floor Scan'
+                  : 'Сканкунии 3D-ошёнаҳо'}
             </span>
             <button
               type="button"
               onClick={() => setXrayMode(false)}
               className="text-[11px] text-slate-300 hover:text-white underline cursor-pointer"
             >
-              {isRu ? 'Выкл' : 'Хомӯш'}
+              {isRu ? 'Выкл' : isEn ? 'Off' : 'Хомӯш'}
             </button>
           </div>
         </div>
       )}
 
       {/* Left-Side Smart Campus Navigator Panel */}
-      {!photoMode && (
+      {!isHudHidden && (
         <SmartNavigatorPanel
           isOpen={navPanelOpen}
           lang={lang}
@@ -942,7 +1224,7 @@ export default function App() {
       )}
 
       {/* Turn-by-Turn Live Navigation Banner & Arrival Notification */}
-      {!photoMode && activeRoute && (
+      {!isHudHidden && activeRoute && (
         <div
           className={`fixed ${
             dockCollapsed ? 'bottom-16' : 'bottom-16 md:bottom-28'
@@ -969,10 +1251,12 @@ export default function App() {
               {routeProgress?.arrived
                 ? isRu
                   ? 'Вы прибыли в пункт назначения'
-                  : 'Шумо ба макони таъиншуда расидед'
+                  : isEn
+                    ? 'You have arrived'
+                    : 'Шумо ба макони таъиншуда расидед'
                 : activeRoute.targetRoomLabelRu
                   ? `${isRu ? activeRoute.targetRoomLabelRu : activeRoute.targetRoomLabelTj ?? activeRoute.targetRoomLabelRu} · ${routeProgress?.remainingMeters ?? activeRoute.distanceMeters} м`
-                  : `${routeProgress?.remainingMeters ?? activeRoute.distanceMeters} м · ~${routeProgress?.walkMinutes ?? activeRoute.walkMinutes} ${isRu ? 'мин' : 'дақ'}`}
+                  : `${routeProgress?.remainingMeters ?? activeRoute.distanceMeters} м · ~${routeProgress?.walkMinutes ?? activeRoute.walkMinutes} ${isRu ? 'мин' : isEn ? 'min' : 'дақ'}`}
             </div>
           </div>
           {!navPanelOpen && (
@@ -981,7 +1265,7 @@ export default function App() {
               onClick={() => setNavPanelOpen(true)}
               className="text-[11px] text-amber-300 hover:text-amber-200 underline whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {isRu ? 'Маршрут' : 'Масир'}
+              {isRu ? 'Маршрут' : isEn ? 'Route' : 'Масир'}
             </button>
           )}
           <button
@@ -996,7 +1280,7 @@ export default function App() {
       )}
 
       {/* Top-Right Selected Building Inspector */}
-      {!photoMode && selectedBuilding && (
+      {!isHudHidden && selectedBuilding && (
         <div className="fixed top-16 right-3 sm:right-4 z-20">
           <BuildingInspector
             lang={lang}
@@ -1009,7 +1293,7 @@ export default function App() {
       )}
 
       {/* Multi-Story Floor Selector & Cutaway Panel */}
-      {!photoMode && (
+      {!isHudHidden && (
         <FloorSelectorPanel
           lang={lang}
           selectedFloor={selectedFloor}
@@ -1022,7 +1306,7 @@ export default function App() {
       )}
 
       {/* Interactive Glassmorphism Door Plaque Tooltip (Hover / Walk Proximity) */}
-      {!photoMode && (
+      {!isHudHidden && (
         <DoorPlaqueOverlay
           lang={lang}
           door={hoveredDoor}
@@ -1034,7 +1318,7 @@ export default function App() {
       <InteractHudOverlay
         lang={lang}
         isWalkMode={navigationMode === 'walk'}
-        photoMode={photoMode}
+        photoMode={isHudHidden}
         interactPrompt={interactPrompt}
         elevatorModal={elevatorModal}
         liveElevatorState={liveElevatorState}
@@ -1046,31 +1330,60 @@ export default function App() {
         onCloseTerminalModal={() => setTerminalModal(null)}
       />
 
-      {/* Auto-Tour Subtitle Banner */}
-      {!photoMode && autoTourActive && currentTourStop && (
+      {/* Standard / VIP Delegation Auto-Tour Subtitle Banner */}
+      {!isHudHidden && autoTourActive && currentTourStop && (
         <div
           className={`pointer-events-none fixed ${
             dockCollapsed ? 'bottom-16' : 'bottom-16 md:bottom-32'
-          } left-1/2 -translate-x-1/2 z-20 w-[min(620px,calc(100vw-1.5rem))]`}
+          } left-1/2 -translate-x-1/2 z-20 w-[min(640px,calc(100vw-1.5rem))]`}
         >
-          <div className="pointer-events-auto rounded-lg border border-sky-400/35 bg-[rgba(11,18,34,0.94)] px-3.5 sm:px-4 py-2.5 shadow-2xl flex items-center justify-between gap-3">
+          <div
+            className={`pointer-events-auto rounded-lg border ${
+              tourMode === 'vip'
+                ? 'border-amber-400/45 bg-[rgba(14,18,32,0.95)]'
+                : 'border-sky-400/35 bg-[rgba(11,18,34,0.94)]'
+            } px-3.5 sm:px-4 py-2.5 shadow-2xl flex items-center justify-between gap-3`}
+          >
             <div className="min-w-0">
-              <div className="flex items-center gap-2 text-[10.5px] font-mono-tabular text-sky-300">
+              <div
+                className={`flex items-center gap-2 text-[10.5px] font-mono-tabular ${
+                  tourMode === 'vip' ? 'text-amber-300' : 'text-sky-300'
+                }`}
+              >
                 <span>
-                  {isRu ? 'Авто-экскурсия' : 'Экскурсияи худкор'}
+                  {tourMode === 'vip'
+                    ? isRu
+                      ? 'VIP-тур для делегаций'
+                      : isEn
+                        ? 'VIP Executive Tour'
+                        : 'VIP-сайри меҳмонон'
+                    : isRu
+                      ? 'Авто-экскурсия'
+                      : isEn
+                        ? 'Campus Tour'
+                        : 'Экскурсияи худкор'}
                 </span>
                 <span aria-hidden="true">·</span>
                 <span>
-                  {tourStopIndex + 1}/{AUTO_TOUR_STOPS.length}
+                  {tourStopIndex + 1}/
+                  {tourMode === 'vip'
+                    ? VIP_TOUR_STOPS.length
+                    : AUTO_TOUR_STOPS.length}
                 </span>
               </div>
               <div className="mt-0.5 text-xs md:text-[13px] font-semibold text-white truncate">
-                {isRu ? currentTourStop.titleRu : currentTourStop.titleTj}
+                {isRu
+                  ? currentTourStop.titleRu
+                  : isEn && tourMode === 'vip'
+                    ? (VIP_TOUR_STOPS[tourStopIndex] ?? VIP_TOUR_STOPS[0]).titleEn
+                    : currentTourStop.titleTj}
               </div>
               <div className="text-[11px] text-slate-300 truncate">
                 {isRu
                   ? currentTourStop.subtitleRu
-                  : currentTourStop.subtitleTj}
+                  : isEn && tourMode === 'vip'
+                    ? (VIP_TOUR_STOPS[tourStopIndex] ?? VIP_TOUR_STOPS[0]).subtitleEn
+                    : currentTourStop.subtitleTj}
               </div>
             </div>
 
@@ -1080,14 +1393,14 @@ export default function App() {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md bg-rose-500 hover:bg-rose-400 text-white text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Square className="w-3 h-3 fill-current" />
-              <span>{isRu ? 'Стоп' : 'Ист'}</span>
+              <span>{isRu ? 'Стоп' : isEn ? 'Stop' : 'Ист'}</span>
             </button>
           </div>
         </div>
       )}
 
       {/* Virtual Dual-Thumb Joystick & Jump/Altitude Controls on Touch Devices */}
-      {!photoMode && isTouchDevice && (
+      {!isHudHidden && isTouchDevice && (
         <VirtualTouchControls
           lang={lang}
           navigationMode={navigationMode}
@@ -1095,15 +1408,24 @@ export default function App() {
         />
       )}
 
-      {/* Compact Circular Live Campus Radar */}
-      {!photoMode &&
+      {/* Compact Circular Live Campus Radar + Smart Campus Classroom Monitoring */}
+      {!isHudHidden &&
         layers.radar &&
-        !(isTouchDevice && (navigationMode === 'walk' || navigationMode === 'drone')) && (
+        !(
+          isTouchDevice &&
+          (navigationMode === 'walk' || navigationMode === 'drone')
+        ) && (
           <div className="fixed bottom-16 md:bottom-28 right-3 sm:right-4 z-20">
             <LiveCampusRadar
               lang={lang}
               telemetry={telemetry}
               scheduleStatus={scheduleStatus}
+              scheduleMode={scheduleMode}
+              monitoringMode={monitoringMode}
+              onToggleMonitoringMode={() =>
+                setMonitoringMode((prev) => !prev)
+              }
+              selectedFloor={selectedFloor}
               activeRoute={activeRoute}
               routeProgress={routeProgress}
               selectedBuildingId={selectedBuildingId}
@@ -1112,29 +1434,33 @@ export default function App() {
           </div>
         )}
 
-      {/* Desktop Quiet Legal & Feedback Footer Link */}
-      {!photoMode && (
+      {/* Desktop Quiet Legal & Bug-Report Footer Links */}
+      {!isHudHidden && (
         <div className="hidden lg:flex fixed bottom-3 left-3 z-20 items-center gap-2 text-[11px] text-slate-400">
           <button
             type="button"
-            onClick={() => openLegalTab('copyright')}
+            onClick={() => openLegalTab('copyright', 'suggestion')}
             className="hover:text-amber-300 underline transition-colors cursor-pointer"
           >
-            {isRu ? 'О проекте и права' : 'Дар бораи лоиҳа ва ҳуқуқ'}
+            {isRu ? 'О проекте и права' : isEn ? 'Legal & Credits' : 'Дар бораи лоиҳа ва ҳуқуқ'}
           </button>
           <span aria-hidden="true">·</span>
           <button
             type="button"
-            onClick={() => openLegalTab('feedback')}
-            className="hover:text-sky-300 underline transition-colors cursor-pointer"
+            onClick={() => openLegalTab('feedback', 'bug')}
+            className="hover:text-rose-300 underline transition-colors cursor-pointer"
           >
-            {isRu ? 'Жалобы и предложения' : 'Шикоят ва пешниҳод'}
+            {isRu
+              ? 'Нашли баг? / Оставить отзыв'
+              : isEn
+                ? 'Report Bug / Feedback'
+                : 'Хатогӣ ё пешниҳод'}
           </button>
         </div>
       )}
 
-      {/* Responsive Bottom Control Dock (Mobile Horizontal Pill Strip + Drawer / Desktop Full Dock) */}
-      {!photoMode && (
+      {/* Responsive Bottom Control Dock */}
+      {!isHudHidden && (
         <ControlDock
           lang={lang}
           collapsed={dockCollapsed}
@@ -1158,6 +1484,35 @@ export default function App() {
         />
       )}
 
+      {/* Interactive Photo Mode Overlay */}
+      <PhotoModeOverlay
+        isOpen={photoMode}
+        lang={lang}
+        onCapturePng={handleSavePhotoPng}
+        onClose={() => setPhotoMode(false)}
+      />
+
+      {/* Premiere Teaser v1.0 Cinema Letterbox Trailer */}
+      <CinemaTrailerOverlay
+        isOpen={isTrailerActive}
+        lang={lang}
+        sceneIndex={trailerSceneIndex}
+        trailerCompleted={trailerCompleted}
+        trailerMuted={trailerMuted}
+        storiesAspectMode={storiesAspectMode}
+        fadeElRef={trailerFadeElRef}
+        onChangeLang={setLang}
+        onToggleMute={handleToggleTrailerMute}
+        onToggleStoriesMode={() => setStoriesAspectMode((prev) => !prev)}
+        onEnterCampus={handleExitTrailerToWalk}
+        onReportBug={() => {
+          campusAudio.setTrailerScore(false, false);
+          setStoriesAspectMode(false);
+          setTourMode('none');
+          openLegalTab('feedback', 'bug');
+        }}
+      />
+
       {/* Screenshot Saved Toast */}
       {photoToast && (
         <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 rounded-md border border-emerald-400/40 bg-[rgba(11,18,34,0.95)] px-3.5 py-2 shadow-xl flex items-center gap-2 text-xs font-medium text-emerald-200">
@@ -1165,27 +1520,86 @@ export default function App() {
           <span>
             {isRu
               ? 'Снимок кампуса сохранён (PNG)'
-              : 'Акси шаҳрак захира шуд (PNG)'}
+              : isEn
+                ? 'Campus snapshot saved (PNG)'
+                : 'Акси шаҳрак захира шуд (PNG)'}
           </span>
         </div>
       )}
 
-      {/* Welcome & Project Credits Modal */}
-      {!photoMode && (
+      {/* Executive Digital University Passport Modal */}
+      {!isHudHidden && (
+        <DigitalPassportModal
+          isOpen={passportOpen}
+          lang={lang}
+          onJumpToLocation={handleJumpFromPassport}
+          onClose={() => setPassportOpen(false)}
+        />
+      )}
+
+      {/* Student E-Reception & Wall of Fame Modal */}
+      {!isHudHidden && (
+        <EReceptionModal
+          isOpen={ereceptionOpen}
+          lang={lang}
+          onClose={() => setEReceptionOpen(false)}
+        />
+      )}
+
+      {/* Technopark Startup Projects Showcase Modal */}
+      {!isHudHidden && (
+        <TechnoparkExpoModal
+          projectId={expoProjectId}
+          lang={lang}
+          onSelectProject={setExpoProjectId}
+          onTeleportToTechnopark={() =>
+            handleTeleportLocation({
+              id: 'technopark',
+              buildingId: 'east_rotunda_hall',
+              floor: 1,
+              labelRu: 'Технопарк',
+              labelTj: 'Технопарк',
+              subRu: 'Выставка стартапов',
+              subTj: 'Намоишгоҳи стартапҳо',
+              siteX: 46,
+              siteY: 0.9,
+              siteZ: 15,
+              yawRad: 0,
+            })
+          }
+          onClose={() => setExpoProjectId(null)}
+        />
+      )}
+
+      {/* Student Cafeteria Menu Terminal Modal */}
+      {!isHudHidden && (
+        <CafeteriaMenuModal
+          isOpen={cafeteriaOpen}
+          lang={lang}
+          onClose={() => setCafeteriaOpen(false)}
+        />
+      )}
+
+      {/* 3-Language Start Screen & Role Selector */}
+      {!isHudHidden && (
         <WelcomeModal
           isOpen={showWelcome}
           lang={lang}
           onChangeLang={setLang}
-          onOpenLegal={() => openLegalTab('copyright')}
+          onSelectStudent={handleSelectStudentMode}
+          onSelectVipTour={handleStartVipTour}
+          onStartTrailer={handleStartTrailer}
+          onOpenLegal={() => openLegalTab('copyright', 'suggestion')}
           onClose={() => setShowWelcome(false)}
         />
       )}
 
-      {/* Legal Compliance, Copyright, Privacy, Terms & Feedback Modal */}
-      {!photoMode && (
+      {/* Legal Compliance, Copyright, Privacy, Terms & Bug/Feedback Modal */}
+      {!isHudHidden && (
         <LegalFeedbackModal
           isOpen={legalModalOpen}
           initialTab={legalInitialTab}
+          initialCategory={legalInitialCategory}
           lang={lang}
           onChangeLang={setLang}
           onClose={() => setLegalModalOpen(false)}
