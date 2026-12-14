@@ -119,6 +119,7 @@ export interface CampusBuildArtifacts {
   interactableMeshes: THREE.Object3D[];
   elevators: ElevatorShaftRuntime[];
   indoorCharacters: THREE.Group[];
+  wallOcclusionMeshes: THREE.Mesh[];
   playerAvatar: PlayerStudentActor;
   storyCast: CampusStoryCastRuntime;
   doorBeacons: DoorBeaconActor[];
@@ -581,6 +582,7 @@ export function buildCampusArchitecture(
     doorPlaqueMeshes: [],
     interactableMeshes: [],
     interiorGroupsByBuilding: {},
+    wallOcclusionMeshes: [],
   };
 
   const interiorCtx = {
@@ -3554,6 +3556,45 @@ export function buildCampusArchitecture(
   });
   campusSiteGroup.add(bSeats, bBacks, bLegs, bins);
 
+  // Additional standalone outdoor trash bins near Rectorate portal steps & Student Gazebo
+  const extraBinCoords: Array<[number, number]> = [
+    [-61.5, 34.5],
+    [-70.5, 34.5],
+    [-30.0, 46.8],
+    [40.0, -52.5],
+  ];
+  const extraBins = new THREE.InstancedMesh(binGeo, darkIronMat, extraBinCoords.length);
+  extraBinCoords.forEach(([bx, bz], i) => {
+    dummy.position.set(bx, 0.45, bz);
+    dummy.rotation.set(0, 0, 0);
+    dummy.scale.setScalar(1);
+    dummy.updateMatrix();
+    extraBins.setMatrixAt(i, dummy.matrix);
+  });
+  extraBins.castShadow = false;
+  extraBins.instanceMatrix.needsUpdate = true;
+  extraBins.computeBoundingSphere();
+  campusSiteGroup.add(extraBins);
+
+  // Crisp stone road & walkway curbs (бордюры) along Tashkent Avenue north edge & Promenade
+  const curbSpecs: Array<[number, number, number, number]> = [
+    [-128, 109.6, 86, 0.28],
+    [-10, 109.6, 108, 0.28],
+    [96, 109.6, 76, 0.28],
+    [3.6, 62, 0.24, 72],
+    [18.4, 62, 0.24, 72],
+  ];
+  for (const [cx, cz, cw, cd] of curbSpecs) {
+    const curbMesh = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(cw, 0.2, cd)),
+      stoneWhiteMat
+    );
+    curbMesh.position.set(cx, 0.14, cz);
+    curbMesh.castShadow = false;
+    curbMesh.receiveShadow = true;
+    campusSiteGroup.add(curbMesh);
+  }
+
   // Student Rest Gazebo (Беседка) in Inner Courtyard Plaza (-33, 0, 50)
   const gazeboGroup = new THREE.Group();
   gazeboGroup.position.set(-33, 0, 50);
@@ -4115,6 +4156,62 @@ export function buildCampusArchitecture(
     seatedStudents.push(sg);
   }
 
+  // Outdoor Conversational Student Clusters near Rectorate Forecourt & Promenade Gazebo
+  const chatClusters: Array<Array<{ x: number; z: number; yaw: number; jacketIdx: number }>> = [
+    [
+      { x: -79.2, z: 42.0, yaw: 0.75, jacketIdx: 0 },
+      { x: -77.6, z: 42.3, yaw: -1.1, jacketIdx: 2 },
+      { x: -78.4, z: 43.4, yaw: Math.PI * 0.95, jacketIdx: 1 },
+    ],
+    [
+      { x: -28.8, z: 46.2, yaw: 0.55, jacketIdx: 4 },
+      { x: -27.2, z: 46.4, yaw: -1.05, jacketIdx: 3 },
+      { x: -28.0, z: 47.6, yaw: Math.PI * 0.92, jacketIdx: 0 },
+    ],
+  ];
+  for (const cluster of chatClusters) {
+    for (const sp of cluster) {
+      const cg = new THREE.Group();
+      cg.position.set(sp.x, 0.08, sp.z);
+      cg.rotation.y = sp.yaw;
+      const jMat = jacketMats[sp.jacketIdx % jacketMats.length];
+
+      const torso = new THREE.Mesh(torsoGeo, jMat);
+      torso.position.y = 1.06;
+      torso.castShadow = false;
+      cg.add(torso);
+
+      const pack = new THREE.Mesh(packGeo, pedPackMat);
+      pack.position.set(0, 1.08, -0.19);
+      pack.castShadow = false;
+      cg.add(pack);
+
+      const head = new THREE.Mesh(headGeo, pedSkinMat);
+      head.position.y = 1.5;
+      cg.add(head);
+
+      const hair = new THREE.Mesh(hairGeo, pedHairMat);
+      hair.position.y = 1.52;
+      cg.add(hair);
+
+      for (const lx of [-0.11, 0.11]) {
+        const leg = new THREE.Mesh(legGeo, pedPantsMat);
+        leg.position.set(lx, 0.44, 0);
+        cg.add(leg);
+        const shoe = new THREE.Mesh(shoeGeo, pedShoeMat);
+        shoe.position.set(lx, 0.05, 0.04);
+        cg.add(shoe);
+        const arm = new THREE.Mesh(armGeo, jMat);
+        arm.position.set(lx * 2.5, 1.06, 0.05);
+        arm.rotation.x = -0.25;
+        cg.add(arm);
+      }
+
+      campusSiteGroup.add(cg);
+      seatedStudents.push(cg);
+    }
+  }
+
   // =========================================================================
   // 16. SOUTHEAST ROUNDABOUT & MONUMENTAL STELE + SLEEK MODERN DRIVING CARS
   // =========================================================================
@@ -4336,6 +4433,79 @@ export function buildCampusArchitecture(
     parked.group.rotation.y = Math.PI * 0.5;
     addColliderCenter(spatial, px, 97.5, 2.2, 4.6, 0, 1.8);
   }
+
+  // Campus Security Guard Booth (КПП), Barrier Arm & Parking Sign at Service/Parking Entrance (x=61, z=99)
+  const kppGroup = new THREE.Group();
+  kppGroup.position.set(61.0, 0.08, 99.0);
+
+  const kppBase = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.8, 0.2, 2.4)), travertinePlinthMat);
+  kppBase.position.y = 0.1;
+  kppGroup.add(kppBase);
+
+  const kppWall = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.4, 2.45, 2.0)), stoneWhiteMat);
+  kppWall.position.y = 1.42;
+  kppWall.castShadow = false;
+  kppGroup.add(kppWall);
+
+  const kppGlass = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.46, 1.05, 1.45)), glassCyanMat);
+  kppGlass.position.y = 1.75;
+  kppGroup.add(kppGlass);
+
+  const kppRoof = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.0, 0.24, 2.6)), redRoofMat);
+  kppRoof.position.y = 2.74;
+  kppRoof.castShadow = false;
+  kppGroup.add(kppRoof);
+
+  // Guard figure standing beside КПП
+  const kppGuard = new THREE.Group();
+  kppGuard.position.set(1.65, 0, 0.5);
+  const gTorso = new THREE.Mesh(torsoGeo, jacketMats[3]);
+  gTorso.position.y = 1.06;
+  kppGuard.add(gTorso);
+  const gHead = new THREE.Mesh(headGeo, pedSkinMat);
+  gHead.position.y = 1.5;
+  kppGuard.add(gHead);
+  const gCap = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.15, 0.16, 0.09, 10)), darkIronMat);
+  gCap.position.y = 1.62;
+  kppGuard.add(gCap);
+  for (const lx of [-0.11, 0.11]) {
+    const leg = new THREE.Mesh(legGeo, pedPantsMat);
+    leg.position.set(lx, 0.44, 0);
+    kppGuard.add(leg);
+  }
+  kppGroup.add(kppGuard);
+
+  // Barrier Boom Pedestal + Red-White Striped Boom Arm
+  const barrierPost = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.36, 1.02, 0.36)), goldAccentMat);
+  barrierPost.position.set(2.2, 0.51, -1.3);
+  kppGroup.add(barrierPost);
+
+  const boomRedMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 }));
+  const boomArm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(3.8, 0.1, 0.08)), boomRedMat);
+  boomArm.position.set(4.1, 0.9, -1.3);
+  boomArm.rotation.z = 0.04;
+  kppGroup.add(boomArm);
+
+  const parkSignMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      map: createBuildingSignTexture(
+        registry,
+        maxAnisotropy,
+        'КПП · ПАРКОВКА',
+        'ДДҲБСТ · СЛУЖЕБНЫЙ ВЪЕЗД',
+        '#0f172a',
+        '#f8fafc',
+        '#f59e0b'
+      ),
+      roughness: 0.38,
+    })
+  );
+  const parkSign = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(2.1, 0.52, 0.1)), parkSignMat);
+  parkSign.position.set(0, 3.12, 1.05);
+  kppGroup.add(parkSign);
+
+  campusSiteGroup.add(kppGroup);
+  addColliderCenter(spatial, 61.0, 99.0, 2.8, 2.4, 0, 3.0);
 
   // =========================================================================
   // 17. HOLOGRAPHIC X-RAY / BLUEPRINT CAD SCAN OVERLAY (Multi-Story Cutaway)
@@ -4779,6 +4949,7 @@ export function buildCampusArchitecture(
     interactableMeshes: allInteractableMeshes,
     elevators: multiStory.elevators,
     indoorCharacters: multiStory.indoorCharacters,
+    wallOcclusionMeshes: interiorExtras.wallOcclusionMeshes,
     playerAvatar,
     storyCast,
     doorBeacons,

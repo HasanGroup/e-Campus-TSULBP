@@ -258,6 +258,74 @@ export function buildCampusStoryCast(
   heroBriefcase.visible = false;
   heroAvatar.leftArm.add(heroBriefcase);
 
+  // Comedic corrective-work Mop prop handed by the Dean
+  const heroMop = new THREE.Group();
+  heroMop.visible = false;
+  heroMop.position.set(-0.08, -0.18, 0.14);
+  heroMop.rotation.set(0.28, 0, 0.14);
+  const mopStick = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.018, 0.018, 1.38, 8)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0xb45309, roughness: 0.7 }))
+  );
+  mopStick.position.y = 0.22;
+  const mopHead = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.32, 0.08, 0.14)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.65 }))
+  );
+  mopHead.position.y = -0.48;
+  heroMop.add(mopStick, mopHead);
+  heroAvatar.leftArm.add(heroMop);
+
+  // Handheld RC Drone Controller (Technopark Beat 5A)
+  const heroDroneRemote = new THREE.Group();
+  heroDroneRemote.visible = false;
+  heroDroneRemote.position.set(0, -0.5, 0.16);
+  const remoteBody = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.22, 0.045, 0.14)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.65 }))
+  );
+  const remoteScreen = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(0.11, 0.065)),
+    trackMat(new THREE.MeshBasicMaterial({ color: 0x38bdf8 }))
+  );
+  remoteScreen.rotation.x = -Math.PI * 0.5;
+  remoteScreen.position.set(0, 0.025, 0);
+  const remoteAnt = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.006, 0.008, 0.16, 6)),
+    trackMat(new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8 }))
+  );
+  remoteAnt.position.set(0.07, 0.09, -0.05);
+  heroDroneRemote.add(remoteBody, remoteScreen, remoteAnt);
+  heroAvatar.rightArm.add(heroDroneRemote);
+
+  // Scattering reception papers for Scene 1 sprint past Rectorate turnstiles
+  const paperMat = trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.85, side: THREE.DoubleSide })
+  );
+  const paperGeo = trackGeo(new THREE.PlaneGeometry(0.22, 0.3));
+  const receptionPapers: Array<{
+    mesh: THREE.Mesh;
+    bx: number;
+    bz: number;
+    vx: number;
+    vz: number;
+    spin: number;
+  }> = [];
+  for (let p = 0; p < 8; p++) {
+    const pm = new THREE.Mesh(paperGeo, paperMat);
+    pm.castShadow = false;
+    pm.visible = false;
+    storyGroup.add(pm);
+    receptionPapers.push({
+      mesh: pm,
+      bx: -66.0 + (p % 3) * 0.18,
+      bz: 24.4 + Math.floor(p / 3) * 0.22,
+      vx: (p % 2 === 0 ? 1 : -1) * (0.45 + (p % 4) * 0.22),
+      vz: -0.6 - (p % 3) * 0.35,
+      spin: (p % 2 === 0 ? 1 : -1) * (4.5 + p * 0.8),
+    });
+  }
+
   // Gleaming Gold Championship Trophy + Certificate
   const goldMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -368,6 +436,27 @@ export function buildCampusStoryCast(
     shoeMat,
     shirtMat,
   });
+
+  // 6F Grand Hall Front-Row Applauding Student Audience (Scene 6 Beat 6A)
+  const hallAudienceCoords: Array<{ x: number; z: number; coat: number }> = [
+    { x: -100.8, z: 16.8, coat: 0x1e3a8a },
+    { x: -100.8, z: 18.4, coat: 0x0f766e },
+    { x: -100.8, z: 21.6, coat: 0x334155 },
+    { x: -100.8, z: 23.2, coat: 0x7c2d12 },
+    { x: -98.8, z: 17.6, coat: 0x1e293b },
+    { x: -98.8, z: 22.4, coat: 0x1d4ed8 },
+  ];
+  const hallAudience = hallAudienceCoords.map((spec) =>
+    createStoryHumanoid(storyGroup, trackGeo, trackMat, {
+      coatHex: spec.coat,
+      pantsHex: 0x0f172a,
+      hairHex: 0x1c1917,
+      skinMat,
+      shoeMat,
+      shirtMat,
+      seatedPose: true,
+    })
+  );
 
   // Stadium Championship Cast (Red GK + 2 Red Defenders + 2 Blue Teammates)
   const gkRed = createStoryHumanoid(storyGroup, trackGeo, trackMat, {
@@ -547,6 +636,7 @@ export function buildCampusStoryCast(
     rector,
     presidiumA,
     presidiumB,
+    ...hallAudience,
     gkRed,
     defRedA,
     defRedB,
@@ -554,12 +644,29 @@ export function buildCampusStoryCast(
     mateBlueB,
   ];
 
+  let lastElevFloorKey: '1' | '2' | '3' | '4' | 'ERR' = '1';
+
+  const applyElevDisplayKey = (
+    elev: ElevatorShaftRuntime | undefined,
+    key: '1' | '2' | '3' | '4' | 'ERR'
+  ) => {
+    if (!elev || lastElevFloorKey === key) return;
+    lastElevFloorKey = key;
+    elev.floorDisplayMat.map = elev.floorDisplayTextures[key];
+    elev.floorDisplayMat.needsUpdate = true;
+  };
+
   const hideAllTransient = () => {
     for (let i = 0; i < allRigs.length; i++) {
       allRigs[i].root.visible = false;
     }
     heroFolderStack.visible = false;
     heroBriefcase.visible = false;
+    heroMop.visible = false;
+    heroDroneRemote.visible = false;
+    for (let i = 0; i < receptionPapers.length; i++) {
+      receptionPapers[i].mesh.visible = false;
+    }
     stageTrophy.visible = false;
     storyDrone.visible = false;
     storyBall.visible = false;
@@ -567,6 +674,11 @@ export function buildCampusStoryCast(
     elevAlertStrip.visible = false;
     for (let i = 0; i < elevSparks.length; i++) {
       elevSparks[i].visible = false;
+    }
+    if (rectElevator) {
+      rectElevator.cabinLedMat.emissiveIntensity = 0.95;
+      rectElevator.sosGlowMat.color.setHex(0xef4444);
+      applyElevDisplayKey(rectElevator, '1');
     }
   };
 
@@ -606,13 +718,34 @@ export function buildCampusStoryCast(
     };
 
     if (kind === 'sprint_late') {
-      // Scene 1: Hero holds briefcase in left hand during frantic sprint
+      // Scene 1: Hero holds briefcase & brushes past reception desk scattering papers
       heroBriefcase.visible = true;
+      const scatterT = THREE.MathUtils.clamp((localU - 0.68) / 0.32, 0, 1);
+      for (let i = 0; i < receptionPapers.length; i++) {
+        const rp = receptionPapers[i];
+        rp.mesh.visible = true;
+        if (scatterT <= 0.001) {
+          rp.mesh.position.set(rp.bx, 1.82 + i * 0.006, rp.bz);
+          rp.mesh.rotation.set(-Math.PI * 0.5, 0, i * 0.14);
+        } else {
+          const lift = Math.sin(scatterT * Math.PI) * (0.45 + (i % 3) * 0.18);
+          rp.mesh.position.set(
+            rp.bx + rp.vx * scatterT * 1.4,
+            THREE.MathUtils.lerp(1.82, 0.93, scatterT) + lift,
+            rp.bz + rp.vz * scatterT * 1.5
+          );
+          rp.mesh.rotation.set(
+            -Math.PI * 0.5 + lift * 1.2,
+            rp.spin * scatterT * 0.35,
+            rp.spin * scatterT
+          );
+        }
+      }
       return;
     }
 
     if (kind === 'dean_encounter') {
-      // Scene 2: Rectorate 1F Lobby — Dean & Vice-Dean stop hero & hand over folder stack
+      // Scene 2: Rectorate 1F Lobby — Vice-Dean checks watch & writes, Dean hands folder stack + mop
       hero.group.visible = true;
       dean.root.visible = true;
       viceDean.root.visible = true;
@@ -627,15 +760,21 @@ export function buildCampusStoryCast(
       dean.rightArm.rotation.x = -1.25 + Math.sin(elapsed * 8.0) * 0.25;
       dean.leftArm.rotation.x = -0.22;
 
-      // Vice-Dean holds attendance notebook and points sternly
-      viceDean.rightArm.rotation.x = -0.68;
-      viceDean.leftArm.rotation.x = -0.4 + Math.cos(elapsed * 4.5) * 0.2;
-      viceDean.headPivot.rotation.x = 0.14 + Math.sin(elapsed * 3.0) * 0.08;
+      // Vice-Dean raises left wristwatch strictly, then scribbles citation in notepad
+      if (localU < 0.42) {
+        viceDean.leftArm.rotation.set(-1.32, 0.35, 0.2);
+        viceDean.rightArm.rotation.set(-0.52, 0, 0);
+        viceDean.headPivot.rotation.set(0.28, 0.18, 0);
+      } else {
+        viceDean.leftArm.rotation.set(-0.82, 0.2, 0);
+        viceDean.rightArm.rotation.set(-0.78 + Math.sin(elapsed * 16) * 0.12, -0.2, 0);
+        viceDean.headPivot.rotation.set(0.2 + Math.sin(elapsed * 3.5) * 0.06, -0.05, 0);
+      }
 
       if (localU < 0.34) {
         // Hero walks up into lobby and halts before Dean
         const p = localU / 0.34;
-        const hx = THREE.MathUtils.lerp(-67.6, -67.6, p);
+        const hx = -67.6;
         const hz = THREE.MathUtils.lerp(21.6, 20.4, p);
         hero.group.position.set(hx, 0.9, hz);
         hero.group.rotation.y = Math.PI;
@@ -647,7 +786,7 @@ export function buildCampusStoryCast(
         hero.rightForearm.rotation.x = -0.15;
         heroBriefcase.visible = true;
       } else if (localU < 0.68) {
-        // Hero shrugs apologetically ("Sorry!") then receives stack of folders!
+        // Hero shrugs apologetically ("Sorry!") then receives stack of folders + mop!
         hero.group.position.set(-67.6, 0.9, 20.4);
         hero.group.rotation.y = Math.PI;
         hero.leftLeg.rotation.x = 0;
@@ -658,18 +797,19 @@ export function buildCampusStoryCast(
         hero.rightForearm.rotation.x = -0.45;
         hero.torsoGroup.rotation.x = -0.04 * shrug;
         heroFolderStack.visible = localU >= 0.56;
+        heroMop.visible = localU >= 0.58;
       } else {
-        // Hero walks off toward glass elevator carrying heavy stack of folders!
+        // Hero walks off toward glass elevator carrying stack of folders & mop!
         const p = (localU - 0.68) / 0.32;
         const hx = THREE.MathUtils.lerp(-67.6, -68.7, p);
         const hz = THREE.MathUtils.lerp(20.4, 14.5, p);
         hero.group.position.set(hx, 0.9, hz);
         hero.group.rotation.y = Math.PI + 0.18;
         heroFolderStack.visible = true;
+        heroMop.visible = true;
         const sw = Math.sin(elapsed * 8.2) * 0.44;
         hero.leftLeg.rotation.x = sw;
         hero.rightLeg.rotation.x = -sw;
-        // Both arms forward holding folder stack
         hero.leftArm.rotation.set(-0.88, 0, -0.12);
         hero.rightArm.rotation.set(-0.88, 0, 0.12);
         hero.rightForearm.rotation.x = -0.58;
@@ -679,29 +819,63 @@ export function buildCampusStoryCast(
     }
 
     if (kind === 'elevator_breakdown') {
-      // Scene 3: Inside Rectorate Glass Elevator — sparks + red emergency alarm mid-ride
+      // Scene 3: Camera STRICTLY INSIDE Elevator Cabin — live 1->2->3->ERR->4 display, lights cut, panel sparks, SOS press
       hero.group.visible = true;
       heroFolderStack.visible = true;
+      heroMop.visible = localU < 0.92;
 
       const cabY = elev ? elev.cabinY : 4.35;
       const inBreakdown = localU >= 0.44 && localU < 0.72;
 
+      // Update live digital floor indicator above West panel
+      if (localU < 0.24) {
+        applyElevDisplayKey(elev, '1');
+      } else if (localU < 0.36) {
+        applyElevDisplayKey(elev, '2');
+      } else if (localU < 0.44) {
+        applyElevDisplayKey(elev, '3');
+      } else if (localU < 0.72) {
+        applyElevDisplayKey(elev, 'ERR');
+      } else {
+        applyElevDisplayKey(elev, '4');
+      }
+
+      if (elev) {
+        const powerFlicker = inBreakdown
+          ? Math.sin(elapsed * 32) > 0.72
+            ? 0.22
+            : 0.04
+          : 0.95;
+        elev.cabinLedMat.emissiveIntensity = powerFlicker;
+        elev.sosGlowMat.color.setHex(
+          inBreakdown && Math.sin(elapsed * 18) > 0 ? 0xff4444 : 0x7f1d1d
+        );
+      }
+
       if (localU < 0.84) {
-        hero.group.position.set(-68.9, cabY, 12.75);
-        hero.group.rotation.y = 0.15;
+        // Hero stands beside the West panel (-68.7 - 0.22, cabY, 12.68 + 0.16) facing slightly toward panel/camera
+        hero.group.position.set(-68.92, cabY, 12.82);
+        hero.group.rotation.y = -0.45;
         hero.leftLeg.rotation.x = 0;
         hero.rightLeg.rotation.x = 0;
-        // Pressing button briefly at start, then clutching folder stack nervously
         if (localU < 0.16) {
-          hero.rightArm.rotation.set(-1.15, 0, 0.35);
-          hero.rightForearm.rotation.x = -0.25;
-          hero.leftArm.rotation.set(-0.78, 0, -0.1);
+          // Pressing 4F button calmly at ride start
+          hero.leftArm.rotation.set(-1.12, 0.35, -0.32);
+          hero.rightArm.rotation.set(-0.78, 0, 0.1);
+          hero.rightForearm.rotation.x = -0.5;
+        } else if (localU >= 0.48 && localU < 0.70) {
+          // Panicked hammering of the red SOS emergency button!
+          const slam = Math.sin(elapsed * 22) * 0.14;
+          hero.leftArm.rotation.set(-1.15 + slam, 0.38, -0.42);
+          hero.rightArm.rotation.set(-0.92, 0, 0.14);
+          hero.rightForearm.rotation.x = -0.56;
+          hero.torsoGroup.rotation.set(0.08 + Math.sin(elapsed * 26) * 0.04, -0.18, 0);
         } else {
-          const jitter = inBreakdown ? Math.sin(elapsed * 32) * 0.04 : 0;
+          const jitter = inBreakdown ? Math.sin(elapsed * 30) * 0.04 : 0;
           hero.leftArm.rotation.set(-0.92 + jitter, 0, -0.1);
           hero.rightArm.rotation.set(-0.92 - jitter, 0, 0.1);
           hero.rightForearm.rotation.x = -0.55;
-          hero.torsoGroup.rotation.x = inBreakdown ? 0.08 + Math.sin(elapsed * 28) * 0.04 : 0.03;
+          hero.torsoGroup.rotation.set(inBreakdown ? 0.08 : 0.03, 0, 0);
         }
       } else {
         // Doors open on 4F — student dashes out into 4F corridor toward Lab 402!
@@ -722,20 +896,21 @@ export function buildCampusStoryCast(
 
       if (inBreakdown) {
         const flicker = Math.sin(elapsed * 26) > -0.2 ? 1 : 0.15;
-        elevAlarmLight.intensity = 5.2 * flicker;
+        elevAlarmLight.intensity = 5.6 * flicker;
         elevAlertStrip.visible = flicker > 0.5;
+        // Electric sparks erupting straight out of the West button panel (-0.82, 1.25, 0.55)
         for (let i = 0; i < elevSparks.length; i++) {
           const sp = elevSparks[i];
           const [dx, dy, dz] = sparkDirs[i];
-          const phase = (elapsed * 5.8 + i * 0.37) % 1;
+          const phase = (elapsed * 6.2 + i * 0.37) % 1;
           sp.visible = true;
           sp.position.set(
-            0.55 + dx * phase * 0.55,
-            2.12 + dy * phase * 0.9,
-            0.35 + dz * phase * 0.55
+            -0.82 + Math.abs(dx) * phase * 0.48,
+            1.25 + dy * phase * 0.52,
+            0.55 + dz * phase * 0.42
           );
-          sp.rotation.set(elapsed * 8 + i, elapsed * 6, i);
-          sp.scale.setScalar(1 - phase * 0.7);
+          sp.rotation.set(elapsed * 10 + i, elapsed * 7, i);
+          sp.scale.setScalar(1 - phase * 0.68);
         }
       }
       return;
@@ -814,31 +989,31 @@ export function buildCampusStoryCast(
     }
 
     if (kind === 'tech_drone_and_goal') {
-      // Scene 5 Beat 5A: Technopark 3D printer & mini-drone launch -> Beat 5B: Stadium winning goal!
+      // Scene 5 Beat 5A: Technopark RC Remote & mini-drone flight west toward Stadium -> Beat 5B: Stadium winning goal!
       if (localU < 0.44) {
         const beatU = localU / 0.44;
         hero.group.visible = true;
+        heroDroneRemote.visible = true;
         storyDrone.visible = true;
         spinRotors();
 
         hero.group.position.set(53.9, 0.65, 18.4);
-        hero.group.rotation.y = Math.PI * 0.52;
+        hero.group.rotation.y = -Math.PI * 0.46;
         hero.leftLeg.rotation.x = 0;
         hero.rightLeg.rotation.x = 0;
         hero.torsoGroup.rotation.set(0.04, 0, 0);
-        hero.leftArm.rotation.set(-0.45, 0, 0);
-        // Right hand presses Technopark terminal then follows rising drone
-        hero.rightArm.rotation.set(beatU < 0.35 ? -0.95 : -1.45, 0, 0);
+        hero.leftArm.rotation.set(-0.82, 0.25, 0);
+        hero.rightArm.rotation.set(-0.86, -0.25, 0);
         hero.rightForearm.rotation.x = -0.35;
 
-        const liftU = THREE.MathUtils.clamp((beatU - 0.15) / 0.85, 0, 1);
+        const liftU = THREE.MathUtils.clamp((beatU - 0.12) / 0.88, 0, 1);
         const smoothLift = liftU * liftU * (3 - 2 * liftU);
         storyDrone.position.set(
-          THREE.MathUtils.lerp(54.9, 49.4, smoothLift),
-          THREE.MathUtils.lerp(1.58, 4.3, smoothLift) + Math.sin(elapsed * 5) * 0.05,
-          THREE.MathUtils.lerp(18.4, 21.8, smoothLift)
+          THREE.MathUtils.lerp(54.9, 44.0, smoothLift),
+          THREE.MathUtils.lerp(1.58, 5.2, smoothLift) + Math.sin(elapsed * 5) * 0.05,
+          THREE.MathUtils.lerp(18.4, 20.5, smoothLift)
         );
-        storyDrone.rotation.set(0.18 * smoothLift, -0.45 + smoothLift * 0.4, -0.1 * smoothLift);
+        storyDrone.rotation.set(0.22 * smoothLift, -Math.PI * 0.5 + smoothLift * 0.25, -0.08 * smoothLift);
       } else {
         // Beat 5B: TSULBP Central Stadium Championship Goal!
         const beatU = (localU - 0.44) / 0.56;
@@ -929,7 +1104,21 @@ export function buildCampusStoryCast(
     }
 
     if (kind === 'award_ceremony_6f') {
-      // Scene 6: 6F Grand Conference Hall Stage — Rector presents Golden Trophy Cup to Hero!
+      // Scene 6 Beat 6A: 6F Grand Hall Stage & Student Audience Applause -> Beat 6B: High Aerial Flyout
+      if (localU >= 0.52) {
+        storyDrone.visible = true;
+        spinRotors();
+        const skyU = (localU - 0.52) / 0.48;
+        storyDrone.position.set(
+          THREE.MathUtils.lerp(-84.5, -72.0, skyU),
+          THREE.MathUtils.lerp(27.5, 34.0, skyU),
+          THREE.MathUtils.lerp(24.0, 38.0, skyU)
+        );
+        storyDrone.rotation.set(0.2, 0.5, -0.1);
+        return;
+      }
+
+      const beatU = localU / 0.52;
       const stageY = 18.71;
       hero.group.visible = true;
       rector.root.visible = true;
@@ -946,24 +1135,36 @@ export function buildCampusStoryCast(
       presidiumB.root.position.set(-108.4, stageY, 21.7);
       presidiumB.root.rotation.y = Math.PI * 0.5;
 
-      // Enthusiastic clapping motion on presidium!
+      // Enthusiastic clapping motion on presidium & 6F front-row student audience!
       const clap = Math.sin(elapsed * 13);
       for (const p of [presidiumA, presidiumB]) {
         p.leftArm.rotation.set(-0.92, 0.28 + clap * 0.22, 0);
         p.rightArm.rotation.set(-0.92, -0.28 - clap * 0.22, 0);
         p.headPivot.rotation.x = Math.sin(elapsed * 4.5) * 0.08;
       }
+      for (let ai = 0; ai < hallAudience.length; ai++) {
+        const aud = hallAudience[ai];
+        const spec = hallAudienceCoords[ai];
+        aud.root.visible = true;
+        aud.root.position.set(spec.x, 18.15, spec.z);
+        aud.root.rotation.y = -Math.PI * 0.5;
+        const c = Math.sin(elapsed * 12 + ai * 0.9);
+        aud.leftArm.rotation.set(-0.9, 0.25 + c * 0.24, 0);
+        aud.rightArm.rotation.set(-0.9, -0.25 - c * 0.24, 0);
+        aud.leftLeg.rotation.x = -1.25;
+        aud.rightLeg.rotation.x = -1.25;
+      }
 
-      // Hero walks onto stage center & receives Trophy at localU >= 0.45
-      const stepInP = THREE.MathUtils.clamp(localU / 0.35, 0, 1);
+      // Hero walks onto stage center & receives Trophy at beatU >= 0.45
+      const stepInP = THREE.MathUtils.clamp(beatU / 0.35, 0, 1);
       hero.group.position.set(
         THREE.MathUtils.lerp(-104.2, -106.2, stepInP),
         stageY,
         THREE.MathUtils.lerp(18.6, 19.35, stepInP)
       );
-      hero.group.rotation.y = localU < 0.55 ? 0.35 : Math.PI * 0.48;
+      hero.group.rotation.y = beatU < 0.55 ? 0.35 : Math.PI * 0.48;
 
-      if (localU < 0.35) {
+      if (beatU < 0.35) {
         const sw = Math.sin(elapsed * 7.8) * 0.42;
         hero.leftLeg.rotation.x = sw;
         hero.rightLeg.rotation.x = -sw;
@@ -971,22 +1172,20 @@ export function buildCampusStoryCast(
         hero.rightArm.rotation.x = sw * 0.6;
         rector.rightArm.rotation.x = -0.82;
         stageTrophy.position.set(-106.35, stageY + 1.05, 20.3);
-      } else if (localU < 0.52) {
-        // Handover moment
+      } else if (beatU < 0.55) {
         hero.leftLeg.rotation.x = 0;
         hero.rightLeg.rotation.x = 0;
         hero.leftArm.rotation.set(-0.7, 0, 0);
         hero.rightArm.rotation.set(-0.95, 0, 0);
         hero.rightForearm.rotation.x = -0.35;
         rector.rightArm.rotation.set(-0.95, 0, 0);
-        const hP = (localU - 0.35) / 0.17;
+        const hP = (beatU - 0.35) / 0.2;
         stageTrophy.position.set(
           THREE.MathUtils.lerp(-106.35, -106.1, hP),
           stageY + 1.1,
           THREE.MathUtils.lerp(20.3, 19.55, hP)
         );
       } else {
-        // Hero raises gleaming Trophy Cup high in triumph while Rector claps!
         hero.leftLeg.rotation.x = 0;
         hero.rightLeg.rotation.x = 0;
         hero.rightArm.rotation.set(-2.35, 0, 0.12);

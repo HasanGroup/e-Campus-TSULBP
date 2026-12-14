@@ -9,6 +9,8 @@ import type { InteriorBuildContext, SharedInteriorKit } from './interiorBuilders
 import {
   createConferenceScreenTexture,
   createDoorPlaqueTexture,
+  createElevatorFloorDisplayTexture,
+  createElevatorPanelTexture,
   createScheduleStandTexture,
   createServerRackTexture,
 } from './textures';
@@ -48,6 +50,10 @@ export interface ElevatorShaftRuntime {
   maxFloors: number;
   floorHeights: number[];
   cabinGroup: THREE.Group;
+  cabinLedMat: THREE.MeshStandardMaterial;
+  floorDisplayMat: THREE.MeshBasicMaterial;
+  floorDisplayTextures: Record<'1' | '2' | '3' | '4' | 'ERR', THREE.CanvasTexture>;
+  sosGlowMat: THREE.MeshBasicMaterial;
   currentFloor: number;
   targetFloor: number;
   cabinY: number;
@@ -74,6 +80,7 @@ export interface MultiStoryBuildOutput {
   interactableMeshes: THREE.Object3D[];
   indoorCharacters: THREE.Group[];
   shellMeshesForXray: THREE.Mesh[];
+  wallOcclusionMeshes: THREE.Mesh[];
 }
 
 export function tagInteractable(
@@ -110,6 +117,15 @@ export class FloorInstanceBatch {
   private plantPots: THREE.Matrix4[] = [];
   private plantLeaves: THREE.Matrix4[] = [];
   private wallClocks: THREE.Matrix4[] = [];
+  private backpacks: THREE.Matrix4[] = [];
+  private backpackFlaps: THREE.Matrix4[] = [];
+  private pencilCases: THREE.Matrix4[] = [];
+  private projectors: THREE.Matrix4[] = [];
+  private powerOutlets: THREE.Matrix4[] = [];
+  private trashBins: THREE.Matrix4[] = [];
+  private wallSconces: THREE.Matrix4[] = [];
+  private windowBlinds: THREE.Matrix4[] = [];
+  private chalkTrays: THREE.Matrix4[] = [];
 
   private dummy = new THREE.Object3D();
 
@@ -240,6 +256,39 @@ export class FloorInstanceBatch {
     this.push(this.acUnits, cx, wallY, cz, yaw);
   }
 
+  addBackpack(cx: number, floorY: number, cz: number, yaw = 0) {
+    this.push(this.backpacks, cx, floorY + 0.19, cz, yaw);
+    this.push(this.backpackFlaps, cx, floorY + 0.34, cz, yaw);
+  }
+
+  addPencilCase(cx: number, deskTopY: number, cz: number, yaw = 0) {
+    this.push(this.pencilCases, cx, deskTopY + 0.016, cz, yaw);
+  }
+
+  addProjector(cx: number, ceilY: number, cz: number, yaw = 0) {
+    this.push(this.projectors, cx, ceilY - 0.16, cz, yaw);
+  }
+
+  addPowerOutlet(cx: number, wallY: number, cz: number, yaw = 0) {
+    this.push(this.powerOutlets, cx, wallY, cz, yaw);
+  }
+
+  addTrashBin(cx: number, floorY: number, cz: number) {
+    this.push(this.trashBins, cx, floorY + 0.2, cz, 0);
+  }
+
+  addWallSconce(cx: number, wallY: number, cz: number, yaw = 0) {
+    this.push(this.wallSconces, cx, wallY, cz, yaw);
+  }
+
+  addWindowBlind(cx: number, winTopY: number, cz: number, yaw = 0, sx = 1) {
+    this.push(this.windowBlinds, cx, winTopY, cz, yaw, sx, 1, 1);
+  }
+
+  addChalkTray(cx: number, wbBottomY: number, cz: number, yaw = 0, sx = 1) {
+    this.push(this.chalkTrays, cx, wbBottomY, cz, yaw, sx, 1, 1);
+  }
+
   flushToGroup(
     targetGroup: THREE.Group,
     ctx: InteriorBuildContext,
@@ -288,6 +337,15 @@ export class FloorInstanceBatch {
     emit(this.plantPots, () => new THREE.CylinderGeometry(0.22, 0.16, 0.44, 10), kit.propPotMat);
     emit(this.plantLeaves, () => new THREE.SphereGeometry(0.34, 8, 8), kit.propFoliageMat);
     emit(this.wallClocks, () => new THREE.CylinderGeometry(0.22, 0.22, 0.05, 16), ctx.stoneWhiteMat);
+    emit(this.backpacks, () => new THREE.BoxGeometry(0.28, 0.36, 0.18), kit.chairFabricMat);
+    emit(this.backpackFlaps, () => new THREE.BoxGeometry(0.26, 0.09, 0.19), kit.darkWoodMat);
+    emit(this.pencilCases, () => new THREE.BoxGeometry(0.18, 0.025, 0.06), ctx.darkIronMat);
+    emit(this.projectors, () => new THREE.BoxGeometry(0.36, 0.14, 0.32), ctx.stoneWhiteMat);
+    emit(this.powerOutlets, () => new THREE.BoxGeometry(0.16, 0.1, 0.03), ctx.stoneWhiteMat);
+    emit(this.trashBins, () => new THREE.CylinderGeometry(0.16, 0.13, 0.4, 10), ctx.darkIronMat);
+    emit(this.wallSconces, () => new THREE.BoxGeometry(0.42, 0.1, 0.12), kit.ceilingLightMat);
+    emit(this.windowBlinds, () => new THREE.BoxGeometry(1.9, 0.24, 0.1), ctx.stoneWhiteMat);
+    emit(this.chalkTrays, () => new THREE.BoxGeometry(2.8, 0.05, 0.12), ctx.stoneWhiteMat);
   }
 }
 
@@ -307,7 +365,8 @@ function addIndoorBox(
   d: number,
   mat: THREE.Material,
   collide = true,
-  castShadow = false
+  castShadow = false,
+  occlusionMeshes?: THREE.Mesh[]
 ): THREE.Mesh {
   const m = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(w, h, d)), mat);
   m.position.set(cx, cy, cz);
@@ -317,6 +376,9 @@ function addIndoorBox(
   group.add(m);
   if (collide) {
     addColliderCenter(ctx.spatial, siteX + cx, siteZ + cz, w, d, cy - h * 0.5, cy + h * 0.5);
+  }
+  if (occlusionMeshes) {
+    occlusionMeshes.push(m);
   }
   return m;
 }
@@ -418,8 +480,8 @@ function buildGlazedFacadeWall(
     const d = axis === 'x' ? thickness : length;
     const cx = axis === 'x' ? centerSpan : fixedCoord;
     const cz = axis === 'x' ? fixedCoord : centerSpan;
-    const m = addIndoorBox(group, ctx, siteX, siteZ, cx, cy, cz, w, h, d, mat, col, true);
-    shellMeshes.push(m);
+    const m = addIndoorBox(group, ctx, siteX, siteZ, cx, cy, cz, w, h, d, mat, col, true, shellMeshes);
+    void m;
   };
 
   addBeam(floorY + sillH * 0.5, sillH, exteriorMat, true);
@@ -437,8 +499,7 @@ function buildGlazedFacadeWall(
     const d = axis === 'x' ? thickness : pw;
     const cx = axis === 'x' ? pos : fixedCoord;
     const cz = axis === 'x' ? fixedCoord : pos;
-    const pier = addIndoorBox(group, ctx, siteX, siteZ, cx, winMidY, cz, w, winH, d, exteriorMat, false, false);
-    shellMeshes.push(pier);
+    addIndoorBox(group, ctx, siteX, siteZ, cx, winMidY, cz, w, winH, d, exteriorMat, false, false, shellMeshes);
 
     if (i < bays) {
       const pCenter = pos + bayW * 0.5;
@@ -702,6 +763,14 @@ function buildElevatorShaftSlice(
   });
 }
 
+interface ElevatorCabinBuildResult {
+  cabin: THREE.Group;
+  cabinLedMat: THREE.MeshStandardMaterial;
+  floorDisplayMat: THREE.MeshBasicMaterial;
+  floorDisplayTextures: Record<'1' | '2' | '3' | '4' | 'ERR', THREE.CanvasTexture>;
+  sosGlowMat: THREE.MeshBasicMaterial;
+}
+
 function createElevatorCabinGroup(
   parentBuildingGroup: THREE.Group,
   ctx: InteriorBuildContext,
@@ -712,13 +781,16 @@ function createElevatorCabinGroup(
   cz: number,
   floor1Y: number,
   interactableMeshes: THREE.Object3D[]
-): THREE.Group {
+): ElevatorCabinBuildResult {
   const cabin = new THREE.Group();
   cabin.name = `${buildingId}-elevator-cabin`;
   cabin.position.set(cx, floor1Y, cz - 0.12);
 
   const cabinWallMat = ctx.trackMat(
-    new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.32, metalness: 0.65 })
+    new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.68 })
+  );
+  const brushedSteelMat = ctx.trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.2, metalness: 0.88 })
   );
 
   // Floor & ceiling
@@ -731,7 +803,15 @@ function createElevatorCabinGroup(
   ceilingDeck.position.set(0, 2.34, 0);
   cabin.add(ceilingDeck);
 
-  const cabinLed = new THREE.Mesh(ctx.trackGeo(new THREE.PlaneGeometry(1.3, 1.0)), kit.ceilingLightMat);
+  const cabinLedMat = ctx.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: new THREE.Color(0xfff1d6),
+      emissiveIntensity: 0.95,
+      roughness: 0.2,
+    })
+  );
+  const cabinLed = new THREE.Mesh(ctx.trackGeo(new THREE.PlaneGeometry(1.3, 1.0)), cabinLedMat);
   cabinLed.rotation.x = Math.PI * 0.5;
   cabinLed.position.set(0, 2.26, 0);
   cabin.add(cabinLed);
@@ -740,6 +820,10 @@ function createElevatorCabinGroup(
   const backW = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(2.04, 2.32, 0.08)), cabinWallMat);
   backW.position.set(0, 1.16, -0.88);
   cabin.add(backW);
+
+  const mirrorFrame = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(1.28, 1.18, 0.025)), brushedSteelMat);
+  mirrorFrame.position.set(0, 1.4, -0.832);
+  cabin.add(mirrorFrame);
 
   const mirror = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(1.2, 1.1, 0.03)), ctx.glassCyanMat);
   mirror.position.set(0, 1.4, -0.82);
@@ -751,17 +835,71 @@ function createElevatorCabinGroup(
     cabin.add(sideW);
   }
 
-  // Interior Cabin Floor Selector Panel
-  const panel = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(0.08, 0.56, 0.28)), ctx.darkIronMat);
+  // Brushed stainless-steel handrails (поручни) along back and side walls
+  const backRail = new THREE.Mesh(ctx.trackGeo(new THREE.CylinderGeometry(0.026, 0.026, 1.72, 8)), brushedSteelMat);
+  backRail.rotation.z = Math.PI * 0.5;
+  backRail.position.set(0, 0.94, -0.78);
+  cabin.add(backRail);
+
+  for (const rx of [-0.88, 0.88]) {
+    const sideRail = new THREE.Mesh(ctx.trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 1.38, 8)), brushedSteelMat);
+    sideRail.rotation.x = Math.PI * 0.5;
+    sideRail.position.set(rx, 0.94, -0.1);
+    cabin.add(sideRail);
+  }
+
+  // Interior Cabin Floor Selector Panel with detailed button texture & glowing red SOS dot
+  const panelTex = createElevatorPanelTexture(ctx.registry, ctx.maxAnisotropy);
+  const panel = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(0.08, 0.62, 0.3)), ctx.darkIronMat);
   panel.position.set(-0.91, 1.25, 0.55);
   cabin.add(panel);
 
-  const panelGlow = new THREE.Mesh(
-    ctx.trackGeo(new THREE.BoxGeometry(0.03, 0.36, 0.16)),
-    ctx.trackMat(new THREE.MeshBasicMaterial({ color: 0x38bdf8 }))
+  const panelFace = new THREE.Mesh(
+    ctx.trackGeo(new THREE.PlaneGeometry(0.24, 0.54)),
+    ctx.trackMat(
+      new THREE.MeshStandardMaterial({
+        map: panelTex,
+        emissiveMap: panelTex,
+        emissive: new THREE.Color(0x93c5fd),
+        emissiveIntensity: 0.42,
+        roughness: 0.3,
+      })
+    )
   );
-  panelGlow.position.set(-0.86, 1.25, 0.55);
-  cabin.add(panelGlow);
+  panelFace.rotation.y = Math.PI * 0.5;
+  panelFace.position.set(-0.868, 1.25, 0.55);
+  cabin.add(panelFace);
+
+  const sosGlowMat = ctx.trackMat(new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+  const sosDot = new THREE.Mesh(ctx.trackGeo(new THREE.SphereGeometry(0.024, 8, 8)), sosGlowMat);
+  sosDot.position.set(-0.86, 1.07, 0.51);
+  cabin.add(sosDot);
+
+  // Live Digital Floor Readout above the West button panel + over doorway transom
+  const floorDisplayTextures: Record<'1' | '2' | '3' | '4' | 'ERR', THREE.CanvasTexture> = {
+    '1': createElevatorFloorDisplayTexture(ctx.registry, ctx.maxAnisotropy, '1', false),
+    '2': createElevatorFloorDisplayTexture(ctx.registry, ctx.maxAnisotropy, '2', false),
+    '3': createElevatorFloorDisplayTexture(ctx.registry, ctx.maxAnisotropy, '3', false),
+    '4': createElevatorFloorDisplayTexture(ctx.registry, ctx.maxAnisotropy, '4', false),
+    ERR: createElevatorFloorDisplayTexture(ctx.registry, ctx.maxAnisotropy, '!', true),
+  };
+  const floorDisplayMat = ctx.trackMat(
+    new THREE.MeshBasicMaterial({ map: floorDisplayTextures['1'] })
+  );
+
+  const sideReadoutFrame = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(0.04, 0.22, 0.32)), ctx.darkIronMat);
+  sideReadoutFrame.position.set(-0.92, 1.72, 0.55);
+  cabin.add(sideReadoutFrame);
+
+  const sideReadoutFace = new THREE.Mesh(ctx.trackGeo(new THREE.PlaneGeometry(0.28, 0.18)), floorDisplayMat);
+  sideReadoutFace.rotation.y = Math.PI * 0.5;
+  sideReadoutFace.position.set(-0.895, 1.72, 0.55);
+  cabin.add(sideReadoutFace);
+
+  const frontReadoutFace = new THREE.Mesh(ctx.trackGeo(new THREE.PlaneGeometry(0.36, 0.2)), floorDisplayMat);
+  frontReadoutFace.rotation.y = Math.PI;
+  frontReadoutFace.position.set(0, 2.08, 0.84);
+  cabin.add(frontReadoutFace);
 
   tagInteractable(
     panel,
@@ -779,7 +917,7 @@ function createElevatorCabinGroup(
   );
 
   parentBuildingGroup.add(cabin);
-  return cabin;
+  return { cabin, cabinLedMat, floorDisplayMat, floorDisplayTextures, sosGlowMat };
 }
 
 // ============================================================================
@@ -812,7 +950,8 @@ function addRoomFrontWallWithDoor(
   },
   interactiveDoors: InteractiveDoorEntry[],
   doorPlaqueMeshes: THREE.Object3D[],
-  interactableMeshes: THREE.Object3D[]
+  interactableMeshes: THREE.Object3D[],
+  wallOcclusionMeshes?: THREE.Mesh[]
 ) {
   const doorW = 1.45;
   const doorH = 2.25;
@@ -833,7 +972,9 @@ function addRoomFrontWallWithDoor(
       wallH,
       0.18,
       kit.plasterWallMat,
-      true
+      true,
+      false,
+      wallOcclusionMeshes
     );
   }
   if (rightW > 0.15) {
@@ -849,7 +990,9 @@ function addRoomFrontWallWithDoor(
       wallH,
       0.18,
       kit.plasterWallMat,
-      true
+      true,
+      false,
+      wallOcclusionMeshes
     );
   }
   addIndoorBox(
@@ -864,7 +1007,9 @@ function addRoomFrontWallWithDoor(
     wallH - doorH,
     0.18,
     kit.plasterWallMat,
-    false
+    false,
+    false,
+    wallOcclusionMeshes
   );
 
   // Hinged swinging door leaf (no shadow casting)
@@ -1003,6 +1148,13 @@ function populateClassroom(
   wb.castShadow = false;
   floorGroup.add(wb);
 
+  const wbYaw = wbNorth ? 0 : Math.PI;
+  batch.addChalkTray(cx, floorY + 1.1, wbZ + (wbNorth ? 0.08 : -0.08), wbYaw, 1.0);
+  batch.addProjector(cx, floorY + 3.18, cz + (wbNorth ? -0.4 : 0.4), wbYaw);
+  batch.addTrashBin(cx - roomW * 0.42, floorY, wbNorth ? wbZ + 0.45 : wbZ - 0.45);
+  batch.addPowerOutlet(cx + 0.9, floorY + 0.42, wbZ + (wbNorth ? 0.06 : -0.06), wbYaw);
+  batch.addWindowBlind(cx, floorY + 2.72, wbNorth ? cz + 3.65 : cz - 3.65, wbYaw, 1.15);
+
   const podZ = wbNorth ? wbZ + 1.25 : wbZ - 1.25;
   batch.addDeskSet(cx + 1.4, floorY, podZ, wbNorth ? Math.PI : 0, true, false);
   batch.addLaptop(cx + 1.4, floorY + 0.78, podZ, wbNorth ? Math.PI : 0);
@@ -1018,9 +1170,12 @@ function populateClassroom(
       if (cellIdx % 2 === 0) {
         batch.addLaptop(cx + ox - 0.36, floorY + 0.78, rz, yaw);
         batch.addNotebook(cx + ox + 0.36, floorY + 0.78, rz, yaw);
+        batch.addPencilCase(cx + ox + 0.56, floorY + 0.78, rz - 0.08, yaw);
+        batch.addBackpack(cx + ox - 0.58, floorY, rz + (wbNorth ? 0.88 : -0.88), yaw);
       } else {
         batch.addNotebook(cx + ox - 0.36, floorY + 0.78, rz, yaw);
         batch.addLaptop(cx + ox + 0.36, floorY + 0.78, rz, yaw);
+        batch.addPencilCase(cx + ox - 0.56, floorY + 0.78, rz + 0.08, yaw);
       }
       cellIdx++;
       addColliderCenter(ctx.spatial, siteX + cx + ox, siteZ + rz, 1.72, 0.72, floorY, floorY + 1.0);
@@ -1088,6 +1243,7 @@ export function buildMultiStoryCampusInteriors(
   const interactableMeshes: THREE.Object3D[] = [];
   const indoorCharacters: THREE.Group[] = [];
   const shellMeshesForXray: THREE.Mesh[] = [];
+  const wallOcclusionMeshes: THREE.Mesh[] = ctx.extras?.wallOcclusionMeshes ?? [];
   const elevators: ElevatorShaftRuntime[] = [];
 
   const confFabricMat = ctx.trackMat(
@@ -1138,7 +1294,7 @@ export function buildMultiStoryCampusInteriors(
 
   const rectFloorHeights = [0.9, 4.35, 7.8, 11.25, 14.7, 18.15, 21.6];
   const rectDoorSlices: ElevatorDoorSlice[] = [];
-  const rectCabinGroup = createElevatorCabinGroup(
+  const rectCabinBuild = createElevatorCabinGroup(
     rectorateGroup,
     ctx,
     kit,
@@ -1175,8 +1331,24 @@ export function buildMultiStoryCampusInteriors(
     interactableMeshes
   );
 
+  // Detailed Rectorate 1F Security Turnstiles (stainless pedestals + glowing RFID pads + tripod arms)
+  const turnstileSteelMat = ctx.trackMat(
+    new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.22, metalness: 0.86 })
+  );
+  const rfidGreenMat = ctx.trackMat(new THREE.MeshBasicMaterial({ color: 0x22c55e }));
   for (const tx of [18.8, 20.5, 22.2]) {
-    addIndoorBox(rectF1Interior, ctx, rX, rZ, tx, 0.9 + 0.5, 5.4, 0.22, 1.0, 1.15, ctx.darkIronMat, true);
+    addIndoorBox(rectF1Interior, ctx, rX, rZ, tx, 0.9 + 0.48, 5.4, 0.24, 0.96, 1.12, turnstileSteelMat, true);
+    const readerPad = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(0.14, 0.04, 0.16)), rfidGreenMat);
+    readerPad.position.set(tx, 0.9 + 0.98, 5.74);
+    rectF1Interior.add(readerPad);
+    if (tx < 22.0) {
+      for (const armAng of [0.35, -0.45]) {
+        const arm = new THREE.Mesh(ctx.trackGeo(new THREE.CylinderGeometry(0.02, 0.02, 0.62, 6)), turnstileSteelMat);
+        arm.rotation.z = Math.PI * 0.5 + armAng;
+        arm.position.set(tx + 0.45, 0.9 + 0.78, 5.4);
+        rectF1Interior.add(arm);
+      }
+    }
   }
   addIndoorBox(rectF1Interior, ctx, rX, rZ, 13.5, 0.9 + 0.55, 7.6, 4.6, 1.1, 0.85, kit.darkWoodMat, true);
 
@@ -1287,7 +1459,7 @@ export function buildMultiStoryCampusInteriors(
       }
     }
 
-    // Glazed Exterior Perimeter Walls
+    // Glazed Exterior Perimeter Walls (also registered for camera occlusion fading)
     buildGlazedFacadeWall(shellGroup, ctx, rX, rZ, 'x', 8.8, -25.8, 25.8, floorY, wallH, 12, rectUpperMat, shellMeshesForXray);
     buildGlazedFacadeWall(shellGroup, ctx, rX, rZ, 'x', -8.8, -25.8, 25.8, floorY, wallH, 12, rectUpperMat, shellMeshesForXray);
     buildGlazedFacadeWall(shellGroup, ctx, rX, rZ, 'z', -25.8, -8.8, 8.8, floorY, wallH, 4, rectSideMat, shellMeshesForXray);
@@ -1322,12 +1494,12 @@ export function buildMultiStoryCampusInteriors(
     }
 
     if (fl === 2) {
-      addIndoorBox(interiorGroup, ctx, rX, rZ, -8.0, midY, -4.8, 0.18, wallH, 7.6, kit.plasterWallMat);
-      addIndoorBox(interiorGroup, ctx, rX, rZ, 4.0, midY, -4.8, 0.18, wallH, 7.6, kit.plasterWallMat);
-      addIndoorBox(interiorGroup, ctx, rX, rZ, 15.8, midY, -4.8, 0.18, wallH, 7.6, kit.plasterWallMat);
-      addIndoorBox(interiorGroup, ctx, rX, rZ, -8.0, midY, 5.1, 0.18, wallH, 7.0, kit.plasterWallMat);
-      addIndoorBox(interiorGroup, ctx, rX, rZ, 6.0, midY, 5.1, 0.18, wallH, 7.0, kit.plasterWallMat);
-      addIndoorBox(interiorGroup, ctx, rX, rZ, 18.8, midY, 5.1, 0.18, wallH, 7.0, kit.plasterWallMat);
+      addIndoorBox(interiorGroup, ctx, rX, rZ, -8.0, midY, -4.8, 0.18, wallH, 7.6, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, rX, rZ, 4.0, midY, -4.8, 0.18, wallH, 7.6, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, rX, rZ, 15.8, midY, -4.8, 0.18, wallH, 7.6, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, rX, rZ, -8.0, midY, 5.1, 0.18, wallH, 7.0, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, rX, rZ, 6.0, midY, 5.1, 0.18, wallH, 7.0, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, rX, rZ, 18.8, midY, 5.1, 0.18, wallH, 7.0, kit.plasterWallMat, true, false, wallOcclusionMeshes);
 
       const f2North = [
         { xs: -25.4, xe: -8.0, dx: -16.5, num: '201', ru: 'Кабинет Ректора', tj: 'Утоқи Ректор', depRu: 'Ректорат ДДҲБСТ', depTj: 'Раёсати ДДҲБСТ' },
@@ -1339,7 +1511,7 @@ export function buildMultiStoryCampusInteriors(
           id: `rect_f2_${r.num}`, buildingId: 'rectorate', floor: 2, roomNumber: r.num,
           titleRu: r.ru, titleTj: r.tj, departmentRu: r.depRu, departmentTj: r.depTj,
           statusMode: 'office', faceSouth: true, darkDoor: true,
-        }, interactiveDoors, doorPlaqueMeshes, interactableMeshes);
+        }, interactiveDoors, doorPlaqueMeshes, interactableMeshes, wallOcclusionMeshes);
       }
 
       const f2South = [
@@ -1352,7 +1524,7 @@ export function buildMultiStoryCampusInteriors(
           id: `rect_f2_${r.num}`, buildingId: 'rectorate', floor: 2, roomNumber: r.num,
           titleRu: r.ru, titleTj: r.tj, departmentRu: r.depRu, departmentTj: r.depTj,
           statusMode: 'office', faceSouth: false, darkDoor: true,
-        }, interactiveDoors, doorPlaqueMeshes, interactableMeshes);
+        }, interactiveDoors, doorPlaqueMeshes, interactableMeshes, wallOcclusionMeshes);
       }
 
       populateOfficeRoom(batch, ctx, rX, rZ, -16.7, -4.8, 16.0, floorY, 1, true);
@@ -1369,12 +1541,12 @@ export function buildMultiStoryCampusInteriors(
       );
       for (const c of indoorCharacters.slice(-3)) interiorGroup.add(c);
     } else if (fl === 3) {
-      addIndoorBox(interiorGroup, ctx, rX, rZ, 0, midY, -4.8, 0.24, wallH, 7.6, kit.plasterWallMat);
-      addIndoorBox(interiorGroup, ctx, rX, rZ, 0, midY, 5.1, 0.24, wallH, 7.0, kit.plasterWallMat);
-      addIndoorBox(interiorGroup, ctx, rX, rZ, -12.5, midY, -4.8, 0.18, wallH, 7.6, kit.plasterWallMat);
-      addIndoorBox(interiorGroup, ctx, rX, rZ, -10.0, midY, 5.1, 0.18, wallH, 7.0, kit.plasterWallMat);
-      addIndoorBox(interiorGroup, ctx, rX, rZ, 15.8, midY, -4.8, 0.18, wallH, 7.6, kit.plasterWallMat);
-      addIndoorBox(interiorGroup, ctx, rX, rZ, 18.8, midY, 5.1, 0.18, wallH, 7.0, kit.plasterWallMat);
+      addIndoorBox(interiorGroup, ctx, rX, rZ, 0, midY, -4.8, 0.24, wallH, 7.6, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, rX, rZ, 0, midY, 5.1, 0.24, wallH, 7.0, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, rX, rZ, -12.5, midY, -4.8, 0.18, wallH, 7.6, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, rX, rZ, -10.0, midY, 5.1, 0.18, wallH, 7.0, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, rX, rZ, 15.8, midY, -4.8, 0.18, wallH, 7.6, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, rX, rZ, 18.8, midY, 5.1, 0.18, wallH, 7.0, kit.plasterWallMat, true, false, wallOcclusionMeshes);
 
       const f3North = [
         { xs: -25.4, xe: -12.5, dx: -19.0, num: '301', ru: 'Юридический отдел', tj: 'Шӯъбаи ҳуқуқӣ', depRu: 'Административный блок (50%)', depTj: 'Бахши маъмурӣ (50%)', mode: 'office' as const, dark: true },
@@ -1386,7 +1558,7 @@ export function buildMultiStoryCampusInteriors(
           id: `rect_f3_${r.num}`, buildingId: 'rectorate', floor: 3, roomNumber: r.num,
           titleRu: r.ru, titleTj: r.tj, departmentRu: r.depRu, departmentTj: r.depTj,
           statusMode: r.mode, faceSouth: true, darkDoor: r.dark,
-        }, interactiveDoors, doorPlaqueMeshes, interactableMeshes);
+        }, interactiveDoors, doorPlaqueMeshes, interactableMeshes, wallOcclusionMeshes);
       }
 
       const f3South = [
@@ -1399,7 +1571,7 @@ export function buildMultiStoryCampusInteriors(
           id: `rect_f3_${r.num}`, buildingId: 'rectorate', floor: 3, roomNumber: r.num,
           titleRu: r.ru, titleTj: r.tj, departmentRu: r.depRu, departmentTj: r.depTj,
           statusMode: r.mode, faceSouth: false, darkDoor: r.dark,
-        }, interactiveDoors, doorPlaqueMeshes, interactableMeshes);
+        }, interactiveDoors, doorPlaqueMeshes, interactableMeshes, wallOcclusionMeshes);
       }
 
       populateOfficeRoom(batch, ctx, rX, rZ, -19.0, -4.8, 12.0, floorY, 2, true);
@@ -1419,9 +1591,9 @@ export function buildMultiStoryCampusInteriors(
         indoorCharacters.push(c);
       }
     } else if (fl === 6) {
-      addIndoorBox(interiorGroup, ctx, rX, rZ, 15.0, midY, -5.2, 0.24, wallH, 7.0, kit.plasterWallMat, true);
-      addIndoorBox(interiorGroup, ctx, rX, rZ, 15.0, midY, 5.2, 0.24, wallH, 7.0, kit.plasterWallMat, true);
-      addIndoorBox(interiorGroup, ctx, rX, rZ, 15.0, floorY + 2.75, 0, 0.24, 0.9, 3.4, kit.plasterWallMat, false);
+      addIndoorBox(interiorGroup, ctx, rX, rZ, 15.0, midY, -5.2, 0.24, wallH, 7.0, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, rX, rZ, 15.0, midY, 5.2, 0.24, wallH, 7.0, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, rX, rZ, 15.0, floorY + 2.75, 0, 0.24, 0.9, 3.4, kit.plasterWallMat, false, false, wallOcclusionMeshes);
 
       const hallDoorPlaque: DoorPlaqueInfo = {
         id: 'rect_f6_hall',
@@ -1534,11 +1706,11 @@ export function buildMultiStoryCampusInteriors(
         batch.addCeilingLed(lx, floorY + 3.18, 4.0);
       }
     } else {
-      addIndoorBox(interiorGroup, ctx, rX, rZ, -8.0, midY, -4.8, 0.18, wallH, 7.6, kit.plasterWallMat);
-      addIndoorBox(interiorGroup, ctx, rX, rZ, 6.0, midY, -4.8, 0.18, wallH, 7.6, kit.plasterWallMat);
-      addIndoorBox(interiorGroup, ctx, rX, rZ, 15.8, midY, -4.8, 0.18, wallH, 7.6, kit.plasterWallMat);
-      addIndoorBox(interiorGroup, ctx, rX, rZ, -4.0, midY, 5.1, 0.18, wallH, 7.0, kit.plasterWallMat);
-      addIndoorBox(interiorGroup, ctx, rX, rZ, 18.8, midY, 5.1, 0.18, wallH, 7.0, kit.plasterWallMat);
+      addIndoorBox(interiorGroup, ctx, rX, rZ, -8.0, midY, -4.8, 0.18, wallH, 7.6, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, rX, rZ, 6.0, midY, -4.8, 0.18, wallH, 7.6, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, rX, rZ, 15.8, midY, -4.8, 0.18, wallH, 7.6, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, rX, rZ, -4.0, midY, 5.1, 0.18, wallH, 7.0, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, rX, rZ, 18.8, midY, 5.1, 0.18, wallH, 7.0, kit.plasterWallMat, true, false, wallOcclusionMeshes);
 
       const nRoom2Title =
         fl === 4
@@ -1559,7 +1731,7 @@ export function buildMultiStoryCampusInteriors(
           departmentRu: `Главный корпус · ${fl} этаж`,
           departmentTj: `Бинои асосӣ · Ошёнаи ${fl}`,
           statusMode: r.mode, faceSouth: true,
-        }, interactiveDoors, doorPlaqueMeshes, interactableMeshes);
+        }, interactiveDoors, doorPlaqueMeshes, interactableMeshes, wallOcclusionMeshes);
       }
 
       const southRooms = [
@@ -1573,7 +1745,7 @@ export function buildMultiStoryCampusInteriors(
           departmentRu: `Главный корпус · ${fl} этаж`,
           departmentTj: `Бинои асосӣ · Ошёнаи ${fl}`,
           statusMode: 'lecture', faceSouth: false,
-        }, interactiveDoors, doorPlaqueMeshes, interactableMeshes);
+        }, interactiveDoors, doorPlaqueMeshes, interactableMeshes, wallOcclusionMeshes);
       }
 
       populateClassroom(batch, interiorGroup, ctx, kit, rX, rZ, -16.7, -4.8, 16.0, floorY, true);
@@ -1618,11 +1790,22 @@ export function buildMultiStoryCampusInteriors(
         );
 
         batch.addAcUnit(-6.4, floorY + 2.65, -8.45, 0);
+        batch.addProjector(-1.0, floorY + 3.18, -5.2, 0);
+        batch.addChalkTray(-1.0, floorY + 1.08, -8.27, 0, 1.1);
+        batch.addTrashBin(-7.1, floorY, -7.8);
+        batch.addWindowBlind(-3.2, floorY + 2.72, -8.52, 0, 1.1);
+        batch.addWindowBlind(2.4, floorY + 2.72, -8.52, 0, 1.1);
         addIndoorBox(interiorGroup, ctx, rX, rZ, -1.0, floorY + 2.85, -4.8, 0.45, 0.22, 0.45, ctx.darkIronMat, false);
 
         for (const rowZ of [-6.4, -4.4, -2.5]) {
           for (const pcX of [-5.8, -3.2, -0.4, 2.4]) {
             batch.addComputerWorkstation(pcX, floorY, rowZ, 0);
+            batch.addNotebook(pcX - 0.34, floorY + 0.78, rowZ + 0.14, 0);
+            batch.addPencilCase(pcX + 0.3, floorY + 0.78, rowZ + 0.14, 0);
+            batch.addPowerOutlet(pcX, floorY + 0.38, rowZ - 0.28, 0);
+            if (pcX === -3.2 || pcX === 2.4) {
+              batch.addBackpack(pcX - 0.56, floorY, rowZ + 0.86, 0);
+            }
             addColliderCenter(ctx.spatial, rX + pcX, rZ + rowZ, 1.7, 0.75, floorY, floorY + 1.1);
           }
         }
@@ -1655,7 +1838,12 @@ export function buildMultiStoryCampusInteriors(
     batch.addExtinguisher(15.6, floorY, -8.1);
     batch.addWaterCooler(24.9, floorY, 7.6, -Math.PI * 0.5);
     batch.addPlantPot(-24.4, floorY, 0.3, 0.85);
+    batch.addTrashBin(16.3, floorY, -8.0);
+    batch.addTrashBin(-23.2, floorY, 0.4);
     batch.addWallClock(17.3, floorY + 2.65, -8.35, 0);
+    for (const sx of [-18, -8, 2, 12]) {
+      batch.addWallSconce(sx, floorY + 2.45, -0.88, 0);
+    }
 
     const signMat =
       fl === 2
@@ -1690,7 +1878,11 @@ export function buildMultiStoryCampusInteriors(
     cabinCenterZ: rZ - 7.2 - 0.12,
     maxFloors: 7,
     floorHeights: rectFloorHeights,
-    cabinGroup: rectCabinGroup,
+    cabinGroup: rectCabinBuild.cabin,
+    cabinLedMat: rectCabinBuild.cabinLedMat,
+    floorDisplayMat: rectCabinBuild.floorDisplayMat,
+    floorDisplayTextures: rectCabinBuild.floorDisplayTextures,
+    sosGlowMat: rectCabinBuild.sosGlowMat,
     currentFloor: 1,
     targetFloor: 1,
     cabinY: rectFloorHeights[0],
@@ -1720,7 +1912,7 @@ export function buildMultiStoryCampusInteriors(
 
   const b2FloorHeights = [0.85, 4.3, 7.75, 11.2];
   const b2DoorSlices: ElevatorDoorSlice[] = [];
-  const b2CabinGroup = createElevatorCabinGroup(
+  const b2CabinBuild = createElevatorCabinGroup(
     neHallGroup,
     ctx,
     kit,
@@ -1876,11 +2068,11 @@ export function buildMultiStoryCampusInteriors(
         batch.addCeilingLed(lx, floorY + 3.16, 0.3);
       }
 
-      addIndoorBox(interiorGroup, ctx, b2X, b2Z, -6.0, midY, -4.1, 0.18, wallH, 6.2, kit.plasterWallMat);
-      addIndoorBox(interiorGroup, ctx, b2X, b2Z, 6.0, midY, -4.1, 0.18, wallH, 6.2, kit.plasterWallMat);
-      addIndoorBox(interiorGroup, ctx, b2X, b2Z, 15.3, midY, -4.1, 0.18, wallH, 6.2, kit.plasterWallMat);
-      addIndoorBox(interiorGroup, ctx, b2X, b2Z, -2.0, midY, 4.3, 0.18, wallH, 5.6, kit.plasterWallMat);
-      addIndoorBox(interiorGroup, ctx, b2X, b2Z, 17.8, midY, 4.3, 0.18, wallH, 5.6, kit.plasterWallMat);
+      addIndoorBox(interiorGroup, ctx, b2X, b2Z, -6.0, midY, -4.1, 0.18, wallH, 6.2, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, b2X, b2Z, 6.0, midY, -4.1, 0.18, wallH, 6.2, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, b2X, b2Z, 15.3, midY, -4.1, 0.18, wallH, 6.2, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, b2X, b2Z, -2.0, midY, 4.3, 0.18, wallH, 5.6, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, b2X, b2Z, 17.8, midY, 4.3, 0.18, wallH, 5.6, kit.plasterWallMat, true, false, wallOcclusionMeshes);
 
       const nRooms =
         fl === 2
@@ -1902,7 +2094,7 @@ export function buildMultiStoryCampusInteriors(
           departmentRu: `2-й корпус · ${fl} этаж`,
           departmentTj: `Бинои 2-юм · Ошёнаи ${fl}`,
           statusMode: r.mode, faceSouth: true,
-        }, interactiveDoors, doorPlaqueMeshes, interactableMeshes);
+        }, interactiveDoors, doorPlaqueMeshes, interactableMeshes, wallOcclusionMeshes);
       }
 
       for (const r of [
@@ -1915,7 +2107,7 @@ export function buildMultiStoryCampusInteriors(
           departmentRu: `2-й корпус · ${fl} этаж`,
           departmentTj: `Бинои 2-юм · Ошёнаи ${fl}`,
           statusMode: 'lecture', faceSouth: false,
-        }, interactiveDoors, doorPlaqueMeshes, interactableMeshes);
+        }, interactiveDoors, doorPlaqueMeshes, interactableMeshes, wallOcclusionMeshes);
       }
 
       populateOfficeRoom(batch, ctx, b2X, b2Z, -15.0, -4.1, 16.0, floorY, 2, true);
@@ -1939,9 +2131,9 @@ export function buildMultiStoryCampusInteriors(
         batch.addCeilingLed(lx, floorY + 3.16, 4.5);
       }
 
-      addIndoorBox(interiorGroup, ctx, b2X, b2Z, -3.6, midY, -2.5, 0.18, wallH, 9.2, kit.plasterWallMat);
-      addIndoorBox(interiorGroup, ctx, b2X, b2Z, 2.8, midY, -2.5, 0.18, wallH, 9.2, kit.plasterWallMat);
-      addIndoorBox(interiorGroup, ctx, b2X, b2Z, 15.3, midY, -2.5, 0.18, wallH, 9.2, kit.plasterWallMat);
+      addIndoorBox(interiorGroup, ctx, b2X, b2Z, -3.6, midY, -2.5, 0.18, wallH, 9.2, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, b2X, b2Z, 2.8, midY, -2.5, 0.18, wallH, 9.2, kit.plasterWallMat, true, false, wallOcclusionMeshes);
+      addIndoorBox(interiorGroup, ctx, b2X, b2Z, 15.3, midY, -2.5, 0.18, wallH, 9.2, kit.plasterWallMat, true, false, wallOcclusionMeshes);
 
       const labs = [
         { xs: -23.8, xe: -3.6, dx: -13.5, num: '401 · ЛАБ 1', ru: 'Компьютерный класс №1', tj: 'Синфхонаи компютерии №1', mode: 'lab' as const },
@@ -1955,7 +2147,7 @@ export function buildMultiStoryCampusInteriors(
           departmentRu: '2-й корпус · 4 этаж (IT-блок)',
           departmentTj: 'Бинои 2-юм · Ошёнаи 4 (IT)',
           statusMode: r.mode, faceSouth: true,
-        }, interactiveDoors, doorPlaqueMeshes, interactableMeshes);
+        }, interactiveDoors, doorPlaqueMeshes, interactableMeshes, wallOcclusionMeshes);
       }
 
       // Lab 1 Furnishing
@@ -1982,10 +2174,14 @@ export function buildMultiStoryCampusInteriors(
       for (const pcX of [-20.5, -17.0, -13.5, -10.0, -6.5]) {
         batch.addComputerWorkstation(pcX, floorY, -5.9, 0);
         batch.addComputerWorkstation(pcX, floorY, -1.6, Math.PI);
+        batch.addNotebook(pcX - 0.34, floorY + 0.78, -5.76, 0);
+        batch.addPowerOutlet(pcX, floorY + 0.38, -6.18, 0);
         addColliderCenter(ctx.spatial, b2X + pcX, b2Z - 5.9, 1.7, 0.75, floorY, floorY + 1.1);
         addColliderCenter(ctx.spatial, b2X + pcX, b2Z - 1.6, 1.7, 0.75, floorY, floorY + 1.1);
       }
       batch.addAcUnit(-14.0, floorY + 2.65, -7.0, 0);
+      batch.addProjector(-13.5, floorY + 3.18, -3.5, Math.PI * 0.5);
+      batch.addTrashBin(-22.8, floorY, -6.4);
       batch.addCeilingLed(-18.0, floorY + 3.16, -3.5);
       batch.addCeilingLed(-10.0, floorY + 3.16, -3.5);
 
@@ -2058,7 +2254,11 @@ export function buildMultiStoryCampusInteriors(
     batch.addExtinguisher(15.2, floorY, -6.5);
     batch.addWaterCooler(23.1, floorY, 6.2, -Math.PI * 0.5);
     batch.addPlantPot(-22.8, floorY, 0.25, 0.85);
+    batch.addTrashBin(15.8, floorY, -6.4);
     batch.addWallClock(16.8, floorY + 2.62, -6.85, 0);
+    for (const sx of [-16, -6, 4, 12]) {
+      batch.addWallSconce(sx, floorY + 2.45, -0.78, 0);
+    }
 
     const b2SignMat =
       fl === 2
@@ -2082,7 +2282,11 @@ export function buildMultiStoryCampusInteriors(
     cabinCenterZ: b2Z - 5.8 - 0.12,
     maxFloors: 4,
     floorHeights: b2FloorHeights,
-    cabinGroup: b2CabinGroup,
+    cabinGroup: b2CabinBuild.cabin,
+    cabinLedMat: b2CabinBuild.cabinLedMat,
+    floorDisplayMat: b2CabinBuild.floorDisplayMat,
+    floorDisplayTextures: b2CabinBuild.floorDisplayTextures,
+    sosGlowMat: b2CabinBuild.sosGlowMat,
     currentFloor: 1,
     targetFloor: 1,
     cabinY: b2FloorHeights[0],
@@ -2125,6 +2329,7 @@ export function buildMultiStoryCampusInteriors(
     interactableMeshes,
     indoorCharacters,
     shellMeshesForXray,
+    wallOcclusionMeshes,
   };
 }
 
@@ -2213,8 +2418,9 @@ export function buildFifthBuildingUpperFloor(
   addIndoorBox(interiorGroup, ctx, siteX, siteZ, 8.5, floor2Y + 0.55, -3.7, 0.16, 1.1, 6.4, ctx.darkIronMat, true);
 
   // 2nd Floor Classrooms + Interactive Doors + Plaques
-  addIndoorBox(interiorGroup, ctx, siteX, siteZ, -1.5, midY, -3.0, 0.18, wallH, 8.2, kit.plasterWallMat);
-  addIndoorBox(interiorGroup, ctx, siteX, siteZ, 8.0, midY, -3.0, 0.18, wallH, 8.2, kit.plasterWallMat);
+  const b5Occ = ctx.extras?.wallOcclusionMeshes;
+  addIndoorBox(interiorGroup, ctx, siteX, siteZ, -1.5, midY, -3.0, 0.18, wallH, 8.2, kit.plasterWallMat, true, false, b5Occ);
+  addIndoorBox(interiorGroup, ctx, siteX, siteZ, 8.0, midY, -3.0, 0.18, wallH, 8.2, kit.plasterWallMat, true, false, b5Occ);
 
   for (const r of [
     { xs: -13.7, xe: -1.5, dx: -7.5, num: '201', ru: 'Аудитория 201 · Иностранные языки', tj: 'Синфхонаи 201 · Забонҳои хориҷӣ', mode: 'lecture' as const },
@@ -2246,7 +2452,8 @@ export function buildFifthBuildingUpperFloor(
       },
       interactiveDoors,
       doorPlaqueMeshes,
-      interactableMeshes
+      interactableMeshes,
+      b5Occ
     );
   }
 

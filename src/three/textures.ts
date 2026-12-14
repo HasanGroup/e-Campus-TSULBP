@@ -1278,33 +1278,67 @@ export function createWhiteboardTexture(
   ctx.lineWidth = 8;
   ctx.strokeRect(4, 4, 504, 248);
 
+  // Header
   ctx.fillStyle = '#1e3a8a';
-  ctx.font = '700 22px "Plus Jakarta Sans", Arial, sans-serif';
-  ctx.fillText('ДДҲБСТ · ЛЕКСИЯ / LECTURE', 34, 52);
+  ctx.font = '700 20px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText('ДДҲБСТ · АЛГОРИТМҲО ВА МАТЕМАТИКА', 24, 42);
 
   ctx.strokeStyle = '#0284c7';
   ctx.lineWidth = 2.5;
   ctx.beginPath();
-  ctx.moveTo(34, 68);
-  ctx.lineTo(440, 68);
+  ctx.moveTo(24, 54);
+  ctx.lineTo(486, 54);
   ctx.stroke();
 
-  // Diagram boxes
-  ctx.strokeStyle = '#0f766e';
-  ctx.strokeRect(42, 92, 120, 54);
-  ctx.strokeRect(202, 92, 120, 54);
-  ctx.strokeRect(362, 92, 110, 54);
+  // Left side: Math formula + coordinate parabola sketch
+  ctx.fillStyle = '#0f172a';
+  ctx.font = '700 18px "JetBrains Mono", monospace';
+  ctx.fillText('f(x) = Σ wᵢxᵢ + b', 28, 86);
+  ctx.fillStyle = '#b91c1c';
+  ctx.font = '600 15px "JetBrains Mono", monospace';
+  ctx.fillText('lim (n→∞) (1 + 1/n)ⁿ = e', 28, 114);
+
+  // Axes & curve
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.moveTo(162, 119);
-  ctx.lineTo(202, 119);
-  ctx.moveTo(322, 119);
-  ctx.lineTo(362, 119);
+  ctx.moveTo(36, 212);
+  ctx.lineTo(205, 212);
+  ctx.moveTo(46, 134);
+  ctx.lineTo(46, 222);
   ctx.stroke();
 
-  ctx.fillStyle = '#475569';
-  for (let i = 0; i < 3; i++) {
-    ctx.fillRect(42, 174 + i * 20, 290 - i * 45, 7);
-  }
+  ctx.strokeStyle = '#2563eb';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(50, 206);
+  ctx.quadraticCurveTo(118, 198, 192, 138);
+  ctx.stroke();
+
+  // Right side: Architecture / SQL / Code diagram
+  ctx.strokeStyle = '#0f766e';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(240, 72, 240, 146);
+  ctx.fillStyle = '#0f766e';
+  ctx.font = '700 15px "JetBrains Mono", monospace';
+  ctx.fillText('SELECT * FROM tsulbp', 252, 98);
+  ctx.fillStyle = '#1e293b';
+  ctx.font = '600 14px "JetBrains Mono", monospace';
+  ctx.fillText('WHERE lab = 402;', 252, 122);
+  ctx.fillStyle = '#0369a1';
+  ctx.fillText('render3D(campus, 60fps);', 252, 154);
+  ctx.fillStyle = '#b45309';
+  ctx.fillText('GPA >= 4.5 -> ★ КУБОК', 252, 188);
+
+  // Chalk / marker tray strip at bottom edge
+  ctx.fillStyle = '#cbd5e1';
+  ctx.fillRect(16, 236, 480, 12);
+  ctx.fillStyle = '#dc2626';
+  ctx.fillRect(60, 238, 28, 6);
+  ctx.fillStyle = '#2563eb';
+  ctx.fillRect(96, 238, 28, 6);
+  ctx.fillStyle = '#16a34a';
+  ctx.fillRect(132, 238, 28, 6);
 
   return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
 }
@@ -2106,6 +2140,108 @@ export function createProjectExpoTexture(
 
   return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
 }
+
+export function createElevatorPanelTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 192;
+  canvas.height = 384;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 192, 384);
+  grad.addColorStop(0, '#1e293b');
+  grad.addColorStop(1, '#0f172a');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 192, 384);
+
+  ctx.strokeStyle = '#94a3b8';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(4, 4, 184, 376);
+
+  // Top digital LED indicator window
+  ctx.fillStyle = '#020617';
+  ctx.fillRect(26, 20, 140, 56);
+  ctx.strokeStyle = '#38bdf8';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(26, 20, 140, 56);
+  ctx.fillStyle = '#38bdf8';
+  ctx.font = '800 32px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('▲ 4', 96, 48);
+
+  // Floor buttons 1..7 in 2 columns
+  const floors = ['7', '6', '5', '4', '3', '2', '1'];
+  floors.forEach((lbl, idx) => {
+    const col = idx % 2;
+    const row = Math.floor(idx / 2);
+    const cx = 56 + col * 80;
+    const cy = 112 + row * 52;
+    const isActive = lbl === '4';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 19, 0, Math.PI * 2);
+    ctx.fillStyle = isActive ? '#f59e0b' : '#334155';
+    ctx.fill();
+    ctx.strokeStyle = isActive ? '#fef08a' : '#cbd5e1';
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    ctx.fillStyle = isActive ? '#0f172a' : '#f8fafc';
+    ctx.font = '700 18px "JetBrains Mono", monospace';
+    ctx.fillText(lbl, cx, cy + 1);
+  });
+
+  // Emergency SOS bell button (bottom right) & Door Open button (bottom left)
+  ctx.beginPath();
+  ctx.arc(56, 332, 20, 0, Math.PI * 2);
+  ctx.fillStyle = '#0284c7';
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '700 14px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText('◄►', 56, 333);
+
+  ctx.beginPath();
+  ctx.arc(136, 332, 20, 0, Math.PI * 2);
+  ctx.fillStyle = '#dc2626';
+  ctx.fill();
+  ctx.strokeStyle = '#fca5a5';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '800 13px "Plus Jakarta Sans", Arial, sans-serif';
+  ctx.fillText('SOS', 136, 333);
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
+}
+
+export function createElevatorFloorDisplayTexture(
+  registry: TextureRegistry,
+  maxAnisotropy: number,
+  text: string,
+  alert = false
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 160;
+  canvas.height = 96;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#040812';
+  ctx.fillRect(0, 0, 160, 96);
+  ctx.strokeStyle = alert ? '#ef4444' : '#38bdf8';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(4, 4, 152, 88);
+
+  ctx.fillStyle = alert ? '#fca5a5' : '#38bdf8';
+  ctx.font = '800 54px "JetBrains Mono", monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 80, 50);
+
+  return finalizeTexture(canvas, registry, maxAnisotropy, { isColor: true });
+}
+
 
 
 

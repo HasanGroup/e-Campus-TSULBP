@@ -112,10 +112,10 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
         ? 'Start VIP Tour'
         : 'Оғози VIP-сайр',
     trailerCta: isRu
-      ? '🎬 Смотреть Reels-историю (40с)'
+      ? '🎬 Смотреть Reels-историю (55с)'
       : isEn
-        ? '🎬 Watch Reels Story (40s)'
-        : '🎬 Тамошои Reels-ҳикоя (40с)',
+        ? '🎬 Watch Reels Story (55s)'
+        : '🎬 Тамошои Reels-ҳикоя (55с)',
     skipCta: isRu
       ? 'Пропустить в кампус →'
       : isEn
@@ -201,10 +201,10 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
                   <Film className="w-4 h-4 shrink-0" />
                   <span>
                     {isRu
-                      ? 'Reels-история: Один день студента в ДДҲБСТ · 40 сек'
+                      ? 'Reels-история: Один день студента в ДДҲБСТ · 55 сек'
                       : isEn
-                        ? 'Reels Story: One Student Day at TSULBP · 40s'
-                        : 'Ҳикояи Reels: Як рӯзи донишҷӯ дар ДДҲБСТ · 40с'}
+                        ? 'Reels Story: One Student Day at TSULBP · 55s'
+                        : 'Ҳикояи Reels: Як рӯзи донишҷӯ дар ДДҲБСТ · 55с'}
                   </span>
                 </div>
                 <p className="mt-1 text-xs text-slate-200">

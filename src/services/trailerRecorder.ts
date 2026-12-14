@@ -220,9 +220,10 @@ export class TrailerVideoRecorder {
     text: string
   ): void {
     const isVertical = h > w;
-    const fontSize = isVertical ? 28 : 30;
+    const isLong = text.length > 95;
+    const fontSize = isLong ? (isVertical ? 23 : 24) : isVertical ? 28 : 30;
     const lineHeight = Math.round(fontSize * 1.32);
-    const maxTextWidth = Math.round(w * (isVertical ? 0.82 : 0.72));
+    const maxTextWidth = Math.round(w * (isVertical ? 0.84 : 0.76));
 
     ctx.save();
     ctx.font = `700 ${fontSize}px "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;

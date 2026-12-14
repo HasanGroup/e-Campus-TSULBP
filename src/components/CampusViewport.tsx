@@ -138,6 +138,9 @@ const _chevronPos = new THREE.Vector3();
 const _chevronTan = new THREE.Vector3();
 const _chevronLook = new THREE.Vector3();
 const _centerNdc = new THREE.Vector2(0, 0);
+const _wallRayDir = new THREE.Vector3();
+const _wallRaycaster = new THREE.Raycaster();
+const _walkPivotWorld = new THREE.Vector3();
 
 const OVERVIEW_POS = siteVecToWorld(2, 138, 212);
 const OVERVIEW_TARGET = siteVecToWorld(2, 4, -8);
@@ -953,6 +956,65 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     );
 
     // Interactive 3D Campus Navigation Path, Glowing Chevrons & Breadcrumb Beads
+    const wallFadeMat = new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      roughness: 0.72,
+      transparent: true,
+      opacity: 0.14,
+      depthWrite: false,
+    });
+    const occludedWallRestore: Array<{
+      mesh: THREE.Mesh;
+      origMat: THREE.Material | THREE.Material[];
+    }> = [];
+    const applyCameraWallOcclusion = (
+      focusWorld: THREE.Vector3,
+      camWorld: THREE.Vector3,
+      pullCameraForward: boolean
+    ) => {
+      _wallRayDir.subVectors(camWorld, focusWorld);
+      const rayDist = _wallRayDir.length();
+      if (rayDist < 0.35) return;
+      _wallRayDir.divideScalar(rayDist);
+      _wallRaycaster.set(focusWorld, _wallRayDir);
+      _wallRaycaster.near = 0.2;
+      _wallRaycaster.far = Math.max(0.25, rayDist - 0.1);
+      const hits = _wallRaycaster.intersectObjects(
+        campusArtifacts.wallOcclusionMeshes,
+        false
+      );
+      if (hits.length === 0) return;
+
+      let closestVisibleHitDist = rayDist;
+      for (let hi = 0; hi < hits.length; hi++) {
+        const hit = hits[hi];
+        const m = hit.object as THREE.Mesh;
+        if (!m.visible) continue;
+        let treeVis = true;
+        let cur: THREE.Object3D | null = m;
+        while (cur) {
+          if (!cur.visible) {
+            treeVis = false;
+            break;
+          }
+          cur = cur.parent;
+        }
+        if (!treeVis) continue;
+        if (hit.distance < closestVisibleHitDist) {
+          closestVisibleHitDist = hit.distance;
+        }
+        if (m.material !== wallFadeMat) {
+          occludedWallRestore.push({ mesh: m, origMat: m.material });
+          m.material = wallFadeMat;
+        }
+      }
+
+      if (pullCameraForward && closestVisibleHitDist < rayDist - 0.15) {
+        const safeDist = Math.max(0.55, closestVisibleHitDist - 0.24);
+        camWorld.copy(focusWorld).addScaledVector(_wallRayDir, safeDist);
+      }
+    };
+
     const routeGroup = new THREE.Group();
     routeGroup.name = 'campus-3d-route';
     scene.add(routeGroup);
@@ -1239,7 +1301,12 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           rectElev.cabinY = rectElev.floorHeights[0];
           rectElev.cabinGroup.position.y = rectElev.cabinY;
           rectElev.moving = false;
-          rectElev.doorHoldTimer = 2.0;
+          rectElev.cabinLedMat.emissiveIntensity = 0.95;
+          rectElev.sosGlowMat.color.setHex(0xef4444);
+          if (rectElev.floorDisplayMat.map !== rectElev.floorDisplayTextures['1']) {
+            rectElev.floorDisplayMat.map = rectElev.floorDisplayTextures['1'];
+            rectElev.floorDisplayMat.needsUpdate = true;
+          }
           if (rectElev.doors[0]) {
             rectElev.doors[0].openRatio = 1;
             rectElev.doors[0].leftLeaf.position.x = rectElev.doors[0].closedLeftX - 0.78;
@@ -1712,6 +1779,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
 
     const tick = () => {
       if (disposed) return;
+      while (occludedWallRestore.length > 0) {
+        const prev = occludedWallRestore.pop()!;
+        prev.mesh.material = prev.origMat;
+      }
       const now = performance.now();
       const dt = Math.min((now - lastTime) / 1000, 0.1);
       lastTime = now;
@@ -2076,6 +2147,8 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
             Math.max(walkFeetY + 0.36, pivotY + backY * currentChaseArm),
             pivotZ + backZ * currentChaseArm
           );
+          _walkPivotWorld.set(pivotX, pivotY, pivotZ);
+          applyCameraWallOcclusion(_walkPivotWorld, camera.position, true);
           camera.lookAt(
             pivotX - Math.sin(walkYaw) * 10,
             pivotY + Math.sin(clampedPitch) * 10,
@@ -2360,21 +2433,28 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           }
 
           if (localU < 0.84) {
-            const shakeX = inBreakdown ? Math.sin(elapsed * 37) * 0.025 : 0;
-            const shakeY = inBreakdown ? Math.cos(elapsed * 45) * 0.02 : 0;
-            const [ewx, ewz] = siteToWorld(rectElev.siteX + 0.48 + shakeX, rectElev.cabinCenterZ - 0.48);
-            const [twx, twz] = siteToWorld(rectElev.siteX - 0.15, rectElev.doorSiteZ - 0.12);
-            _tourPos.set(ewx, rectElev.cabinY + 1.46 + shakeY, ewz);
-            _tourLook.set(twx, rectElev.cabinY + 1.38, twz);
+            // Camera strictly INSIDE elevator cabin framing hero, West button panel & digital floor display
+            const shakeX = inBreakdown ? Math.sin(elapsed * 37) * 0.018 : 0;
+            const shakeY = inBreakdown ? Math.cos(elapsed * 45) * 0.015 : 0;
+            const [ewx, ewz] = siteToWorld(
+              rectElev.siteX + 0.62 + shakeX,
+              rectElev.cabinCenterZ - 0.56
+            );
+            const [twx, twz] = siteToWorld(
+              rectElev.siteX - 0.28,
+              rectElev.cabinCenterZ + 0.28
+            );
+            _tourPos.set(ewx, rectElev.cabinY + 1.48 + shakeY, ewz);
+            _tourLook.set(twx, rectElev.cabinY + 1.32, twz);
           } else {
             const outP = ease((localU - 0.84) / 0.16);
-            const [c0x, c0z] = siteToWorld(-68.3, 12.2);
-            const [c1x, c1z] = siteToWorld(-68.5, 16.5);
+            const [c0x, c0z] = siteToWorld(rectElev.siteX + 0.35, rectElev.cabinCenterZ - 0.35);
+            const [c1x, c1z] = siteToWorld(-68.5, 16.0);
             const [t0x, t0z] = siteToWorld(-69.2, 13.8);
             const [t1x, t1z] = siteToWorld(-73.6, 18.8);
             _tourPos.set(
               THREE.MathUtils.lerp(c0x, c1x, outP),
-              THREE.MathUtils.lerp(toY + 1.5, toY + 1.65, outP),
+              THREE.MathUtils.lerp(toY + 1.48, toY + 1.65, outP),
               THREE.MathUtils.lerp(c0z, c1z, outP)
             );
             _tourLook.set(
@@ -2443,6 +2523,18 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           rectElevator: rectElev,
         });
 
+        // Raycast camera wall-clipping pull-in & occlusion fading for indoor close-up shots
+        const isIndoorStoryShot =
+          (sceneSpec.storyKind === 'sprint_late' && localU >= 0.45) ||
+          sceneSpec.storyKind === 'dean_encounter' ||
+          sceneSpec.storyKind === 'pc_battle_4f' ||
+          (sceneSpec.storyKind === 'tech_drone_and_goal' && !inSecondBeat) ||
+          (sceneSpec.storyKind === 'award_ceremony_6f' && !inSecondBeat);
+
+        if (isIndoorStoryShot) {
+          applyCameraWallOcclusion(_tourLook, _tourPos, true);
+        }
+
         // Crisp GTA cut snap on scene/beat entry, silky damping within shot
         if (isCutFrame || trailerSceneLocalElapsed < 0.06 || (sceneSpec.elevatorRide && localU < 0.84)) {
           camera.position.copy(_tourPos);
@@ -2450,6 +2542,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         } else {
           camera.position.lerp(_tourPos, 1 - Math.exp(-9.5 * dt));
           controls.target.lerp(_tourLook, 1 - Math.exp(-10.5 * dt));
+          if (isIndoorStoryShot) {
+            applyCameraWallOcclusion(_tourLook, camera.position, false);
+          }
         }
         controls.update();
 
@@ -2545,6 +2640,28 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           }
         }
         controls.update();
+      }
+
+      // Dynamic wide FOV (62 deg) for indoor close-up trailer scenes & indoor 3P walk
+      let desiredFov = 48;
+      if (trailerSceneActive) {
+        const scFov = CINEMA_TRAILER_SCENES[trailerSceneIdx];
+        const inBeat2Fov = scFov.splitAtU !== undefined && trailerLocalU >= scFov.splitAtU;
+        const useWideIndoorFov =
+          scFov.storyKind === 'sprint_late' ||
+          scFov.storyKind === 'dean_encounter' ||
+          scFov.storyKind === 'elevator_breakdown' ||
+          scFov.storyKind === 'pc_battle_4f' ||
+          (scFov.storyKind === 'tech_drone_and_goal' && !inBeat2Fov) ||
+          (scFov.storyKind === 'award_ceremony_6f' && !inBeat2Fov);
+        desiredFov = useWideIndoorFov ? 62 : 48;
+      } else if (navModeRef.current === 'walk' && walkPerspectiveRef.current === 'third') {
+        const insideWalkNow = detectInsideBuildingAndFloor(playerSiteX, playerSiteZ, walkFeetY);
+        desiredFov = insideWalkNow ? 58 : 48;
+      }
+      if (Math.abs(camera.fov - desiredFov) > 0.05) {
+        camera.fov = THREE.MathUtils.damp(camera.fov, desiredFov, 7.5, dt);
+        camera.updateProjectionMatrix();
       }
 
       if (navModeRef.current !== 'walk' && tourModeRef.current !== 'trailer') {
@@ -2774,6 +2891,13 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
             elev.moving = false;
             elev.doorHoldTimer = 4.2;
           }
+        }
+
+        const flStr = (Math.min(4, Math.max(1, elev.currentFloor)) + '') as '1' | '2' | '3' | '4';
+        const targetDispTex = elev.floorDisplayTextures[flStr];
+        if (elev.floorDisplayMat.map !== targetDispTex) {
+          elev.floorDisplayMat.map = targetDispTex;
+          elev.floorDisplayMat.needsUpdate = true;
         }
       }
 
@@ -3061,7 +3185,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           inspectFloor = inBeat2
             ? (trScene.secondaryInspectFloor ?? trScene.inspectFloor ?? null)
             : (trScene.inspectFloor ?? null);
-          keepFullExterior = Boolean(trScene.keepFullExterior);
+          keepFullExterior =
+            inBeat2 && trScene.secondaryKeepFullExterior !== undefined
+              ? Boolean(trScene.secondaryKeepFullExterior)
+              : Boolean(trScene.keepFullExterior);
         }
 
         const effectiveXrayNow = trailerSceneActive ? trailerEffectiveXray : xrayRef.current;
@@ -3207,6 +3334,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       );
       onRegisterCaptureRef.current?.(null);
       clearActiveRouteMeshes();
+      wallFadeMat.dispose();
       controls.dispose();
       skyDomeGeo.dispose();
       skyDomeMat.dispose();

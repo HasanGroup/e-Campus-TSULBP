@@ -116,10 +116,10 @@ export const CinemaTrailerOverlay: React.FC<CinemaTrailerOverlayProps> = ({
                           ? `Recording Reels Story: ${exportState.progressPct}%`
                           : `Сабти ҳикояи Reels: ${exportState.progressPct}%`
                       : isRu
-                        ? 'Reels-история · Один день в ДДҲБСТ · 40с'
+                        ? 'Reels-история · Один день в ДДҲБСТ · 55с'
                         : isEn
-                          ? 'Reels Story · One Day at TSULBP · 40s'
-                          : 'Ҳикояи Reels · Як рӯз дар ДДҲБСТ · 40с'}
+                          ? 'Reels Story · One Day at TSULBP · 55s'
+                          : 'Ҳикояи Reels · Як рӯз дар ДДҲБСТ · 55с'}
                   </div>
                   <div className="text-[10.5px] text-slate-300 truncate">
                     {scene.sceneNum}/{CINEMA_TRAILER_SCENES.length} · {sceneLabel}
@@ -275,10 +275,10 @@ export const CinemaTrailerOverlay: React.FC<CinemaTrailerOverlayProps> = ({
               <Film className="w-4 h-4 text-amber-400 shrink-0" />
               <span>
                 {isRu
-                  ? 'Reels-история готова (40 сек)'
+                  ? 'Reels-история готова (55 сек)'
                   : isEn
-                    ? 'Reels Story Ready (40s)'
-                    : 'Ҳикояи Reels тайёр шуд (40с)'}
+                    ? 'Reels Story Ready (55s)'
+                    : 'Ҳикояи Reels тайёр шуд (55с)'}
               </span>
             </div>
             <button

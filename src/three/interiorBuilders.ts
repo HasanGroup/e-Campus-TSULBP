@@ -33,6 +33,7 @@ export interface InteriorExtrasAccumulator {
   doorPlaqueMeshes: THREE.Object3D[];
   interactableMeshes: THREE.Object3D[];
   interiorGroupsByBuilding: Record<string, THREE.Group>;
+  wallOcclusionMeshes: THREE.Mesh[];
 }
 
 export interface InteriorBuildContext {
@@ -385,7 +386,8 @@ function addBoxWall(
   d: number,
   mat: THREE.Material,
   registerCollider = true,
-  castShadow = true
+  castShadow = true,
+  occludeCamera = false
 ): THREE.Mesh {
   const mesh = new THREE.Mesh(ctx.trackGeo(new THREE.BoxGeometry(w, h, d)), mat);
   mesh.position.set(cx, cy, cz);
@@ -393,6 +395,10 @@ function addBoxWall(
   mesh.receiveShadow = true;
   mesh.frustumCulled = true;
   group.add(mesh);
+
+  if (occludeCamera && ctx.extras) {
+    ctx.extras.wallOcclusionMeshes.push(mesh);
+  }
 
   if (registerCollider) {
     addColliderCenter(
@@ -545,6 +551,12 @@ function addFurnishedClassroom(
   wb.frustumCulled = true;
   group.add(wb);
 
+  const wbYaw = whiteboardFacingSouth ? 0 : Math.PI;
+  batch.addChalkTray(roomCx, floorY + 1.08, wbZ + (whiteboardFacingSouth ? 0.08 : -0.08), wbYaw, 1.05);
+  batch.addProjector(roomCx, floorY + 3.16, roomCz + (whiteboardFacingSouth ? -0.4 : 0.4), wbYaw);
+  batch.addTrashBin(roomCx - roomW * 0.42, floorY, wbZ + (whiteboardFacingSouth ? 0.45 : -0.45));
+  batch.addPowerOutlet(roomCx + 0.9, floorY + 0.42, wbZ + (whiteboardFacingSouth ? 0.06 : -0.06), wbYaw);
+
   const podiumZ = whiteboardFacingSouth ? wbZ + 1.35 : wbZ - 1.35;
   batch.addDeskSet(roomCx + 1.2, floorY, podiumZ, whiteboardFacingSouth ? Math.PI : 0, true, false);
   addColliderCenter(
@@ -573,9 +585,12 @@ function addFurnishedClassroom(
       if (idx % 2 === 0) {
         batch.addLaptop(dx - 0.38, floorY + 0.78, dz, yaw);
         batch.addNotebook(dx + 0.36, floorY + 0.78, dz, yaw);
+        batch.addPencilCase(dx + 0.56, floorY + 0.78, dz - 0.08, yaw);
+        batch.addBackpack(dx - 0.58, floorY, dz + (whiteboardFacingSouth ? 0.88 : -0.88), yaw);
       } else {
         batch.addNotebook(dx - 0.36, floorY + 0.78, dz, yaw);
         batch.addLaptop(dx + 0.38, floorY + 0.78, dz, yaw);
+        batch.addPencilCase(dx - 0.56, floorY + 0.78, dz + 0.08, yaw);
       }
       idx++;
       addColliderCenter(
@@ -835,20 +850,20 @@ export function buildMainBuildingGroundFloor(
 
   addReceptionDesk(detailGroup, ctx, kit, siteX, siteZ, 16.5, -1.5, floorY);
 
-  addBoxWall(detailGroup, ctx, siteX, siteZ, -22.5, midY, 2.0, 6.2, wallH, 0.24, kit.plasterWallMat, true, false);
-  addBoxWall(detailGroup, ctx, siteX, siteZ, -12.0, midY, 2.0, 9.4, wallH, 0.24, kit.plasterWallMat, true, false);
-  addBoxWall(detailGroup, ctx, siteX, siteZ, 0.0, midY, 2.0, 9.4, wallH, 0.24, kit.plasterWallMat, true, false);
-  addBoxWall(detailGroup, ctx, siteX, siteZ, 10.0, midY, 2.0, 5.2, wallH, 0.24, kit.plasterWallMat, true, false);
+  addBoxWall(detailGroup, ctx, siteX, siteZ, -22.5, midY, 2.0, 6.2, wallH, 0.24, kit.plasterWallMat, true, false, true);
+  addBoxWall(detailGroup, ctx, siteX, siteZ, -12.0, midY, 2.0, 9.4, wallH, 0.24, kit.plasterWallMat, true, false, true);
+  addBoxWall(detailGroup, ctx, siteX, siteZ, 0.0, midY, 2.0, 9.4, wallH, 0.24, kit.plasterWallMat, true, false, true);
+  addBoxWall(detailGroup, ctx, siteX, siteZ, 10.0, midY, 2.0, 5.2, wallH, 0.24, kit.plasterWallMat, true, false, true);
 
-  addBoxWall(detailGroup, ctx, siteX, siteZ, -12.0, midY, -3.3, 0.24, wallH, 10.6, kit.plasterWallMat, true, false);
-  addBoxWall(detailGroup, ctx, siteX, siteZ, 0.0, midY, -3.3, 0.24, wallH, 10.6, kit.plasterWallMat, true, false);
-  addBoxWall(detailGroup, ctx, siteX, siteZ, 12.0, midY, -3.3, 0.24, wallH, 10.6, kit.plasterWallMat, true, false);
+  addBoxWall(detailGroup, ctx, siteX, siteZ, -12.0, midY, -3.3, 0.24, wallH, 10.6, kit.plasterWallMat, true, false, true);
+  addBoxWall(detailGroup, ctx, siteX, siteZ, 0.0, midY, -3.3, 0.24, wallH, 10.6, kit.plasterWallMat, true, false, true);
+  addBoxWall(detailGroup, ctx, siteX, siteZ, 12.0, midY, -3.3, 0.24, wallH, 10.6, kit.plasterWallMat, true, false, true);
 
   addFurnishedClassroom(batch, detailGroup, ctx, kit, siteX, siteZ, -18.8, -3.3, 12.8, 10.2, floorY, true);
   addFurnishedClassroom(batch, detailGroup, ctx, kit, siteX, siteZ, -6.0, -3.3, 11.4, 10.2, floorY, true);
   addFurnishedClassroom(batch, detailGroup, ctx, kit, siteX, siteZ, 6.0, -3.3, 11.4, 10.2, floorY, true);
 
-  // Honor Board, directional sign, extinguisher, water cooler, potted plants, wall clock in Rectorate F1 Lobby
+  // Honor Board, directional sign, extinguisher, water cooler, potted plants, trash bins, sconces, wall clock in Rectorate F1 Lobby
   const honorBoard = new THREE.Mesh(
     ctx.trackGeo(new THREE.BoxGeometry(2.6, 1.5, 0.1)),
     kit.honorBoardMat
@@ -870,7 +885,12 @@ export function buildMainBuildingGroundFloor(
   batch.addPlantPot(16.2, floorY, 7.6);
   batch.addPlantPot(24.8, floorY, 7.6);
   batch.addPlantPot(-24.4, floorY, 5.2);
+  batch.addTrashBin(15.9, floorY, 7.8);
+  batch.addTrashBin(24.8, floorY, 5.8);
   batch.addWallClock(19.6, floorY + 2.65, -8.48, 0);
+  for (const sx of [-16, -6, 4, 14]) {
+    batch.addWallSconce(sx, floorY + 2.45, 2.14, 0);
+  }
 
   // Interactive E-Reception & Student Wall Kiosk + Cafeteria Menu Terminal
   addInteractiveLobbyKiosk(
@@ -1052,13 +1072,13 @@ export function buildSecondBuildingGroundFloor(
 
   addReceptionDesk(detailGroup, ctx, kit, siteX, siteZ, -1.6, -2.8, floorY);
 
-  addBoxWall(detailGroup, ctx, siteX, siteZ, -20.8, midY, 1.8, 5.6, wallH, 0.24, kit.plasterWallMat, true, false);
-  addBoxWall(detailGroup, ctx, siteX, siteZ, -11.4, midY, 1.8, 7.6, wallH, 0.24, kit.plasterWallMat, true, false);
-  addBoxWall(detailGroup, ctx, siteX, siteZ, -7.8, midY, -2.7, 0.24, wallH, 9.0, kit.plasterWallMat, true, false);
-  addBoxWall(detailGroup, ctx, siteX, siteZ, 8.2, midY, 1.8, 3.0, wallH, 0.24, kit.plasterWallMat, true, false);
-  addBoxWall(detailGroup, ctx, siteX, siteZ, 15.2, midY, 1.8, 5.0, wallH, 0.24, kit.plasterWallMat, true, false);
-  addBoxWall(detailGroup, ctx, siteX, siteZ, 6.8, midY, -2.7, 0.24, wallH, 9.0, kit.plasterWallMat, true, false);
-  addBoxWall(detailGroup, ctx, siteX, siteZ, 17.5, midY, -2.7, 0.24, wallH, 9.0, kit.plasterWallMat, true, false);
+  addBoxWall(detailGroup, ctx, siteX, siteZ, -20.8, midY, 1.8, 5.6, wallH, 0.24, kit.plasterWallMat, true, false, true);
+  addBoxWall(detailGroup, ctx, siteX, siteZ, -11.4, midY, 1.8, 7.6, wallH, 0.24, kit.plasterWallMat, true, false, true);
+  addBoxWall(detailGroup, ctx, siteX, siteZ, -7.8, midY, -2.7, 0.24, wallH, 9.0, kit.plasterWallMat, true, false, true);
+  addBoxWall(detailGroup, ctx, siteX, siteZ, 8.2, midY, 1.8, 3.0, wallH, 0.24, kit.plasterWallMat, true, false, true);
+  addBoxWall(detailGroup, ctx, siteX, siteZ, 15.2, midY, 1.8, 5.0, wallH, 0.24, kit.plasterWallMat, true, false, true);
+  addBoxWall(detailGroup, ctx, siteX, siteZ, 6.8, midY, -2.7, 0.24, wallH, 9.0, kit.plasterWallMat, true, false, true);
+  addBoxWall(detailGroup, ctx, siteX, siteZ, 17.5, midY, -2.7, 0.24, wallH, 9.0, kit.plasterWallMat, true, false, true);
 
   addFurnishedClassroom(batch, detailGroup, ctx, kit, siteX, siteZ, -15.6, -2.7, 14.5, 8.6, floorY, true);
   addFurnishedClassroom(batch, detailGroup, ctx, kit, siteX, siteZ, 12.1, -2.7, 10.0, 8.6, floorY, true);
@@ -1081,7 +1101,11 @@ export function buildSecondBuildingGroundFloor(
   batch.addWaterCooler(22.9, floorY, 5.8, -Math.PI * 0.5);
   batch.addPlantPot(-3.8, floorY, 5.8);
   batch.addPlantPot(3.8, floorY, 5.8);
+  batch.addTrashBin(15.7, floorY, -6.5);
   batch.addWallClock(-1.6, floorY + 2.6, -6.98, 0);
+  for (const sx of [-14, -4, 6, 14]) {
+    batch.addWallSconce(sx, floorY + 2.45, 1.94, 0);
+  }
 
   addInteractiveLobbyKiosk(
     detailGroup,
@@ -1781,11 +1805,11 @@ export function buildFifthBuildingGroundFloor(
 
   addReceptionDesk(detailGroup, ctx, kit, siteX, siteZ, -1.5, 2.2, floorY);
 
-  addBoxWall(detailGroup, ctx, siteX, siteZ, -11.4, midY, 1.2, 4.6, wallH, 0.24, kit.plasterWallMat, true, false);
-  addBoxWall(detailGroup, ctx, siteX, siteZ, -1.8, midY, 1.2, 9.6, wallH, 0.24, kit.plasterWallMat, true, false);
-  addBoxWall(detailGroup, ctx, siteX, siteZ, 6.2, midY, 1.2, 3.4, wallH, 0.24, kit.plasterWallMat, true, false);
-  addBoxWall(detailGroup, ctx, siteX, siteZ, -1.5, midY, -3.0, 0.24, wallH, 8.4, kit.plasterWallMat, true, false);
-  addBoxWall(detailGroup, ctx, siteX, siteZ, 8.0, midY, -3.0, 0.24, wallH, 8.4, kit.plasterWallMat, true, false);
+  addBoxWall(detailGroup, ctx, siteX, siteZ, -11.4, midY, 1.2, 4.6, wallH, 0.24, kit.plasterWallMat, true, false, true);
+  addBoxWall(detailGroup, ctx, siteX, siteZ, -1.8, midY, 1.2, 9.6, wallH, 0.24, kit.plasterWallMat, true, false, true);
+  addBoxWall(detailGroup, ctx, siteX, siteZ, 6.2, midY, 1.2, 3.4, wallH, 0.24, kit.plasterWallMat, true, false, true);
+  addBoxWall(detailGroup, ctx, siteX, siteZ, -1.5, midY, -3.0, 0.24, wallH, 8.4, kit.plasterWallMat, true, false, true);
+  addBoxWall(detailGroup, ctx, siteX, siteZ, 8.0, midY, -3.0, 0.24, wallH, 8.4, kit.plasterWallMat, true, false, true);
 
   addFurnishedClassroom(batch, detailGroup, ctx, kit, siteX, siteZ, -7.5, -3.0, 11.4, 8.0, floorY, true);
   addFurnishedClassroom(batch, detailGroup, ctx, kit, siteX, siteZ, 3.2, -3.0, 8.6, 8.0, floorY, true);

@@ -1067,16 +1067,16 @@ export default function App() {
               </span>
             </button>
 
-            {/* Reels Story: One Day in TSULBP (40s GTA/Bully Story & Video Export) */}
+            {/* Reels Story: One Day in TSULBP (55s GTA/Bully Story & Video Export) */}
             <button
               type="button"
               onClick={() => handleStartTrailer('9:16', true, trailerWithSubtitles)}
               title={
                 isRu
-                  ? 'Reels-история: Один день студента в ДДҲБСТ (40с)'
+                  ? 'Reels-история: Один день студента в ДДҲБСТ (55с)'
                   : isEn
-                    ? 'Reels Story: One Student Day at TSULBP (40s)'
-                    : 'Ҳикояи Reels: Як рӯзи донишҷӯ дар ДДҲБСТ (40с)'
+                    ? 'Reels Story: One Student Day at TSULBP (55s)'
+                    : 'Ҳикояи Reels: Як рӯзи донишҷӯ дар ДДҲБСТ (55с)'
               }
               className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-md border border-amber-400/45 bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -1624,7 +1624,7 @@ export default function App() {
         onClose={() => setPhotoMode(false)}
       />
 
-      {/* 40s GTA / Bully Reels Story Overlay & Browser Exporter */}
+      {/* 55s GTA / Bully Reels Story Overlay & Browser Exporter */}
       <CinemaTrailerOverlay
         isOpen={isTrailerActive}
         lang={lang}
