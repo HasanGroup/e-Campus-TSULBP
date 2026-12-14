@@ -318,10 +318,10 @@ export function buildCampusStoryCast(
     storyGroup.add(pm);
     receptionPapers.push({
       mesh: pm,
-      bx: -66.0 + (p % 3) * 0.18,
-      bz: 24.4 + Math.floor(p / 3) * 0.22,
-      vx: (p % 2 === 0 ? 1 : -1) * (0.45 + (p % 4) * 0.22),
-      vz: -0.6 - (p % 3) * 0.35,
+      bx: -65.56 + (p % 3 - 1) * 0.06,
+      bz: 25.12 + Math.floor(p / 3) * 0.14,
+      vx: (p % 2 === 0 ? -1 : 1) * (0.42 + (p % 4) * 0.18),
+      vz: -0.65 - (p % 3) * 0.35,
       spin: (p % 2 === 0 ? 1 : -1) * (4.5 + p * 0.8),
     });
   }
@@ -718,21 +718,22 @@ export function buildCampusStoryCast(
     };
 
     if (kind === 'sprint_late') {
-      // Scene 1: Hero holds briefcase & brushes past reception desk scattering papers
-      heroBriefcase.visible = true;
+      // Scene 1 (1P POV): Hide hero model so head/back never block camera; scatter turnstile papers as student bursts inside
+      hero.group.visible = false;
+      heroBriefcase.visible = false;
       const scatterT = THREE.MathUtils.clamp((localU - 0.68) / 0.32, 0, 1);
       for (let i = 0; i < receptionPapers.length; i++) {
         const rp = receptionPapers[i];
         rp.mesh.visible = true;
         if (scatterT <= 0.001) {
-          rp.mesh.position.set(rp.bx, 1.82 + i * 0.006, rp.bz);
+          rp.mesh.position.set(rp.bx, 1.868 + i * 0.004, rp.bz);
           rp.mesh.rotation.set(-Math.PI * 0.5, 0, i * 0.14);
         } else {
           const lift = Math.sin(scatterT * Math.PI) * (0.45 + (i % 3) * 0.18);
           rp.mesh.position.set(
-            rp.bx + rp.vx * scatterT * 1.4,
-            THREE.MathUtils.lerp(1.82, 0.93, scatterT) + lift,
-            rp.bz + rp.vz * scatterT * 1.5
+            rp.bx + rp.vx * scatterT * 1.35,
+            THREE.MathUtils.lerp(1.868, 0.93, scatterT) + lift,
+            rp.bz + rp.vz * scatterT * 1.45
           );
           rp.mesh.rotation.set(
             -Math.PI * 0.5 + lift * 1.2,
@@ -745,20 +746,26 @@ export function buildCampusStoryCast(
     }
 
     if (kind === 'dean_encounter') {
-      // Scene 2: Rectorate 1F Lobby — Vice-Dean checks watch & writes, Dean hands folder stack + mop
-      hero.group.visible = true;
+      // Scene 2 (1P POV): Rectorate 1F open lobby — Dean & Vice-Dean side-by-side facing South (+Z) toward 1P camera
+      hero.group.visible = false;
       dean.root.visible = true;
       viceDean.root.visible = true;
 
-      dean.root.position.set(-68.35, 0.9, 18.6);
-      dean.root.rotation.y = 0.22;
-      viceDean.root.position.set(-66.85, 0.9, 19.0);
-      viceDean.root.rotation.y = -0.32;
+      dean.root.position.set(-66.32, 0.9, 19.65);
+      dean.root.rotation.y = 0.14;
+      viceDean.root.position.set(-65.52, 0.9, 19.85);
+      viceDean.root.rotation.y = -0.18;
 
-      // Dean strict wagging gesture & head shake
-      dean.headPivot.rotation.y = Math.sin(elapsed * 5.2) * 0.26;
-      dean.rightArm.rotation.x = -1.25 + Math.sin(elapsed * 8.0) * 0.25;
-      dean.leftArm.rotation.x = -0.22;
+      // Dean strict wagging gesture & head shake, then holds assignment folders forward toward 1P student
+      dean.headPivot.rotation.y = Math.sin(elapsed * 5.2) * 0.24;
+      if (localU < 0.56) {
+        dean.rightArm.rotation.x = -1.25 + Math.sin(elapsed * 8.0) * 0.25;
+        dean.leftArm.rotation.x = -0.22;
+      } else {
+        const handOut = THREE.MathUtils.clamp((localU - 0.56) / 0.18, 0, 1);
+        dean.rightArm.rotation.x = THREE.MathUtils.lerp(-1.25, -1.05, handOut);
+        dean.leftArm.rotation.x = THREE.MathUtils.lerp(-0.22, -0.95, handOut);
+      }
 
       // Vice-Dean raises left wristwatch strictly, then scribbles citation in notepad
       if (localU < 0.42) {
@@ -770,64 +777,18 @@ export function buildCampusStoryCast(
         viceDean.rightArm.rotation.set(-0.78 + Math.sin(elapsed * 16) * 0.12, -0.2, 0);
         viceDean.headPivot.rotation.set(0.2 + Math.sin(elapsed * 3.5) * 0.06, -0.05, 0);
       }
-
-      if (localU < 0.34) {
-        // Hero walks up into lobby and halts before Dean
-        const p = localU / 0.34;
-        const hx = -67.6;
-        const hz = THREE.MathUtils.lerp(21.6, 20.4, p);
-        hero.group.position.set(hx, 0.9, hz);
-        hero.group.rotation.y = Math.PI;
-        const sw = Math.sin(elapsed * 8.5) * 0.45;
-        hero.leftLeg.rotation.x = sw;
-        hero.rightLeg.rotation.x = -sw;
-        hero.leftArm.rotation.x = -sw * 0.65;
-        hero.rightArm.rotation.x = sw * 0.65;
-        hero.rightForearm.rotation.x = -0.15;
-        heroBriefcase.visible = true;
-      } else if (localU < 0.68) {
-        // Hero shrugs apologetically ("Sorry!") then receives stack of folders + mop!
-        hero.group.position.set(-67.6, 0.9, 20.4);
-        hero.group.rotation.y = Math.PI;
-        hero.leftLeg.rotation.x = 0;
-        hero.rightLeg.rotation.x = 0;
-        const shrug = Math.sin(((localU - 0.34) / 0.34) * Math.PI);
-        hero.leftArm.rotation.set(-0.5 * shrug, 0, -0.55 * shrug);
-        hero.rightArm.rotation.set(-0.5 * shrug, 0, 0.55 * shrug);
-        hero.rightForearm.rotation.x = -0.45;
-        hero.torsoGroup.rotation.x = -0.04 * shrug;
-        heroFolderStack.visible = localU >= 0.56;
-        heroMop.visible = localU >= 0.58;
-      } else {
-        // Hero walks off toward glass elevator carrying stack of folders & mop!
-        const p = (localU - 0.68) / 0.32;
-        const hx = THREE.MathUtils.lerp(-67.6, -68.7, p);
-        const hz = THREE.MathUtils.lerp(20.4, 14.5, p);
-        hero.group.position.set(hx, 0.9, hz);
-        hero.group.rotation.y = Math.PI + 0.18;
-        heroFolderStack.visible = true;
-        heroMop.visible = true;
-        const sw = Math.sin(elapsed * 8.2) * 0.44;
-        hero.leftLeg.rotation.x = sw;
-        hero.rightLeg.rotation.x = -sw;
-        hero.leftArm.rotation.set(-0.88, 0, -0.12);
-        hero.rightArm.rotation.set(-0.88, 0, 0.12);
-        hero.rightForearm.rotation.x = -0.58;
-        hero.torsoGroup.rotation.x = 0.08;
-      }
       return;
     }
 
     if (kind === 'elevator_breakdown') {
-      // Scene 3: Camera STRICTLY INSIDE Elevator Cabin — live 1->2->3->ERR->4 display, lights cut, panel sparks, SOS press
-      hero.group.visible = true;
-      heroFolderStack.visible = true;
-      heroMop.visible = localU < 0.92;
+      // Scene 3 (1P POV): Camera STRICTLY INSIDE Elevator Cabin — live 1->2->3->ERR->4 display, lights cut, panel sparks, SOS pulse
+      hero.group.visible = false;
+      heroFolderStack.visible = false;
+      heroMop.visible = false;
 
-      const cabY = elev ? elev.cabinY : 4.35;
       const inBreakdown = localU >= 0.44 && localU < 0.72;
 
-      // Update live digital floor indicator above West panel
+      // Update live digital floor indicator above West panel & transom
       if (localU < 0.24) {
         applyElevDisplayKey(elev, '1');
       } else if (localU < 0.36) {
@@ -850,48 +811,6 @@ export function buildCampusStoryCast(
         elev.sosGlowMat.color.setHex(
           inBreakdown && Math.sin(elapsed * 18) > 0 ? 0xff4444 : 0x7f1d1d
         );
-      }
-
-      if (localU < 0.84) {
-        // Hero stands beside the West panel (-68.7 - 0.22, cabY, 12.68 + 0.16) facing slightly toward panel/camera
-        hero.group.position.set(-68.92, cabY, 12.82);
-        hero.group.rotation.y = -0.45;
-        hero.leftLeg.rotation.x = 0;
-        hero.rightLeg.rotation.x = 0;
-        if (localU < 0.16) {
-          // Pressing 4F button calmly at ride start
-          hero.leftArm.rotation.set(-1.12, 0.35, -0.32);
-          hero.rightArm.rotation.set(-0.78, 0, 0.1);
-          hero.rightForearm.rotation.x = -0.5;
-        } else if (localU >= 0.48 && localU < 0.70) {
-          // Panicked hammering of the red SOS emergency button!
-          const slam = Math.sin(elapsed * 22) * 0.14;
-          hero.leftArm.rotation.set(-1.15 + slam, 0.38, -0.42);
-          hero.rightArm.rotation.set(-0.92, 0, 0.14);
-          hero.rightForearm.rotation.x = -0.56;
-          hero.torsoGroup.rotation.set(0.08 + Math.sin(elapsed * 26) * 0.04, -0.18, 0);
-        } else {
-          const jitter = inBreakdown ? Math.sin(elapsed * 30) * 0.04 : 0;
-          hero.leftArm.rotation.set(-0.92 + jitter, 0, -0.1);
-          hero.rightArm.rotation.set(-0.92 - jitter, 0, 0.1);
-          hero.rightForearm.rotation.x = -0.55;
-          hero.torsoGroup.rotation.set(inBreakdown ? 0.08 : 0.03, 0, 0);
-        }
-      } else {
-        // Doors open on 4F — student dashes out into 4F corridor toward Lab 402!
-        const p = (localU - 0.84) / 0.16;
-        hero.group.position.set(
-          THREE.MathUtils.lerp(-68.9, -73.0, p),
-          11.25,
-          THREE.MathUtils.lerp(13.2, 18.8, p)
-        );
-        hero.group.rotation.y = -Math.PI * 0.38;
-        const sw = Math.sin(elapsed * 11) * 0.55;
-        hero.leftLeg.rotation.x = sw;
-        hero.rightLeg.rotation.x = -sw;
-        hero.leftArm.rotation.set(-0.88, 0, -0.1);
-        hero.rightArm.rotation.set(-0.88, 0, 0.1);
-        hero.rightForearm.rotation.x = -0.52;
       }
 
       if (inBreakdown) {
@@ -1008,12 +927,24 @@ export function buildCampusStoryCast(
 
         const liftU = THREE.MathUtils.clamp((beatU - 0.12) / 0.88, 0, 1);
         const smoothLift = liftU * liftU * (3 - 2 * liftU);
-        storyDrone.position.set(
-          THREE.MathUtils.lerp(54.9, 44.0, smoothLift),
-          THREE.MathUtils.lerp(1.58, 5.2, smoothLift) + Math.sin(elapsed * 5) * 0.05,
-          THREE.MathUtils.lerp(18.4, 20.5, smoothLift)
-        );
-        storyDrone.rotation.set(0.22 * smoothLift, -Math.PI * 0.5 + smoothLift * 0.25, -0.08 * smoothLift);
+        if (smoothLift < 0.65) {
+          // Fly smoothly inside Technopark below 5.1m ceiling out toward the open glass front doors (46, 2.55, 24.3)
+          const doorT = smoothLift / 0.65;
+          storyDrone.position.set(
+            THREE.MathUtils.lerp(54.8, 46.0, doorT),
+            THREE.MathUtils.lerp(1.62, 2.55, doorT) + Math.sin(elapsed * 6) * 0.05,
+            THREE.MathUtils.lerp(18.4, 24.3, doorT)
+          );
+        } else {
+          // Exit open doorway into exterior sky and climb toward Stadium
+          const skyT = (smoothLift - 0.65) / 0.35;
+          storyDrone.position.set(
+            THREE.MathUtils.lerp(46.0, 41.8, skyT),
+            THREE.MathUtils.lerp(2.55, 4.65, skyT) + Math.sin(elapsed * 6) * 0.05,
+            THREE.MathUtils.lerp(24.3, 29.2, skyT)
+          );
+        }
+        storyDrone.rotation.set(0.22 * smoothLift, Math.PI * 0.85 - smoothLift * 0.25, -0.08 * smoothLift);
       } else {
         // Beat 5B: TSULBP Central Stadium Championship Goal!
         const beatU = (localU - 0.44) / 0.56;

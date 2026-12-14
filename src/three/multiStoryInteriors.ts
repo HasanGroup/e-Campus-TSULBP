@@ -126,6 +126,7 @@ export class FloorInstanceBatch {
   private wallSconces: THREE.Matrix4[] = [];
   private windowBlinds: THREE.Matrix4[] = [];
   private chalkTrays: THREE.Matrix4[] = [];
+  private powerCables: THREE.Matrix4[] = [];
 
   private dummy = new THREE.Object3D();
 
@@ -191,6 +192,9 @@ export class FloorInstanceBatch {
     const tx = cx + 0.56 * cos - 0.08 * sin;
     const tz = cz - 0.56 * sin - 0.08 * cos;
     this.push(this.pcTowers, tx, floorY + 0.98, tz, yaw);
+    const cbX = cx + 0.36 * cos - 0.18 * sin;
+    const cbZ = cz - 0.36 * sin - 0.18 * cos;
+    this.push(this.powerCables, cbX, floorY + 0.56, cbZ, yaw);
   }
 
   addMonitor(cx: number, y: number, cz: number, yaw = 0, sx = 1, sy = 1) {
@@ -269,8 +273,13 @@ export class FloorInstanceBatch {
     this.push(this.projectors, cx, ceilY - 0.16, cz, yaw);
   }
 
-  addPowerOutlet(cx: number, wallY: number, cz: number, yaw = 0) {
+  addPowerOutlet(cx: number, wallY: number, cz: number, yaw = 0, withCable = true) {
     this.push(this.powerOutlets, cx, wallY, cz, yaw);
+    if (withCable) {
+      const sin = Math.sin(yaw);
+      const cos = Math.cos(yaw);
+      this.push(this.powerCables, cx - 0.02 * cos + 0.03 * sin, wallY - 0.21, cz + 0.02 * sin + 0.03 * cos, yaw);
+    }
   }
 
   addTrashBin(cx: number, floorY: number, cz: number) {
@@ -346,6 +355,7 @@ export class FloorInstanceBatch {
     emit(this.wallSconces, () => new THREE.BoxGeometry(0.42, 0.1, 0.12), kit.ceilingLightMat);
     emit(this.windowBlinds, () => new THREE.BoxGeometry(1.9, 0.24, 0.1), ctx.stoneWhiteMat);
     emit(this.chalkTrays, () => new THREE.BoxGeometry(2.8, 0.05, 0.12), ctx.stoneWhiteMat);
+    emit(this.powerCables, () => new THREE.CylinderGeometry(0.013, 0.013, 0.44, 6), ctx.darkIronMat);
   }
 }
 
@@ -1153,7 +1163,9 @@ function populateClassroom(
   batch.addProjector(cx, floorY + 3.18, cz + (wbNorth ? -0.4 : 0.4), wbYaw);
   batch.addTrashBin(cx - roomW * 0.42, floorY, wbNorth ? wbZ + 0.45 : wbZ - 0.45);
   batch.addPowerOutlet(cx + 0.9, floorY + 0.42, wbZ + (wbNorth ? 0.06 : -0.06), wbYaw);
-  batch.addWindowBlind(cx, floorY + 2.72, wbNorth ? cz + 3.65 : cz - 3.65, wbYaw, 1.15);
+  const extWinZ = wbNorth ? cz - 3.85 : cz + 3.55;
+  batch.addWindowBlind(cx - 2.8, floorY + 2.72, extWinZ, wbYaw, 1.15);
+  batch.addWindowBlind(cx + 2.8, floorY + 2.72, extWinZ, wbYaw, 1.15);
 
   const podZ = wbNorth ? wbZ + 1.25 : wbZ - 1.25;
   batch.addDeskSet(cx + 1.4, floorY, podZ, wbNorth ? Math.PI : 0, true, false);
@@ -2203,6 +2215,9 @@ export function buildMultiStoryCampusInteriors(
       );
       addIndoorBox(interiorGroup, ctx, b2X, b2Z, 1.4, floorY + 1.05, -6.4, 0.95, 2.1, 0.85, serverRackMat, true);
       batch.addComputerWorkstation(-0.4, floorY, -2.6, 0);
+      batch.addNotebook(-0.74, floorY + 0.78, -2.46, 0);
+      batch.addPencilCase(-0.1, floorY + 0.78, -2.46, 0);
+      batch.addPowerOutlet(-0.4, floorY + 0.38, -2.88, 0);
       addColliderCenter(ctx.spatial, b2X - 0.4, b2Z - 2.6, 1.7, 0.75, floorY, floorY + 1.1);
       batch.addBookshelf(-0.4, floorY, -6.4, 0);
       batch.addCeilingLed(-0.4, floorY + 3.16, -2.5);
@@ -2230,10 +2245,20 @@ export function buildMultiStoryCampusInteriors(
       for (const pcX of [6.0, 9.2, 12.4]) {
         batch.addComputerWorkstation(pcX, floorY, -5.9, 0);
         batch.addComputerWorkstation(pcX, floorY, -1.6, Math.PI);
+        batch.addNotebook(pcX - 0.34, floorY + 0.78, -5.76, 0);
+        batch.addPencilCase(pcX + 0.28, floorY + 0.78, -5.76, 0);
+        batch.addPowerOutlet(pcX, floorY + 0.38, -6.18, 0);
+        if (pcX === 9.2) {
+          batch.addBackpack(pcX - 0.56, floorY, -5.04, 0);
+        }
         addColliderCenter(ctx.spatial, b2X + pcX, b2Z - 5.9, 1.7, 0.75, floorY, floorY + 1.1);
         addColliderCenter(ctx.spatial, b2X + pcX, b2Z - 1.6, 1.7, 0.75, floorY, floorY + 1.1);
       }
       batch.addAcUnit(9.2, floorY + 2.65, -7.0, 0);
+      batch.addProjector(9.2, floorY + 3.18, -3.5, Math.PI * 0.5);
+      batch.addTrashBin(14.5, floorY, -6.4);
+      batch.addWindowBlind(7.6, floorY + 2.72, -7.05, 0, 1.1);
+      batch.addWindowBlind(11.4, floorY + 2.72, -7.05, 0, 1.1);
       batch.addCeilingLed(6.8, floorY + 3.16, -3.5);
       batch.addCeilingLed(12.4, floorY + 3.16, -3.5);
 

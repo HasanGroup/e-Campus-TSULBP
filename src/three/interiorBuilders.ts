@@ -1546,10 +1546,14 @@ export function buildTechnoparkBuilding(
     [-4.2, 1.6],
   ]) {
     batch.addDeskSet(dx, floorY, dz, 0, false, false, 1.5, 1.35);
+    batch.addPowerOutlet(dx, floorY + 0.4, dz - 0.34, 0);
     for (const mx of [-0.62, 0.62]) {
       batch.addMonitor(dx + mx, floorY + 1.08, dz - 0.16, 0, 1.45, 1.3);
       batch.addChair(dx + mx, floorY, dz + 0.76, 0);
+      batch.addNotebook(dx + mx, floorY + 0.78, dz + 0.16, 0);
+      batch.addPencilCase(dx + mx + 0.22, floorY + 0.78, dz + 0.16, 0);
     }
+    batch.addBackpack(dx - 0.85, floorY, dz + 0.85, 0);
     addColliderCenter(ctx.spatial, siteX + dx, siteZ + dz, 2.6, 1.1, floorY, floorY + 1.4);
   }
 
@@ -1711,6 +1715,10 @@ export function buildTechnoparkBuilding(
 
   batch.addExtinguisher(-11.0, floorY, 4.4);
   batch.addWaterCooler(10.8, floorY, 4.4, -Math.PI * 0.5);
+  batch.addTrashBin(-10.4, floorY, 4.4);
+  batch.addTrashBin(10.2, floorY, 4.4);
+  batch.addWindowBlind(-7.0, floorY + 3.85, 5.15, 0, 1.5);
+  batch.addWindowBlind(7.0, floorY + 3.85, 5.15, 0, 1.5);
   batch.addPlantPot(-10.8, floorY, -1.2);
   batch.addPlantPot(10.8, floorY, -4.2);
   batch.addWallClock(0.0, floorY + 3.1, -5.05, 0);

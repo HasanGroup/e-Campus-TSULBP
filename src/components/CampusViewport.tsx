@@ -59,6 +59,7 @@ interface CampusViewportProps {
   navigationMode: NavigationMode;
   walkPerspective?: WalkPerspective;
   autoTourActive: boolean;
+  introFlyover?: boolean;
   tourMode?: ActiveTourMode;
   storiesAspectMode?: boolean;
   trailerNonce?: number;
@@ -510,8 +511,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   lang,
   timeOfDay,
   navigationMode,
-  walkPerspective = 'third',
+  walkPerspective = 'first',
   autoTourActive,
+  introFlyover = false,
   tourMode = 'none',
   storiesAspectMode = false,
   trailerNonce = 0,
@@ -562,6 +564,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   const navModeRef = useRef<NavigationMode>(navigationMode);
   const walkPerspectiveRef = useRef<WalkPerspective>(walkPerspective);
   const autoTourRef = useRef<boolean>(autoTourActive);
+  const introFlyoverRef = useRef<boolean>(introFlyover);
   const tourModeRef = useRef<ActiveTourMode>(tourMode);
   const trailerFadeDomRef = useRef(trailerFadeElRef);
   const trailerRecorderDomRef = useRef(trailerRecorderRef);
@@ -599,6 +602,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
   navModeRef.current = navigationMode;
   walkPerspectiveRef.current = walkPerspective;
   autoTourRef.current = autoTourActive;
+  introFlyoverRef.current = introFlyover;
   tourModeRef.current = tourMode;
   trailerFadeDomRef.current = trailerFadeElRef;
   trailerRecorderDomRef.current = trailerRecorderRef;
@@ -1290,7 +1294,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         const s0 = CINEMA_TRAILER_SCENES[0];
         camera.position.set(...s0.startPos);
         controls.target.set(...s0.startTarget);
-        controls.update();
+        controls.enabled = false;
+        camera.up.set(0, 1, 0);
+        camera.lookAt(controls.target);
+        campusArtifacts.playerAvatar.group.visible = false;
         campusArtifacts.setXrayMode(false);
         campusArtifacts.setFloorCutaway('all', false);
         campusArtifacts.storyCast.setActive(true);
@@ -1337,6 +1344,8 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
     let playerSiteZ = 42.0;
     let playerFacingYaw = CAMPUS_TILT_RAD + Math.PI;
     let currentChaseArm = 3.55;
+    let walkBobPhase = 0;
+    let walkBobAmp = 0;
     let droneYaw = CAMPUS_TILT_RAD - 0.35;
     let dronePitch = -0.22;
     let droneBank = 0;
@@ -1380,15 +1389,20 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         pressedKeys.clear();
         isDraggingLook = false;
         currentSpeedKmh = 0;
-        _orbitLookDir.set(0, 0, -1).applyEuler(camera.rotation);
-        const lookDist = 22;
-        controls.target.set(
-          camera.position.x + _orbitLookDir.x * lookDist,
-          Math.max(1.5, camera.position.y + _orbitLookDir.y * lookDist),
-          camera.position.z + _orbitLookDir.z * lookDist
-        );
-        controls.enabled = true;
-        controls.update();
+        if (tourModeRef.current === 'none') {
+          _orbitLookDir.set(0, 0, -1).applyEuler(camera.rotation);
+          const lookDist = 22;
+          controls.target.set(
+            camera.position.x + _orbitLookDir.x * lookDist,
+            Math.max(1.5, camera.position.y + _orbitLookDir.y * lookDist),
+            camera.position.z + _orbitLookDir.z * lookDist
+          );
+          controls.enabled = true;
+          controls.minDistance = 12;
+          controls.update();
+        } else {
+          controls.enabled = false;
+        }
       }
       const isWalkNow = mode === 'walk';
       const [rawCsx, rawCsz] = worldToSite(camera.position.x, camera.position.z);
@@ -2087,10 +2101,17 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         playerSiteZ = finalSz;
 
         const [wx, wz] = siteToWorld(finalSx, finalSz);
-        const bob =
-          isMoving && walkHeightOffset <= 0.02 && !ridingElev?.moving
-            ? Math.sin(elapsed * 9.5) * 0.045
-            : 0;
+        const wantWalkBob = isMoving && walkHeightOffset <= 0.02 && !ridingElev?.moving;
+        if (wantWalkBob) {
+          walkBobPhase += dt * (isSprinting ? 13.0 : 8.6);
+        }
+        walkBobAmp = THREE.MathUtils.damp(
+          walkBobAmp,
+          wantWalkBob ? (isSprinting ? 0.044 : 0.026) : 0,
+          10.0,
+          dt
+        );
+        const bob = Math.sin(walkBobPhase) * walkBobAmp;
 
         const isThirdPerson = walkPerspectiveRef.current === 'third';
         campusArtifacts.playerAvatar.group.visible = isThirdPerson;
@@ -2323,9 +2344,15 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           if (localU >= 0.05) triggerStorySfxOnce('s7_drone', () => campusAudio.playStoryDroneLaunch());
         }
 
+        const isFirstPersonTrailerShot =
+          sceneSpec.storyKind === 'sprint_late' ||
+          sceneSpec.storyKind === 'dean_encounter' ||
+          sceneSpec.storyKind === 'elevator_breakdown';
+
         // Camera & Hero Walk / Elevator Choreography
         if (sceneSpec.studentWalkPath && sceneSpec.studentWalkPath.length >= 2) {
-          avatar.group.visible = true;
+          // Scene 1 (1P POV): Hide hero model and attach camera at eye level (sy + 1.68) with sprint step-bob
+          avatar.group.visible = false;
           const pts = sceneSpec.studentWalkPath;
           const segCount = pts.length - 1;
           const scaled = ease(localU) * segCount;
@@ -2351,10 +2378,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           }
           avatar.group.position.set(sx, sy, sz);
           avatar.group.rotation.y = playerFacingYaw;
-          updatePlayerStudentActor(avatar, dt, 6.2, true, false);
           trailerWalkActorPos = [sx, sy, sz];
 
-          // GTA 3rd-Person Chase Camera closely trailing the sprinting late student
+          // First-person camera directly at running student's eyes looking forward through Rectorate open doors
           const [pWx, pWz] = siteToWorld(sx, sz);
           const [fWx, fWz] = siteToWorld(
             sx + Math.sin(playerFacingYaw),
@@ -2365,17 +2391,16 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           const fwLen = Math.max(0.001, Math.hypot(fwDx, fwDz));
           const ux = fwDx / fwLen;
           const uz = fwDz / fwLen;
-          const rx = -uz;
-          const rz = ux;
-          const chaseArm = THREE.MathUtils.lerp(3.4, 2.5, ease(localU));
-          _tourPos.set(
-            pWx - ux * chaseArm + rx * 0.52,
-            sy + 1.82,
-            pWz - uz * chaseArm + rz * 0.52
+          const stepBob = Math.sin(elapsed * 11) * 0.04;
+          _tourPos.set(pWx, sy + 1.68 + stepBob, pWz);
+          _tourLook.set(
+            pWx + ux * 6.0,
+            sy + 1.56 + stepBob * 0.5,
+            pWz + uz * 6.0
           );
-          _tourLook.set(pWx + ux * 4.5, sy + 1.38, pWz + uz * 4.5);
         } else if (sceneSpec.elevatorRide && rectElev) {
-          // Scene 3: Dramatic Rectorate Elevator Ride + Mid-Shaft Breakdown + 4F Escape
+          // Scene 3 (1P POV): Rectorate Elevator Ride + Mid-Shaft Breakdown + 4F Corridor Dash
+          avatar.group.visible = false;
           if (trailerElevStartIdx !== trailerSceneIdx) {
             trailerElevStartIdx = trailerSceneIdx;
             rectElev.currentFloor = sceneSpec.elevatorRide.fromFloor;
@@ -2433,33 +2458,44 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           }
 
           if (localU < 0.84) {
-            // Camera strictly INSIDE elevator cabin framing hero, West button panel & digital floor display
-            const shakeX = inBreakdown ? Math.sin(elapsed * 37) * 0.018 : 0;
-            const shakeY = inBreakdown ? Math.cos(elapsed * 45) * 0.015 : 0;
+            // 1P camera strictly INSIDE cabin (eye level cabinY + 1.68) looking at West button panel, floor display & sparks, then panning to 4F doors
+            const shakeX = inBreakdown ? Math.sin(elapsed * 37) * 0.022 : 0;
+            const shakeY = inBreakdown ? Math.cos(elapsed * 45) * 0.018 : 0;
             const [ewx, ewz] = siteToWorld(
-              rectElev.siteX + 0.62 + shakeX,
-              rectElev.cabinCenterZ - 0.56
+              rectElev.siteX + 0.36 + shakeX,
+              rectElev.cabinCenterZ - 0.36
             );
-            const [twx, twz] = siteToWorld(
-              rectElev.siteX - 0.28,
-              rectElev.cabinCenterZ + 0.28
+            const [panelWx, panelWz] = siteToWorld(
+              rectElev.siteX - 0.86,
+              rectElev.cabinCenterZ + 0.55
             );
-            _tourPos.set(ewx, rectElev.cabinY + 1.48 + shakeY, ewz);
-            _tourLook.set(twx, rectElev.cabinY + 1.32, twz);
+            const [doorWx, doorWz] = siteToWorld(
+              rectElev.siteX,
+              rectElev.cabinCenterZ + 0.95
+            );
+            const lookDoorP = localU >= 0.72 ? ease((localU - 0.72) / 0.12) : 0;
+            _tourPos.set(ewx, rectElev.cabinY + 1.68 + shakeY, ewz);
+            _tourLook.set(
+              THREE.MathUtils.lerp(panelWx, doorWx, lookDoorP),
+              rectElev.cabinY + THREE.MathUtils.lerp(1.48, 1.58, lookDoorP),
+              THREE.MathUtils.lerp(panelWz, doorWz, lookDoorP)
+            );
           } else {
+            // 4F doors open — 1P dash straight out into open 4F corridor toward Lab 402
             const outP = ease((localU - 0.84) / 0.16);
-            const [c0x, c0z] = siteToWorld(rectElev.siteX + 0.35, rectElev.cabinCenterZ - 0.35);
-            const [c1x, c1z] = siteToWorld(-68.5, 16.0);
-            const [t0x, t0z] = siteToWorld(-69.2, 13.8);
-            const [t1x, t1z] = siteToWorld(-73.6, 18.8);
+            const stepBob = Math.sin(elapsed * 11) * 0.04;
+            const [c0x, c0z] = siteToWorld(rectElev.siteX + 0.25, rectElev.cabinCenterZ + 0.15);
+            const [c1x, c1z] = siteToWorld(-68.7, 19.6);
+            const [t0x, t0z] = siteToWorld(-68.7, 16.5);
+            const [t1x, t1z] = siteToWorld(-76.5, 20.3);
             _tourPos.set(
               THREE.MathUtils.lerp(c0x, c1x, outP),
-              THREE.MathUtils.lerp(toY + 1.48, toY + 1.65, outP),
+              toY + 1.68 + stepBob,
               THREE.MathUtils.lerp(c0z, c1z, outP)
             );
             _tourLook.set(
               THREE.MathUtils.lerp(t0x, t1x, outP),
-              toY + 1.25,
+              toY + 1.54 + stepBob * 0.5,
               THREE.MathUtils.lerp(t0z, t1z, outP)
             );
           }
@@ -2513,6 +2549,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           );
         }
 
+        if (sceneSpec.storyKind === 'dean_encounter') {
+          // Subtle 1P breathing idle motion while facing Dean & Vice-Dean
+          _tourPos.y += Math.sin(elapsed * 2.2) * 0.015;
+        }
+
         // Update 3D Story Cast Actors & Props for the active scene
         campusArtifacts.storyCast.updateScene({
           kind: sceneSpec.storyKind,
@@ -2523,30 +2564,35 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           rectElevator: rectElev,
         });
 
-        // Raycast camera wall-clipping pull-in & occlusion fading for indoor close-up shots
-        const isIndoorStoryShot =
-          (sceneSpec.storyKind === 'sprint_late' && localU >= 0.45) ||
-          sceneSpec.storyKind === 'dean_encounter' ||
+        // Guarantee hero avatar remains invisible during 1P shots so head/back never block 9:16 frame
+        if (isFirstPersonTrailerShot) {
+          avatar.group.visible = false;
+        }
+
+        // Raycast camera wall-clipping pull-in & occlusion fading ONLY for 3rd-person indoor close-up shots
+        const isIndoorThirdPersonShot =
           sceneSpec.storyKind === 'pc_battle_4f' ||
           (sceneSpec.storyKind === 'tech_drone_and_goal' && !inSecondBeat) ||
           (sceneSpec.storyKind === 'award_ceremony_6f' && !inSecondBeat);
 
-        if (isIndoorStoryShot) {
+        if (isIndoorThirdPersonShot) {
           applyCameraWallOcclusion(_tourLook, _tourPos, true);
         }
 
-        // Crisp GTA cut snap on scene/beat entry, silky damping within shot
-        if (isCutFrame || trailerSceneLocalElapsed < 0.06 || (sceneSpec.elevatorRide && localU < 0.84)) {
+        // Disable OrbitControls during trailer so minDistance=12 never shoves indoor cameras outside walls
+        controls.enabled = false;
+        if (isCutFrame || trailerSceneLocalElapsed < 0.06 || isFirstPersonTrailerShot) {
           camera.position.copy(_tourPos);
           controls.target.copy(_tourLook);
         } else {
           camera.position.lerp(_tourPos, 1 - Math.exp(-9.5 * dt));
           controls.target.lerp(_tourLook, 1 - Math.exp(-10.5 * dt));
-          if (isIndoorStoryShot) {
+          if (isIndoorThirdPersonShot) {
             applyCameraWallOcclusion(_tourLook, camera.position, false);
           }
         }
-        controls.update();
+        camera.up.set(0, 1, 0);
+        camera.lookAt(controls.target);
 
         // Keep HTML fade curtain completely transparent so recorded/viewed 3D frame stays 100% clean
         if (trailerFadeDomRef.current?.current) {
@@ -2588,8 +2634,30 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         controls.target.y = THREE.MathUtils.damp(controls.target.y, _tourLook.y, 3.8, dt);
         controls.target.z = THREE.MathUtils.damp(controls.target.z, _tourLook.z, 3.8, dt);
 
+        controls.enabled = false;
+        camera.up.set(0, 1, 0);
+        camera.lookAt(controls.target);
+      } else if (introFlyoverRef.current && !flyStateRef.current.active) {
+        // Gentle scenic flyover sweeping past Rectorate main facade, dome & entrance arch during intro screen
+        const sweepAngle = elapsed * 0.14;
+        const arcSx = -78 + Math.sin(sweepAngle) * 38;
+        const arcSy = 21.5 + Math.cos(sweepAngle * 0.7) * 3.5;
+        const arcSz = 82 + Math.cos(sweepAngle) * 14;
+        const arcPos = siteVecToWorld(arcSx, arcSy, arcSz);
+        const arcLook = siteVecToWorld(-84, 10.5, 28);
+        _tourPos.set(arcPos[0], arcPos[1], arcPos[2]);
+        _tourLook.set(arcLook[0], arcLook[1], arcLook[2]);
+        camera.position.x = THREE.MathUtils.damp(camera.position.x, _tourPos.x, 3.2, dt);
+        camera.position.y = THREE.MathUtils.damp(camera.position.y, _tourPos.y, 3.2, dt);
+        camera.position.z = THREE.MathUtils.damp(camera.position.z, _tourPos.z, 3.2, dt);
+        controls.target.x = THREE.MathUtils.damp(controls.target.x, _tourLook.x, 3.5, dt);
+        controls.target.y = THREE.MathUtils.damp(controls.target.y, _tourLook.y, 3.5, dt);
+        controls.target.z = THREE.MathUtils.damp(controls.target.z, _tourLook.z, 3.5, dt);
+        controls.enabled = true;
         controls.update();
       } else {
+        controls.enabled = true;
+        controls.minDistance = 12;
         if (flyStateRef.current.active) {
           _targetPos.set(...flyStateRef.current.position);
           _targetLook.set(...flyStateRef.current.target);
@@ -2642,7 +2710,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         controls.update();
       }
 
-      // Dynamic wide FOV (62 deg) for indoor close-up trailer scenes & indoor 3P walk
+      // Dynamic wide FOV for indoor close-up trailer scenes & 1P/3P walk
       let desiredFov = 48;
       if (trailerSceneActive) {
         const scFov = CINEMA_TRAILER_SCENES[trailerSceneIdx];
@@ -2655,9 +2723,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           (scFov.storyKind === 'tech_drone_and_goal' && !inBeat2Fov) ||
           (scFov.storyKind === 'award_ceremony_6f' && !inBeat2Fov);
         desiredFov = useWideIndoorFov ? 62 : 48;
-      } else if (navModeRef.current === 'walk' && walkPerspectiveRef.current === 'third') {
+      } else if (navModeRef.current === 'walk') {
         const insideWalkNow = detectInsideBuildingAndFloor(playerSiteX, playerSiteZ, walkFeetY);
-        desiredFov = insideWalkNow ? 58 : 48;
+        desiredFov = insideWalkNow ? 60 : walkPerspectiveRef.current === 'first' ? 56 : 48;
       }
       if (Math.abs(camera.fov - desiredFov) > 0.05) {
         camera.fov = THREE.MathUtils.damp(camera.fov, desiredFov, 7.5, dt);
@@ -3153,8 +3221,12 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       const [refWPosX, refWPosZ] = isWalkModeTelemetry
         ? siteToWorld(playerSiteX, playerSiteZ)
         : [
-            navModeRef.current === 'orbit' ? controls.target.x : camera.position.x,
-            navModeRef.current === 'orbit' ? controls.target.z : camera.position.z,
+            navModeRef.current === 'orbit' && !trailerSceneActive
+              ? controls.target.x
+              : camera.position.x,
+            navModeRef.current === 'orbit' && !trailerSceneActive
+              ? controls.target.z
+              : camera.position.z,
           ];
       const refWorldX = refWPosX;
       const refWorldZ = refWPosZ;
@@ -3185,6 +3257,9 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           inspectFloor = inBeat2
             ? (trScene.secondaryInspectFloor ?? trScene.inspectFloor ?? null)
             : (trScene.inspectFloor ?? null);
+          if (trScene.storyKind === 'elevator_breakdown' && trailerLocalU < 0.45) {
+            inspectFloor = trailerLocalU < 0.28 ? 1 : 2;
+          }
           keepFullExterior =
             inBeat2 && trScene.secondaryKeepFullExterior !== undefined
               ? Boolean(trScene.secondaryKeepFullExterior)
@@ -3362,7 +3437,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         }`}
       />
 
-      {/* Walk Mode HUD Bar (3rd-Person GTA Default + 1P Toggle) */}
+      {/* Walk Mode HUD Bar (1P First-Person Default + 1P/3P Toggle) */}
       {navigationMode === 'walk' && !photoMode && tourMode !== 'trailer' && (
         <div className="pointer-events-none fixed top-16 left-1/2 -translate-x-1/2 z-20 max-w-[94vw]">
           <div className="pointer-events-auto flex items-center gap-2 sm:gap-2.5 rounded-lg border border-amber-400/35 bg-[rgba(15,23,42,0.92)] px-3 py-1.5 text-xs text-slate-200 shadow-xl">
@@ -3380,9 +3455,19 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
               <button
                 type="button"
                 onClick={() => onToggleWalkPerspective()}
-                className="rounded px-2 py-0.5 text-[11px] font-semibold bg-sky-500/20 border border-sky-400/40 text-sky-200 hover:bg-sky-500/35 transition-colors whitespace-nowrap cursor-pointer"
+                title={
+                  lang === 'ru'
+                    ? 'Переключить вид 1P / 3P (клавиша C)'
+                    : lang === 'en'
+                      ? 'Switch 1P / 3P view (Key C)'
+                      : 'Тағйири намуди 1P / 3P (тугмаи C)'
+                }
+                className="rounded px-2 py-0.5 text-[11px] font-semibold bg-sky-500/20 border border-sky-400/40 text-sky-200 hover:bg-sky-500/35 transition-colors whitespace-nowrap cursor-pointer inline-flex items-center gap-1"
               >
-                {walkPerspective === 'third' ? '3P GTA' : '1P'}
+                <span>1P / 3P</span>
+                <span className="text-amber-300 font-bold">
+                  · {walkPerspective === 'first' ? '1P' : '3P'}
+                </span>
               </button>
             )}
             <button
@@ -3434,7 +3519,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
 
       {contextLost && (
         <div className="absolute inset-0 z-30 flex items-center justify-center bg-slate-950/90 text-slate-200 text-sm">
-          WebGL rendering context paused. Restoring 3D viewport...
+          {lang === 'ru'
+            ? 'Контекст WebGL приостановлен. Восстанавливаем 3D-сцену...'
+            : lang === 'en'
+              ? 'WebGL rendering context paused. Restoring 3D viewport...'
+              : 'Контексти WebGL боздошта шуд. Саҳна барқарор мешавад...'}
         </div>
       )}
     </div>

@@ -203,10 +203,10 @@ export const VirtualTouchControls: React.FC<VirtualTouchControlsProps> = ({
                 }}
                 style={{ touchAction: 'none' }}
                 className="min-w-[44px] min-h-[44px] px-2.5 rounded-xl border border-sky-400/45 bg-[rgba(11,18,34,0.88)] active:bg-sky-500 active:text-slate-950 text-sky-200 text-[11px] font-bold flex items-center justify-center gap-1 shadow-lg cursor-pointer whitespace-nowrap"
-                aria-label={isRu ? 'Вид 3P/1P' : 'Toggle 3P/1P'}
+                aria-label={isRu ? 'Вид 1P / 3P' : 'Toggle 1P / 3P'}
               >
                 <Eye className="w-3.5 h-3.5 shrink-0" />
-                <span>{walkPerspective === 'third' ? '3P' : '1P'}</span>
+                <span>{walkPerspective === 'first' ? '1P / 3P · 1P' : '1P / 3P · 3P'}</span>
               </button>
             )}
 

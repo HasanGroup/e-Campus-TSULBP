@@ -53,6 +53,11 @@ export const ControlsHelpPopover: React.FC<ControlsHelpPopoverProps> = ({
       tj: 'Сайругашт · Space ҷаҳиш',
     },
     {
+      keys: 'C',
+      ru: 'Переключить вид (1P / 3P)',
+      tj: 'Тағйири намуд (1P / 3P)',
+    },
+    {
       keys: 'V',
       ru: 'Полёт FPV-дрона · Space/C высота',
       tj: 'Парвози дрон · Space/C баландӣ',

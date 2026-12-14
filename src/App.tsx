@@ -155,7 +155,7 @@ export default function App() {
   const [scheduleMode, setScheduleMode] = useState<CampusScheduleMode>('auto');
   const [navigationMode, setNavigationMode] = useState<NavigationMode>('orbit');
   const [walkPerspective, setWalkPerspective] =
-    useState<WalkPerspective>('third');
+    useState<WalkPerspective>('first');
   const [tourMode, setTourMode] = useState<ActiveTourMode>('none');
   const autoTourActive = tourMode === 'standard' || tourMode === 'vip';
   const [tourStopIndex, setTourStopIndex] = useState(0);
@@ -567,7 +567,7 @@ export default function App() {
     setCutawayEnabled(false);
     setSelectedFloor('all');
     setTourMode('none');
-    setWalkPerspective('third');
+    setWalkPerspective('first');
     setNavigationMode('walk');
     setWalkTeleportTarget({
       siteX: -54,
@@ -621,6 +621,7 @@ export default function App() {
   const handleSelectStudentMode = useCallback(() => {
     setShowWelcome(false);
     setTourMode('none');
+    setWalkPerspective('first');
     setNavigationMode('walk');
   }, []);
 
@@ -934,6 +935,7 @@ export default function App() {
         navigationMode={navigationMode}
         walkPerspective={walkPerspective}
         autoTourActive={autoTourActive}
+        introFlyover={showWelcome}
         tourMode={tourMode}
         storiesAspectMode={storiesAspectMode}
         trailerNonce={trailerNonce}
@@ -1174,7 +1176,7 @@ export default function App() {
               aria-label={isRu ? 'Язык интерфейса' : 'Забони интерфейс'}
               className="flex items-center bg-slate-950/80 p-0.5 rounded-md border border-white/15 shrink-0"
             >
-              {(['tj', 'ru', 'en'] as const).map((code) => (
+              {(['ru', 'tj', 'en'] as const).map((code) => (
                 <button
                   key={code}
                   type="button"
@@ -1733,7 +1735,11 @@ export default function App() {
           }
           onOpenLegal={() => openLegalTab('copyright', 'suggestion')}
           onReportBug={() => openLegalTab('feedback', 'bug')}
-          onClose={() => setShowWelcome(false)}
+          onClose={() => {
+            setShowWelcome(false);
+            setTourMode('none');
+            setNavigationMode('orbit');
+          }}
         />
       )}
 
