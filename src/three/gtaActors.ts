@@ -9,6 +9,7 @@ export interface PlayerStudentActor {
   rightArm: THREE.Group;
   rightForearm: THREE.Group;
   phoneScreenMat: THREE.MeshStandardMaterial;
+  setDetectiveMode: (enabled: boolean) => void;
   facingYaw: number;
   walkPhase: number;
   phoneHoldRatio: number;
@@ -153,6 +154,16 @@ export function buildPlayerStudentActor(
   neck.position.set(0, 0.59, 0.01);
   torsoGroup.add(neck);
 
+  // Detective hoodie folded hood collar (hidden during regular student attire)
+  const hoodCollar = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.32, 0.14, 0.22)),
+    jacketMat
+  );
+  hoodCollar.position.set(0, 0.56, -0.08);
+  hoodCollar.rotation.x = -0.25;
+  hoodCollar.visible = false;
+  torsoGroup.add(hoodCollar);
+
   const head = new THREE.Mesh(
     trackGeo(new THREE.SphereGeometry(0.142, 12, 12)),
     skinMat
@@ -250,6 +261,14 @@ export function buildPlayerStudentActor(
 
   campusSiteGroup.add(group);
 
+  const setDetectiveMode = (enabled: boolean) => {
+    jacketMat.color.setHex(enabled ? 0x0b0f19 : 0x162238);
+    shirtFront.visible = !enabled;
+    tie.visible = !enabled;
+    hoodCollar.visible = enabled;
+    packMat.color.setHex(enabled ? 0x0f172a : 0x334155);
+  };
+
   return {
     group,
     torsoGroup,
@@ -259,6 +278,7 @@ export function buildPlayerStudentActor(
     rightArm,
     rightForearm,
     phoneScreenMat,
+    setDetectiveMode,
     facingYaw: 0,
     walkPhase: 0,
     phoneHoldRatio: 1,
@@ -273,7 +293,8 @@ export function updatePlayerStudentActor(
   dt: number,
   speedMs: number,
   isSprinting: boolean,
-  isAirborne: boolean
+  isAirborne: boolean,
+  keepPhoneAlert = false
 ): void {
   const moving = speedMs > 0.35 && !isAirborne;
   if (moving) {
@@ -284,11 +305,19 @@ export function updatePlayerStudentActor(
     actor.leftLeg.rotation.x = swing;
     actor.rightLeg.rotation.x = -swing;
     actor.leftArm.rotation.x = -swing * 0.78;
-    actor.rightArm.rotation.x = swing * 0.72;
-    actor.rightForearm.rotation.x = isSprinting ? -0.45 : -0.18;
+    if (keepPhoneAlert) {
+      actor.rightArm.rotation.x = -0.58;
+      actor.rightForearm.rotation.x = -0.95;
+      actor.rightArm.rotation.z = -0.14;
+      actor.phoneHoldRatio = 1;
+    } else {
+      actor.rightArm.rotation.x = swing * 0.72;
+      actor.rightForearm.rotation.x = isSprinting ? -0.45 : -0.18;
+      actor.rightArm.rotation.z = 0;
+      actor.phoneHoldRatio = Math.max(0, actor.phoneHoldRatio - dt * 5.0);
+    }
     actor.torsoGroup.rotation.x = isSprinting ? 0.14 : 0.05;
     actor.torsoGroup.position.y = 0.82 + Math.abs(Math.sin(actor.walkPhase)) * 0.032;
-    actor.phoneHoldRatio = Math.max(0, actor.phoneHoldRatio - dt * 5.0);
   } else if (isAirborne) {
     actor.leftLeg.rotation.x = 0.25;
     actor.rightLeg.rotation.x = -0.22;

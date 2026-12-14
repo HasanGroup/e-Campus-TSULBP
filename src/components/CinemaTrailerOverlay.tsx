@@ -116,10 +116,10 @@ export const CinemaTrailerOverlay: React.FC<CinemaTrailerOverlayProps> = ({
                           ? `Recording Reels Story: ${exportState.progressPct}%`
                           : `Сабти ҳикояи Reels: ${exportState.progressPct}%`
                       : isRu
-                        ? 'Reels-история · Один день в ДДҲБСТ · 55с'
+                        ? 'Reels-детектив · Дело о пропавшем проекте · 55с'
                         : isEn
-                          ? 'Reels Story · One Day at TSULBP · 55s'
-                          : 'Ҳикояи Reels · Як рӯз дар ДДҲБСТ · 55с'}
+                          ? 'Reels Thriller · The Missing AI Project · 55s'
+                          : 'Reels-детективи ДДҲБСТ · 55с'}
                   </div>
                   <div className="text-[10.5px] text-slate-300 truncate">
                     {scene.sceneNum}/{CINEMA_TRAILER_SCENES.length} · {sceneLabel}
@@ -233,10 +233,10 @@ export const CinemaTrailerOverlay: React.FC<CinemaTrailerOverlayProps> = ({
 
                 <span className="text-[10px] text-slate-400 whitespace-nowrap">
                   {isRu
-                    ? 'Сюжет GTA · 7 сцен'
+                    ? 'Детектив GTA · 7 сцен'
                     : isEn
-                      ? 'GTA Story · 7 Scenes'
-                      : 'Сужети GTA · 7 саҳна'}
+                      ? 'GTA Thriller · 7 Scenes'
+                      : 'Детективи GTA · 7 саҳна'}
                 </span>
               </div>
             )}
@@ -308,7 +308,7 @@ export const CinemaTrailerOverlay: React.FC<CinemaTrailerOverlayProps> = ({
             {exportState.videoUrl && (
               <a
                 href={exportState.videoUrl}
-                download={`tsulbp-student-day-${
+                download={`tsulbp-detective-reels-${
                   exportState.withSubtitles ? 'reels' : 'clean'
                 }-${exportState.aspect === '9:16' ? '9x16' : '16x9'}.${exportState.fileExt}`}
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs whitespace-nowrap cursor-pointer"

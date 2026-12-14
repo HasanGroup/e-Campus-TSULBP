@@ -142,6 +142,9 @@ const _centerNdc = new THREE.Vector2(0, 0);
 const _wallRayDir = new THREE.Vector3();
 const _wallRaycaster = new THREE.Raycaster();
 const _walkPivotWorld = new THREE.Vector3();
+const _storyPivotWorld = new THREE.Vector3();
+const _storyDesWorld = new THREE.Vector3();
+const _storyMidWorld = new THREE.Vector3();
 
 const OVERVIEW_POS = siteVecToWorld(2, 138, 212);
 const OVERVIEW_TARGET = siteVecToWorld(2, 4, -8);
@@ -1297,7 +1300,11 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         controls.enabled = false;
         camera.up.set(0, 1, 0);
         camera.lookAt(controls.target);
-        campusArtifacts.playerAvatar.group.visible = false;
+        campusArtifacts.playerAvatar.setDetectiveMode(true);
+        campusArtifacts.playerAvatar.group.visible = true;
+        if (s0.studentWalkPath && s0.studentWalkPath.length > 0) {
+          campusArtifacts.playerAvatar.group.position.set(...s0.studentWalkPath[0]);
+        }
         campusArtifacts.setXrayMode(false);
         campusArtifacts.setFloorCutaway('all', false);
         campusArtifacts.storyCast.setActive(true);
@@ -1327,6 +1334,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           }
         }
       } else {
+        campusArtifacts.playerAvatar.setDetectiveMode(false);
         campusArtifacts.storyCast.setActive(false);
         campusArtifacts.setXrayMode(xrayRef.current);
         campusArtifacts.setFloorCutaway(selectedFloorRef.current, cutawayRef.current);
@@ -2318,6 +2326,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
         // Smooth cubic ease helper
         const ease = (u: number) => u * u * (3 - 2 * u);
         const avatar = campusArtifacts.playerAvatar;
+        avatar.setDetectiveMode(true);
         const rectElev = campusArtifacts.elevators.find(
           (el) => el.buildingId === 'rectorate'
         );
@@ -2333,26 +2342,20 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           campusAudio.triggerStoryFootstep(true);
         } else if (sceneSpec.storyKind === 'elevator_breakdown') {
           if (localU >= 0.04) triggerStorySfxOnce('s3_ding', () => campusAudio.playStoryElevatorDing());
-          if (localU >= 0.44) triggerStorySfxOnce('s3_sparks', () => campusAudio.playStoryElevatorAlertSparks());
-          if (localU >= 0.80) triggerStorySfxOnce('s3_done', () => campusAudio.playStoryElevatorDing());
+          if (localU >= 0.42) triggerStorySfxOnce('s3_sparks', () => campusAudio.playStoryElevatorAlertSparks());
+          if (localU >= 0.78) triggerStorySfxOnce('s3_done', () => campusAudio.playStoryElevatorDing());
         } else if (sceneSpec.storyKind === 'tech_drone_and_goal') {
           if (localU >= 0.14) triggerStorySfxOnce('s5_drone', () => campusAudio.playStoryDroneLaunch());
-          if (localU >= 0.67) triggerStorySfxOnce('s5_goal', () => campusAudio.playStoryGoalCheer());
+          if (localU >= 0.88) triggerStorySfxOnce('s5_goal', () => campusAudio.playStoryGoalCheer());
         } else if (sceneSpec.storyKind === 'award_ceremony_6f') {
-          if (localU >= 0.44) triggerStorySfxOnce('s6_award', () => campusAudio.playStoryAwardFanfare());
+          if (localU >= 0.42) triggerStorySfxOnce('s6_award', () => campusAudio.playStoryAwardFanfare());
         } else if (sceneSpec.storyKind === 'drone_fpv_finale') {
           if (localU >= 0.05) triggerStorySfxOnce('s7_drone', () => campusAudio.playStoryDroneLaunch());
         }
 
-        const isFirstPersonTrailerShot =
-          sceneSpec.storyKind === 'sprint_late' ||
-          sceneSpec.storyKind === 'dean_encounter' ||
-          sceneSpec.storyKind === 'elevator_breakdown';
-
-        // Camera & Hero Walk / Elevator Choreography
+        // 1) Drive Scene 1 walk path or Scene 3 elevator mechanics before storyCast choreography
         if (sceneSpec.studentWalkPath && sceneSpec.studentWalkPath.length >= 2) {
-          // Scene 1 (1P POV): Hide hero model and attach camera at eye level (sy + 1.68) with sprint step-bob
-          avatar.group.visible = false;
+          avatar.group.visible = true;
           const pts = sceneSpec.studentWalkPath;
           const segCount = pts.length - 1;
           const scaled = ease(localU) * segCount;
@@ -2378,29 +2381,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           }
           avatar.group.position.set(sx, sy, sz);
           avatar.group.rotation.y = playerFacingYaw;
+          updatePlayerStudentActor(avatar, dt, 6.4, true, false, localU < 0.72);
           trailerWalkActorPos = [sx, sy, sz];
-
-          // First-person camera directly at running student's eyes looking forward through Rectorate open doors
-          const [pWx, pWz] = siteToWorld(sx, sz);
-          const [fWx, fWz] = siteToWorld(
-            sx + Math.sin(playerFacingYaw),
-            sz + Math.cos(playerFacingYaw)
-          );
-          const fwDx = fWx - pWx;
-          const fwDz = fWz - pWz;
-          const fwLen = Math.max(0.001, Math.hypot(fwDx, fwDz));
-          const ux = fwDx / fwLen;
-          const uz = fwDz / fwLen;
-          const stepBob = Math.sin(elapsed * 11) * 0.04;
-          _tourPos.set(pWx, sy + 1.68 + stepBob, pWz);
-          _tourLook.set(
-            pWx + ux * 6.0,
-            sy + 1.56 + stepBob * 0.5,
-            pWz + uz * 6.0
-          );
         } else if (sceneSpec.elevatorRide && rectElev) {
-          // Scene 3 (1P POV): Rectorate Elevator Ride + Mid-Shaft Breakdown + 4F Corridor Dash
-          avatar.group.visible = false;
+          avatar.group.visible = true;
           if (trailerElevStartIdx !== trailerSceneIdx) {
             trailerElevStartIdx = trailerSceneIdx;
             rectElev.currentFloor = sceneSpec.elevatorRide.fromFloor;
@@ -2414,15 +2398,15 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           const fromY = rectElev.floorHeights[0]; // 1F = 0.9
           const stallY = 6.2; // Between 2F & 3F
           const toY = rectElev.floorHeights[3]; // 4F = 11.25
-          const inBreakdown = localU >= 0.44 && localU < 0.72;
+          const inBreakdown = localU >= 0.42 && localU < 0.72;
 
           if (localU < 0.16) {
             rectElev.cabinY = fromY;
-          } else if (localU < 0.44) {
-            const p = ease((localU - 0.16) / 0.28);
+          } else if (localU < 0.42) {
+            const p = ease((localU - 0.16) / 0.26);
             rectElev.cabinY = THREE.MathUtils.lerp(fromY, stallY, p);
           } else if (inBreakdown) {
-            rectElev.cabinY = stallY + Math.sin(elapsed * 42) * 0.038;
+            rectElev.cabinY = stallY + Math.sin(elapsed * 42) * 0.036;
           } else if (localU < 0.84) {
             const p = ease((localU - 0.72) / 0.12);
             rectElev.cabinY = THREE.MathUtils.lerp(stallY, toY, p);
@@ -2431,11 +2415,10 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           }
 
           rectElev.cabinGroup.position.y = rectElev.cabinY;
-          rectElev.moving = (localU >= 0.16 && localU < 0.44) || (localU >= 0.72 && localU < 0.84);
+          rectElev.moving = (localU >= 0.16 && localU < 0.42) || (localU >= 0.72 && localU < 0.84);
 
-          // Animate 1F close & 4F open doors
           if (rectElev.doors[0]) {
-            const d0Ratio = localU < 0.15 ? 1 - localU / 0.15 : 0;
+            const d0Ratio = localU < 0.14 ? 1 - localU / 0.14 : 0;
             rectElev.doors[0].openRatio = THREE.MathUtils.clamp(d0Ratio, 0, 1);
             rectElev.doors[0].leftLeaf.position.x =
               rectElev.doors[0].closedLeftX - rectElev.doors[0].openRatio * 0.78;
@@ -2446,7 +2429,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
             );
           }
           if (rectElev.doors[3]) {
-            const d3Ratio = localU >= 0.80 ? THREE.MathUtils.clamp((localU - 0.80) / 0.1, 0, 1) : 0;
+            const d3Ratio = localU >= 0.79 ? THREE.MathUtils.clamp((localU - 0.79) / 0.09, 0, 1) : 0;
             rectElev.doors[3].openRatio = d3Ratio;
             rectElev.doors[3].leftLeaf.position.x =
               rectElev.doors[3].closedLeftX - d3Ratio * 0.78;
@@ -2456,70 +2439,254 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
               inBreakdown ? 0xef4444 : localU >= 0.84 ? 0x10b981 : 0xf59e0b
             );
           }
+        }
 
+        // 2) Update 3D Story Cast & Hero position/pose BEFORE computing dynamic 3P camera
+        campusArtifacts.storyCast.updateScene({
+          kind: sceneSpec.storyKind,
+          localU,
+          dt,
+          elapsed,
+          heroAvatar: avatar,
+          rectElevator: rectElev,
+        });
+        avatar.group.visible = true;
+
+        // Helper: 3rd-Person Over-the-Shoulder Smart Camera Rig bound dynamically to avatar.group.position
+        const applyDetectiveOverShoulderCam = (
+          hx: number,
+          hy: number,
+          hz: number,
+          yaw: number,
+          arm: number,
+          rightOffset: number,
+          height: number,
+          lookDist: number,
+          lookYOffset: number,
+          useSpring: boolean
+        ) => {
+          const [hWx, hWz] = siteToWorld(hx, hz);
+          const [fWx, fWz] = siteToWorld(hx + Math.sin(yaw), hz + Math.cos(yaw));
+          const fwDx = fWx - hWx;
+          const fwDz = fWz - hWz;
+          const fwLen = Math.max(0.001, Math.hypot(fwDx, fwDz));
+          const ux = fwDx / fwLen;
+          const uz = fwDz / fwLen;
+          // Right shoulder axis = forward x up = (-uz, 0, ux)
+          const rx = -uz;
+          const rz = ux;
+
+          _storyPivotWorld.set(
+            hWx + rx * rightOffset,
+            hy + height,
+            hWz + rz * rightOffset
+          );
+          _storyDesWorld.set(
+            _storyPivotWorld.x - ux * arm,
+            hy + height + 0.14,
+            _storyPivotWorld.z - uz * arm
+          );
+
+          let safeFrac = 1;
+          if (useSpring) {
+            const [pivSx, pivSz] = worldToSite(_storyPivotWorld.x, _storyPivotWorld.z);
+            const [desSx, desSz] = worldToSite(_storyDesWorld.x, _storyDesWorld.z);
+            const springFrac = resolveCameraSpringArm(
+              campusArtifacts.spatial,
+              pivSx,
+              _storyPivotWorld.y,
+              pivSz,
+              desSx,
+              _storyDesWorld.y,
+              desSz
+            );
+            const minFrac = Math.min(1, 0.95 / Math.max(0.95, arm));
+            safeFrac = Math.max(minFrac, springFrac);
+          }
+
+          _tourPos.lerpVectors(_storyPivotWorld, _storyDesWorld, safeFrac);
+          _tourLook.set(
+            _storyPivotWorld.x + ux * lookDist,
+            hy + lookYOffset,
+            _storyPivotWorld.z + uz * lookDist
+          );
+        };
+
+        let isIndoorOcclusionShot = false;
+        let snapImmediate = isCutFrame || trailerSceneLocalElapsed < 0.06;
+
+        if (sceneSpec.storyKind === 'sprint_late') {
+          applyDetectiveOverShoulderCam(
+            avatar.group.position.x,
+            avatar.group.position.y,
+            avatar.group.position.z,
+            avatar.group.rotation.y,
+            1.55,
+            0.45,
+            1.58,
+            5.5,
+            1.44,
+            localU >= 0.42
+          );
+          isIndoorOcclusionShot = localU >= 0.42;
+        } else if (sceneSpec.storyKind === 'dean_encounter') {
+          // Scene 2: Diagonal Over-the-Shoulder "Figure-8" strictly inside 1F open lobby
+          const hx = avatar.group.position.x;
+          const hy = avatar.group.position.y;
+          const hz = avatar.group.position.z;
+          const [hWx, hWz] = siteToWorld(hx, hz);
+          const hasFocus = campusArtifacts.storyCast.getScene2FocusWorld(_storyMidWorld, localU);
+          if (hasFocus) {
+            const dx = hWx - _storyMidWorld.x;
+            const dz = hWz - _storyMidWorld.z;
+            const dLen = Math.max(0.001, Math.hypot(dx, dz));
+            const bx = dx / dLen;
+            const bz = dz / dLen;
+            // Right-shoulder offset relative to facing toward Dean/Vice-Dean (-bx, -bz): right = (bz, -bx)
+            const rx = bz;
+            const rz = -bx;
+            _storyPivotWorld.set(hWx + rx * 0.46, hy + 1.56, hWz + rz * 0.46);
+            _storyDesWorld.set(
+              _storyPivotWorld.x + bx * 1.42,
+              hy + 1.62 + Math.sin(elapsed * 2.1) * 0.015,
+              _storyPivotWorld.z + bz * 1.42
+            );
+            const [pivSx, pivSz] = worldToSite(_storyPivotWorld.x, _storyPivotWorld.z);
+            const [desSx, desSz] = worldToSite(_storyDesWorld.x, _storyDesWorld.z);
+            const spFrac = resolveCameraSpringArm(
+              campusArtifacts.spatial,
+              pivSx,
+              _storyPivotWorld.y,
+              pivSz,
+              desSx,
+              _storyDesWorld.y,
+              desSz
+            );
+            _tourPos.lerpVectors(_storyPivotWorld, _storyDesWorld, Math.max(0.68, spFrac));
+            _tourLook.copy(_storyMidWorld);
+          } else {
+            applyDetectiveOverShoulderCam(hx, hy, hz, avatar.group.rotation.y, 1.55, 0.45, 1.58, 3.0, 1.48, true);
+          }
+          isIndoorOcclusionShot = true;
+        } else if (sceneSpec.storyKind === 'elevator_breakdown' && rectElev) {
           if (localU < 0.84) {
-            // 1P camera strictly INSIDE cabin (eye level cabinY + 1.68) looking at West button panel, floor display & sparks, then panning to 4F doors
-            const shakeX = inBreakdown ? Math.sin(elapsed * 37) * 0.022 : 0;
-            const shakeY = inBreakdown ? Math.cos(elapsed * 45) * 0.018 : 0;
+            const inBreakdown = localU >= 0.42 && localU < 0.72;
+            const shakeX = inBreakdown ? Math.sin(elapsed * 37) * 0.018 : 0;
+            const shakeY = inBreakdown ? Math.cos(elapsed * 45) * 0.016 : 0;
             const [ewx, ewz] = siteToWorld(
-              rectElev.siteX + 0.36 + shakeX,
-              rectElev.cabinCenterZ - 0.36
+              rectElev.siteX + 0.68 + shakeX,
+              rectElev.cabinCenterZ - 0.56
             );
             const [panelWx, panelWz] = siteToWorld(
-              rectElev.siteX - 0.86,
-              rectElev.cabinCenterZ + 0.55
+              rectElev.siteX - 0.72,
+              rectElev.cabinCenterZ + 0.42
             );
             const [doorWx, doorWz] = siteToWorld(
               rectElev.siteX,
               rectElev.cabinCenterZ + 0.95
             );
             const lookDoorP = localU >= 0.72 ? ease((localU - 0.72) / 0.12) : 0;
-            _tourPos.set(ewx, rectElev.cabinY + 1.68 + shakeY, ewz);
+            _tourPos.set(ewx, rectElev.cabinY + 1.56 + shakeY, ewz);
             _tourLook.set(
               THREE.MathUtils.lerp(panelWx, doorWx, lookDoorP),
-              rectElev.cabinY + THREE.MathUtils.lerp(1.48, 1.58, lookDoorP),
+              rectElev.cabinY + THREE.MathUtils.lerp(1.42, 1.56, lookDoorP),
               THREE.MathUtils.lerp(panelWz, doorWz, lookDoorP)
             );
+            _storyPivotWorld.copy(_tourLook);
+            snapImmediate = true;
           } else {
-            // 4F doors open — 1P dash straight out into open 4F corridor toward Lab 402
-            const outP = ease((localU - 0.84) / 0.16);
-            const stepBob = Math.sin(elapsed * 11) * 0.04;
-            const [c0x, c0z] = siteToWorld(rectElev.siteX + 0.25, rectElev.cabinCenterZ + 0.15);
-            const [c1x, c1z] = siteToWorld(-68.7, 19.6);
-            const [t0x, t0z] = siteToWorld(-68.7, 16.5);
-            const [t1x, t1z] = siteToWorld(-76.5, 20.3);
+            applyDetectiveOverShoulderCam(
+              avatar.group.position.x,
+              avatar.group.position.y,
+              avatar.group.position.z,
+              avatar.group.rotation.y,
+              1.55,
+              0.45,
+              1.58,
+              5.0,
+              1.44,
+              true
+            );
+            isIndoorOcclusionShot = true;
+          }
+        } else if (sceneSpec.storyKind === 'pc_battle_4f') {
+          const inspectEase = localU < 0.46 ? 0 : ease(Math.min(1, (localU - 0.46) / 0.25));
+          const arm4f = THREE.MathUtils.lerp(1.55, 1.24, inspectEase);
+          applyDetectiveOverShoulderCam(
+            avatar.group.position.x,
+            avatar.group.position.y,
+            avatar.group.position.z,
+            avatar.group.rotation.y,
+            arm4f,
+            0.45,
+            1.56,
+            3.2,
+            THREE.MathUtils.lerp(1.42, 1.15, inspectEase),
+            true
+          );
+          isIndoorOcclusionShot = true;
+        } else if (sceneSpec.storyKind === 'tech_drone_and_goal') {
+          if (!inSecondBeat) {
+            applyDetectiveOverShoulderCam(
+              avatar.group.position.x,
+              avatar.group.position.y,
+              avatar.group.position.z,
+              avatar.group.rotation.y,
+              1.55,
+              0.45,
+              1.58,
+              5.2,
+              1.68,
+              true
+            );
+            isIndoorOcclusionShot = true;
+          } else {
+            applyDetectiveOverShoulderCam(
+              avatar.group.position.x,
+              avatar.group.position.y,
+              avatar.group.position.z,
+              avatar.group.rotation.y,
+              1.85,
+              0.52,
+              1.68,
+              5.8,
+              1.46,
+              false
+            );
+            isIndoorOcclusionShot = false;
+          }
+        } else if (sceneSpec.storyKind === 'award_ceremony_6f') {
+          if (!inSecondBeat) {
+            applyDetectiveOverShoulderCam(
+              avatar.group.position.x,
+              avatar.group.position.y,
+              avatar.group.position.z,
+              avatar.group.rotation.y,
+              1.65,
+              0.52,
+              1.62,
+              4.6,
+              1.48,
+              true
+            );
+            isIndoorOcclusionShot = true;
+          } else {
+            const beatU = ease(THREE.MathUtils.clamp((localU - (splitU ?? 0.56)) / (1 - (splitU ?? 0.56)), 0, 1));
+            const p0 = sceneSpec.secondaryStartPos ?? sceneSpec.startPos;
+            const t0 = sceneSpec.secondaryStartTarget ?? sceneSpec.startTarget;
             _tourPos.set(
-              THREE.MathUtils.lerp(c0x, c1x, outP),
-              toY + 1.68 + stepBob,
-              THREE.MathUtils.lerp(c0z, c1z, outP)
+              THREE.MathUtils.lerp(p0[0], sceneSpec.endPos[0], beatU),
+              THREE.MathUtils.lerp(p0[1], sceneSpec.endPos[1], beatU),
+              THREE.MathUtils.lerp(p0[2], sceneSpec.endPos[2], beatU)
             );
             _tourLook.set(
-              THREE.MathUtils.lerp(t0x, t1x, outP),
-              toY + 1.54 + stepBob * 0.5,
-              THREE.MathUtils.lerp(t0z, t1z, outP)
+              THREE.MathUtils.lerp(t0[0], sceneSpec.endTarget[0], beatU),
+              THREE.MathUtils.lerp(t0[1], sceneSpec.endTarget[1], beatU),
+              THREE.MathUtils.lerp(t0[2], sceneSpec.endTarget[2], beatU)
             );
+            isIndoorOcclusionShot = false;
           }
-        } else if (splitU !== undefined) {
-          // Two-beat montage inside a single scene (Scene 5: Technopark Drone -> Stadium Goal)
-          const beatU = inSecondBeat
-            ? ease(THREE.MathUtils.clamp((localU - splitU) / (1 - splitU), 0, 1))
-            : ease(THREE.MathUtils.clamp(localU / splitU, 0, 1));
-          const p0 = inSecondBeat ? (sceneSpec.secondaryStartPos ?? sceneSpec.startPos) : sceneSpec.startPos;
-          const p1 = inSecondBeat ? sceneSpec.endPos : (sceneSpec.midPos ?? sceneSpec.endPos);
-          const t0 = inSecondBeat ? (sceneSpec.secondaryStartTarget ?? sceneSpec.startTarget) : sceneSpec.startTarget;
-          const t1 = inSecondBeat ? sceneSpec.endTarget : (sceneSpec.midTarget ?? sceneSpec.endTarget);
-          _tourPos.set(
-            THREE.MathUtils.lerp(p0[0], p1[0], beatU),
-            THREE.MathUtils.lerp(p0[1], p1[1], beatU),
-            THREE.MathUtils.lerp(p0[2], p1[2], beatU)
-          );
-          _tourLook.set(
-            THREE.MathUtils.lerp(t0[0], t1[0], beatU),
-            THREE.MathUtils.lerp(t0[1], t1[1], beatU),
-            THREE.MathUtils.lerp(t0[2], t1[2], beatU)
-          );
         } else if (sceneSpec.midPos && sceneSpec.midTarget) {
-          // Smooth 3-point quadratic Bezier curve (Scenes 2, 4, 6, 7)
           const t = ease(localU);
           const omt = 1 - t;
           const w0 = omt * omt;
@@ -2535,60 +2702,22 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
             w0 * sceneSpec.startTarget[1] + w1 * sceneSpec.midTarget[1] + w2 * sceneSpec.endTarget[1],
             w0 * sceneSpec.startTarget[2] + w1 * sceneSpec.midTarget[2] + w2 * sceneSpec.endTarget[2]
           );
-        } else {
-          const t = ease(localU);
-          _tourPos.set(
-            THREE.MathUtils.lerp(sceneSpec.startPos[0], sceneSpec.endPos[0], t),
-            THREE.MathUtils.lerp(sceneSpec.startPos[1], sceneSpec.endPos[1], t),
-            THREE.MathUtils.lerp(sceneSpec.startPos[2], sceneSpec.endPos[2], t)
-          );
-          _tourLook.set(
-            THREE.MathUtils.lerp(sceneSpec.startTarget[0], sceneSpec.endTarget[0], t),
-            THREE.MathUtils.lerp(sceneSpec.startTarget[1], sceneSpec.endTarget[1], t),
-            THREE.MathUtils.lerp(sceneSpec.startTarget[2], sceneSpec.endTarget[2], t)
-          );
         }
 
-        if (sceneSpec.storyKind === 'dean_encounter') {
-          // Subtle 1P breathing idle motion while facing Dean & Vice-Dean
-          _tourPos.y += Math.sin(elapsed * 2.2) * 0.015;
-        }
-
-        // Update 3D Story Cast Actors & Props for the active scene
-        campusArtifacts.storyCast.updateScene({
-          kind: sceneSpec.storyKind,
-          localU,
-          dt,
-          elapsed,
-          heroAvatar: avatar,
-          rectElevator: rectElev,
-        });
-
-        // Guarantee hero avatar remains invisible during 1P shots so head/back never block 9:16 frame
-        if (isFirstPersonTrailerShot) {
-          avatar.group.visible = false;
-        }
-
-        // Raycast camera wall-clipping pull-in & occlusion fading ONLY for 3rd-person indoor close-up shots
-        const isIndoorThirdPersonShot =
-          sceneSpec.storyKind === 'pc_battle_4f' ||
-          (sceneSpec.storyKind === 'tech_drone_and_goal' && !inSecondBeat) ||
-          (sceneSpec.storyKind === 'award_ceremony_6f' && !inSecondBeat);
-
-        if (isIndoorThirdPersonShot) {
-          applyCameraWallOcclusion(_tourLook, _tourPos, true);
+        if (isIndoorOcclusionShot) {
+          applyCameraWallOcclusion(_storyPivotWorld, _tourPos, false);
         }
 
         // Disable OrbitControls during trailer so minDistance=12 never shoves indoor cameras outside walls
         controls.enabled = false;
-        if (isCutFrame || trailerSceneLocalElapsed < 0.06 || isFirstPersonTrailerShot) {
+        if (snapImmediate) {
           camera.position.copy(_tourPos);
           controls.target.copy(_tourLook);
         } else {
-          camera.position.lerp(_tourPos, 1 - Math.exp(-9.5 * dt));
-          controls.target.lerp(_tourLook, 1 - Math.exp(-10.5 * dt));
-          if (isIndoorThirdPersonShot) {
-            applyCameraWallOcclusion(_tourLook, camera.position, false);
+          camera.position.lerp(_tourPos, 1 - Math.exp(-11.0 * dt));
+          controls.target.lerp(_tourLook, 1 - Math.exp(-12.0 * dt));
+          if (isIndoorOcclusionShot) {
+            applyCameraWallOcclusion(_storyPivotWorld, camera.position, false);
           }
         }
         camera.up.set(0, 1, 0);
@@ -2722,7 +2851,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           scFov.storyKind === 'pc_battle_4f' ||
           (scFov.storyKind === 'tech_drone_and_goal' && !inBeat2Fov) ||
           (scFov.storyKind === 'award_ceremony_6f' && !inBeat2Fov);
-        desiredFov = useWideIndoorFov ? 62 : 48;
+        desiredFov = useWideIndoorFov ? 62 : scFov.storyKind === 'tech_drone_and_goal' ? 54 : 48;
       } else if (navModeRef.current === 'walk') {
         const insideWalkNow = detectInsideBuildingAndFloor(playerSiteX, playerSiteZ, walkFeetY);
         desiredFov = insideWalkNow ? 60 : walkPerspectiveRef.current === 'first' ? 56 : 48;
@@ -2733,6 +2862,7 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
       }
 
       if (navModeRef.current !== 'walk' && tourModeRef.current !== 'trailer') {
+        campusArtifacts.playerAvatar.setDetectiveMode(false);
         campusArtifacts.playerAvatar.group.visible = false;
         campusArtifacts.storyCast.setActive(false);
       }
@@ -3252,18 +3382,28 @@ export const CampusViewport: React.FC<CampusViewportProps> = ({
           const inBeat2 =
             trScene.splitAtU !== undefined && trailerLocalU >= trScene.splitAtU;
           inspectBuildingId = inBeat2
-            ? (trScene.secondaryInspectBuildingId ?? trScene.inspectBuildingId ?? null)
+            ? (trScene.secondaryInspectBuildingId ?? (trScene.secondaryKeepFullExterior ? null : (trScene.inspectBuildingId ?? null)))
             : (trScene.inspectBuildingId ?? null);
           inspectFloor = inBeat2
-            ? (trScene.secondaryInspectFloor ?? trScene.inspectFloor ?? null)
+            ? (trScene.secondaryInspectFloor ?? (trScene.secondaryKeepFullExterior ? null : (trScene.inspectFloor ?? null)))
             : (trScene.inspectFloor ?? null);
-          if (trScene.storyKind === 'elevator_breakdown' && trailerLocalU < 0.45) {
-            inspectFloor = trailerLocalU < 0.28 ? 1 : 2;
+          if (trScene.storyKind === 'elevator_breakdown') {
+            if (trailerLocalU < 0.28) {
+              inspectFloor = 1;
+            } else if (trailerLocalU < 0.42) {
+              inspectFloor = 2;
+            } else if (trailerLocalU < 0.72) {
+              inspectFloor = 3;
+            } else {
+              inspectFloor = 4;
+            }
           }
           keepFullExterior =
-            inBeat2 && trScene.secondaryKeepFullExterior !== undefined
-              ? Boolean(trScene.secondaryKeepFullExterior)
-              : Boolean(trScene.keepFullExterior);
+            trScene.storyKind === 'sprint_late' && trailerLocalU >= 0.6
+              ? false
+              : inBeat2 && trScene.secondaryKeepFullExterior !== undefined
+                ? Boolean(trScene.secondaryKeepFullExterior)
+                : Boolean(trScene.keepFullExterior);
         }
 
         const effectiveXrayNow = trailerSceneActive ? trailerEffectiveXray : xrayRef.current;

@@ -258,10 +258,10 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({
                 <Film className="w-4 h-4 shrink-0" />
                 <span>
                   {isRu
-                    ? 'Сюжетный трейлер «Один день студента» (55 сек) и VIP-тур'
+                    ? 'Сюжетный детектив «Дело о пропавшем проекте» (55 сек) и VIP-тур'
                     : isEn
-                      ? '55s GTA Student Reels Story & VIP Executive Tour'
-                      : 'Трейлери «Як рӯзи донишҷӯ» (55с) ва VIP-сайр'}
+                      ? '55s GTA Detective Thriller Reels & VIP Executive Tour'
+                      : 'Детективи «Парвандаи лоиҳаи гумшуда» (55с) ва VIP-сайр'}
                 </span>
               </div>
 

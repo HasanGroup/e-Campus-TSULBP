@@ -20,6 +20,7 @@ interface StoryHumanoidRig {
 
 export interface CampusStoryCastRuntime {
   setActive: (active: boolean) => void;
+  getScene2FocusWorld: (out: THREE.Vector3, localU: number) => boolean;
   updateScene: (params: {
     kind: StoryBeatKind;
     localU: number;
@@ -369,6 +370,127 @@ export function buildCampusStoryCast(
   storyGroup.add(stageTrophy);
 
   // ---------------------------------------------------------------------------
+  // 1B. Detective Thriller Clue Props (Footprints, Hacked Terminal, Keycard, Scan Ring, Flash Drive)
+  // ---------------------------------------------------------------------------
+  const footprintMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.85,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  const footprintGeo = trackGeo(new THREE.PlaneGeometry(0.18, 0.34));
+  footprintGeo.rotateX(-Math.PI * 0.5);
+  const footprintCoords: Array<[number, number, number]> = [
+    [-66.65, 19.1, 0.28],
+    [-67.15, 18.0, 0.34],
+    [-67.65, 16.8, 0.36],
+    [-68.18, 15.55, 0.3],
+    [-68.62, 14.35, 0.14],
+  ];
+  const clueFootprints: THREE.Mesh[] = footprintCoords.map(([fx, fz, fyaw]) => {
+    const fp = new THREE.Mesh(footprintGeo, footprintMat);
+    fp.position.set(fx, 0.925, fz);
+    fp.rotation.y = fyaw;
+    fp.visible = false;
+    storyGroup.add(fp);
+    return fp;
+  });
+
+  // Scene 4: Hacked terminal screen glow overlay + dropped keycard badge on Lab 402 desk (-86.4, 11.25, 15.6)
+  const hackCanvas = document.createElement('canvas');
+  hackCanvas.width = 128;
+  hackCanvas.height = 80;
+  const hCtx = hackCanvas.getContext('2d');
+  if (hCtx) {
+    hCtx.fillStyle = '#090d16';
+    hCtx.fillRect(0, 0, 128, 80);
+    hCtx.fillStyle = '#ef4444';
+    hCtx.fillRect(8, 8, 112, 16);
+    hCtx.fillStyle = '#ffffff';
+    hCtx.font = 'bold 10px sans-serif';
+    hCtx.fillText('AI-PROJECT EXFIL 99%', 11, 20);
+    hCtx.fillStyle = '#38bdf8';
+    hCtx.fillRect(10, 32, 92, 8);
+    hCtx.fillRect(10, 46, 68, 8);
+    hCtx.fillStyle = '#22c55e';
+    hCtx.fillRect(10, 60, 108, 10);
+  }
+  const hackTex = new THREE.CanvasTexture(hackCanvas);
+  hackTex.colorSpace = THREE.SRGBColorSpace;
+  const clueTerminalScreen = new THREE.Mesh(
+    trackGeo(new THREE.PlaneGeometry(0.46, 0.28)),
+    trackMat(
+      new THREE.MeshBasicMaterial({
+        map: hackTex,
+        side: THREE.DoubleSide,
+      })
+    )
+  );
+  clueTerminalScreen.position.set(-86.4, 12.24, 15.72);
+  clueTerminalScreen.visible = false;
+  storyGroup.add(clueTerminalScreen);
+
+  const clueKeycard = new THREE.Group();
+  clueKeycard.position.set(-86.02, 12.06, 15.76);
+  clueKeycard.rotation.y = 0.42;
+  const cardBody = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.11, 0.012, 0.075)),
+    trackMat(
+      new THREE.MeshStandardMaterial({
+        color: 0xfef08a,
+        emissive: new THREE.Color(0xf59e0b),
+        emissiveIntensity: 0.9,
+        roughness: 0.3,
+      })
+    )
+  );
+  const cardStripe = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.112, 0.014, 0.02)),
+    trackMat(new THREE.MeshBasicMaterial({ color: 0x0284c7 }))
+  );
+  cardStripe.position.z = -0.018;
+  clueKeycard.add(cardBody, cardStripe);
+  clueKeycard.visible = false;
+  storyGroup.add(clueKeycard);
+
+  const detectiveScanRing = new THREE.Mesh(
+    trackGeo(new THREE.RingGeometry(0.35, 0.44, 24)),
+    trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.78,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    )
+  );
+  detectiveScanRing.rotation.x = -Math.PI * 0.5;
+  detectiveScanRing.position.set(-86.22, 12.06, 15.7);
+  detectiveScanRing.visible = false;
+  storyGroup.add(detectiveScanRing);
+
+  // Scene 5B & 6A: Glowing stolen USB Flash Drive
+  const flashDriveMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: new THREE.Color(0x0ea5e9),
+      emissiveIntensity: 1.4,
+      roughness: 0.2,
+      metalness: 0.65,
+    })
+  );
+  const suspectFlashDrive = new THREE.Mesh(
+    trackGeo(new THREE.BoxGeometry(0.06, 0.03, 0.16)),
+    flashDriveMat
+  );
+  suspectFlashDrive.visible = false;
+  storyGroup.add(suspectFlashDrive);
+
+  // ---------------------------------------------------------------------------
   // 2. Scene Cast Actors (Dean, Vice-Dean, Rival Student, Lecturer, Rector, Stadium)
   // ---------------------------------------------------------------------------
   const dean = createStoryHumanoid(storyGroup, trackGeo, trackMat, {
@@ -588,6 +710,26 @@ export function buildCampusStoryCast(
   storyDrone.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) o.castShadow = false;
   });
+
+  // Volumetric searchlight cone & dynamic point light under drone for Scene 5B chase
+  const droneSpotlightCone = new THREE.Mesh(
+    trackGeo(new THREE.CylinderGeometry(0.12, 2.25, 4.4, 16, 1, true)),
+    trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x38bdf8,
+        transparent: true,
+        opacity: 0.22,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      })
+    )
+  );
+  droneSpotlightCone.position.set(0, -2.25, 0);
+  droneSpotlightCone.visible = false;
+  const droneSearchLight = new THREE.PointLight(0x38bdf8, 0, 14);
+  droneSearchLight.position.set(0, -0.4, 0);
+  storyDrone.add(droneSpotlightCone, droneSearchLight);
+
   storyGroup.add(storyDrone);
 
   // ---------------------------------------------------------------------------
@@ -668,7 +810,16 @@ export function buildCampusStoryCast(
       receptionPapers[i].mesh.visible = false;
     }
     stageTrophy.visible = false;
+    for (let i = 0; i < clueFootprints.length; i++) {
+      clueFootprints[i].visible = false;
+    }
+    clueTerminalScreen.visible = false;
+    clueKeycard.visible = false;
+    detectiveScanRing.visible = false;
+    suspectFlashDrive.visible = false;
     storyDrone.visible = false;
+    droneSpotlightCone.visible = false;
+    droneSearchLight.intensity = 0;
     storyBall.visible = false;
     elevAlarmLight.intensity = 0;
     elevAlertStrip.visible = false;
@@ -699,6 +850,29 @@ export function buildCampusStoryCast(
     }
   };
 
+  // Pre-allocated scratch vectors for Scene 2 figure-8 camera anchor calculation
+  const _wDean = new THREE.Vector3();
+  const _wVice = new THREE.Vector3();
+  const _wFoot = new THREE.Vector3();
+
+  const getScene2FocusWorld: CampusStoryCastRuntime['getScene2FocusWorld'] = (
+    out,
+    localU
+  ) => {
+    if (!dean.root.visible || !viceDean.root.visible) return false;
+    dean.root.getWorldPosition(_wDean);
+    viceDean.root.getWorldPosition(_wVice);
+    out.copy(_wDean).add(_wVice).multiplyScalar(0.5);
+    out.y += 1.48;
+    if (localU >= 0.72 && clueFootprints.length > 0) {
+      const lookT = THREE.MathUtils.clamp((localU - 0.72) / 0.25, 0, 1);
+      clueFootprints[2].getWorldPosition(_wFoot);
+      _wFoot.y += 0.25;
+      out.lerp(_wFoot, lookT * 0.75);
+    }
+    return true;
+  };
+
   const updateScene: CampusStoryCastRuntime['updateScene'] = ({
     kind,
     localU,
@@ -718,10 +892,9 @@ export function buildCampusStoryCast(
     };
 
     if (kind === 'sprint_late') {
-      // Scene 1 (1P POV): Hide hero model so head/back never block camera; scatter turnstile papers as student bursts inside
-      hero.group.visible = false;
-      heroBriefcase.visible = false;
-      const scatterT = THREE.MathUtils.clamp((localU - 0.68) / 0.32, 0, 1);
+      // Scene 1: 3P Over-the-Shoulder — Detective Hero in black hoodie sprints into Rectorate checking phone alert
+      hero.group.visible = true;
+      const scatterT = THREE.MathUtils.clamp((localU - 0.74) / 0.26, 0, 1);
       for (let i = 0; i < receptionPapers.length; i++) {
         const rp = receptionPapers[i];
         rp.mesh.visible = true;
@@ -729,11 +902,11 @@ export function buildCampusStoryCast(
           rp.mesh.position.set(rp.bx, 1.868 + i * 0.004, rp.bz);
           rp.mesh.rotation.set(-Math.PI * 0.5, 0, i * 0.14);
         } else {
-          const lift = Math.sin(scatterT * Math.PI) * (0.45 + (i % 3) * 0.18);
+          const lift = Math.sin(scatterT * Math.PI) * (0.42 + (i % 3) * 0.16);
           rp.mesh.position.set(
-            rp.bx + rp.vx * scatterT * 1.35,
+            rp.bx + rp.vx * scatterT * 1.15,
             THREE.MathUtils.lerp(1.868, 0.93, scatterT) + lift,
-            rp.bz + rp.vz * scatterT * 1.45
+            rp.bz + rp.vz * scatterT * 1.25
           );
           rp.mesh.rotation.set(
             -Math.PI * 0.5 + lift * 1.2,
@@ -746,54 +919,69 @@ export function buildCampusStoryCast(
     }
 
     if (kind === 'dean_encounter') {
-      // Scene 2 (1P POV): Rectorate 1F open lobby — Dean & Vice-Dean side-by-side facing South (+Z) toward 1P camera
-      hero.group.visible = false;
+      // Scene 2: 1F Open Lobby Interrogation — Hero facing Dean & Vice-Dean, glowing footprints toward elevator
+      hero.group.visible = true;
       dean.root.visible = true;
       viceDean.root.visible = true;
 
-      dean.root.position.set(-66.32, 0.9, 19.65);
-      dean.root.rotation.y = 0.14;
-      viceDean.root.position.set(-65.52, 0.9, 19.85);
-      viceDean.root.rotation.y = -0.18;
+      hero.group.position.set(-66.55, 0.9, 20.85);
+      const glanceTurn = THREE.MathUtils.clamp((localU - 0.72) / 0.25, 0, 1);
+      hero.group.rotation.y = THREE.MathUtils.lerp(Math.PI - 0.16, Math.PI + 0.38, glanceTurn);
+      hero.leftLeg.rotation.x = 0;
+      hero.rightLeg.rotation.x = 0;
+      hero.torsoGroup.rotation.set(0.03, 0, 0);
+      hero.leftArm.rotation.set(-0.18, 0, 0);
+      hero.rightArm.rotation.set(-0.42 + Math.sin(elapsed * 4) * 0.06, 0, 0);
+      hero.rightForearm.rotation.x = -0.55;
 
-      // Dean strict wagging gesture & head shake, then holds assignment folders forward toward 1P student
-      dean.headPivot.rotation.y = Math.sin(elapsed * 5.2) * 0.24;
-      if (localU < 0.56) {
-        dean.rightArm.rotation.x = -1.25 + Math.sin(elapsed * 8.0) * 0.25;
-        dean.leftArm.rotation.x = -0.22;
+      dean.root.position.set(-66.25, 0.9, 19.45);
+      dean.root.rotation.y = 0.14;
+      viceDean.root.position.set(-65.45, 0.9, 19.75);
+      viceDean.root.rotation.y = -0.32;
+
+      // Dean points urgently toward elevator & warns about cut security cameras
+      dean.headPivot.rotation.y = Math.sin(elapsed * 4.5) * 0.2;
+      if (localU < 0.55) {
+        dean.rightArm.rotation.x = -1.15 + Math.sin(elapsed * 7.5) * 0.22;
+        dean.leftArm.rotation.x = -0.25;
       } else {
-        const handOut = THREE.MathUtils.clamp((localU - 0.56) / 0.18, 0, 1);
-        dean.rightArm.rotation.x = THREE.MathUtils.lerp(-1.25, -1.05, handOut);
-        dean.leftArm.rotation.x = THREE.MathUtils.lerp(-0.22, -0.95, handOut);
+        // Points right toward the elevator trail
+        dean.rightArm.rotation.set(-1.05, 0.55, 0.22);
+        dean.leftArm.rotation.x = -0.3;
       }
 
-      // Vice-Dean raises left wristwatch strictly, then scribbles citation in notepad
-      if (localU < 0.42) {
-        viceDean.leftArm.rotation.set(-1.32, 0.35, 0.2);
-        viceDean.rightArm.rotation.set(-0.52, 0, 0);
-        viceDean.headPivot.rotation.set(0.28, 0.18, 0);
-      } else {
-        viceDean.leftArm.rotation.set(-0.82, 0.2, 0);
-        viceDean.rightArm.rotation.set(-0.78 + Math.sin(elapsed * 16) * 0.12, -0.2, 0);
-        viceDean.headPivot.rotation.set(0.2 + Math.sin(elapsed * 3.5) * 0.06, -0.05, 0);
+      // Vice-Dean flips open visitor logbook and reveals glowing clue footprints
+      viceDean.leftArm.rotation.set(-0.78, 0.22, 0);
+      viceDean.rightArm.rotation.set(-0.92 + Math.sin(elapsed * 10) * 0.08, -0.18, 0);
+      viceDean.headPivot.rotation.set(0.18, -0.14, 0);
+
+      if (localU >= 0.36) {
+        const pulse = 0.55 + Math.sin(elapsed * 7.5) * 0.3;
+        footprintMat.opacity = pulse;
+        const visibleCount = Math.min(
+          clueFootprints.length,
+          Math.floor(((localU - 0.36) / 0.45) * clueFootprints.length) + 1
+        );
+        for (let i = 0; i < visibleCount; i++) {
+          clueFootprints[i].visible = true;
+        }
       }
       return;
     }
 
     if (kind === 'elevator_breakdown') {
-      // Scene 3 (1P POV): Camera STRICTLY INSIDE Elevator Cabin — live 1->2->3->ERR->4 display, lights cut, panel sparks, SOS pulse
-      hero.group.visible = false;
-      heroFolderStack.visible = false;
-      heroMop.visible = false;
+      // Scene 3: Hero visible inside cabin during sabotage, then sprints out on 4F corridor
+      hero.group.visible = true;
+      const inBreakdown = localU >= 0.42 && localU < 0.72;
+      const cabX = elev ? elev.siteX : -68.7;
+      const cabZ = elev ? elev.cabinCenterZ : 12.68;
+      const cabY = elev ? elev.cabinGroup.position.y : 0.9;
 
-      const inBreakdown = localU >= 0.44 && localU < 0.72;
-
-      // Update live digital floor indicator above West panel & transom
-      if (localU < 0.24) {
+      if (localU < 0.22) {
         applyElevDisplayKey(elev, '1');
-      } else if (localU < 0.36) {
+      } else if (localU < 0.34) {
         applyElevDisplayKey(elev, '2');
-      } else if (localU < 0.44) {
+      } else if (localU < 0.42) {
         applyElevDisplayKey(elev, '3');
       } else if (localU < 0.72) {
         applyElevDisplayKey(elev, 'ERR');
@@ -817,7 +1005,6 @@ export function buildCampusStoryCast(
         const flicker = Math.sin(elapsed * 26) > -0.2 ? 1 : 0.15;
         elevAlarmLight.intensity = 5.6 * flicker;
         elevAlertStrip.visible = flicker > 0.5;
-        // Electric sparks erupting straight out of the West button panel (-0.82, 1.25, 0.55)
         for (let i = 0; i < elevSparks.length; i++) {
           const sp = elevSparks[i];
           const [dx, dy, dz] = sparkDirs[i];
@@ -832,241 +1019,244 @@ export function buildCampusStoryCast(
           sp.scale.setScalar(1 - phase * 0.68);
         }
       }
+
+      if (localU < 0.84) {
+        hero.group.position.set(cabX - 0.18, cabY, cabZ + 0.14);
+        hero.leftLeg.rotation.x = 0;
+        hero.rightLeg.rotation.x = 0;
+        if (inBreakdown) {
+          hero.group.rotation.y = -Math.PI * 0.64;
+          hero.torsoGroup.rotation.set(0.08, 0, Math.sin(elapsed * 22) * 0.04);
+          // Hero shields face then reaches to hit emergency panel reset
+          hero.leftArm.rotation.set(-1.3, 0.25, -0.2);
+          hero.rightArm.rotation.set(localU > 0.6 ? -1.18 : -0.5, 0, 0.12);
+          hero.rightForearm.rotation.x = -0.35;
+        } else {
+          const turnOut = THREE.MathUtils.clamp((localU - 0.72) / 0.1, 0, 1);
+          hero.group.rotation.y = THREE.MathUtils.lerp(-Math.PI * 0.64, 0, turnOut);
+          hero.torsoGroup.rotation.set(0.03, 0, 0);
+          hero.leftArm.rotation.set(0.04, 0, 0);
+          hero.rightArm.rotation.set(-0.42, 0, 0);
+          hero.rightForearm.rotation.x = -0.75;
+        }
+      } else {
+        // Doors open on 4F: hero sprints out into the 4F hallway!
+        const exitT = (localU - 0.84) / 0.16;
+        const f4Y = 11.25;
+        if (exitT < 0.58) {
+          const p = exitT / 0.58;
+          hero.group.position.set(cabX - 0.18, f4Y, THREE.MathUtils.lerp(cabZ + 0.35, 19.3, p));
+          hero.group.rotation.y = 0;
+        } else {
+          const p = (exitT - 0.58) / 0.42;
+          hero.group.position.set(
+            THREE.MathUtils.lerp(cabX - 0.18, -72.2, p),
+            f4Y,
+            THREE.MathUtils.lerp(19.3, 20.1, p)
+          );
+          hero.group.rotation.y = -Math.PI * 0.42;
+        }
+        const sw = Math.sin(elapsed * 11.4) * 0.65;
+        hero.leftLeg.rotation.x = sw;
+        hero.rightLeg.rotation.x = -sw;
+        hero.leftArm.rotation.x = -sw * 0.78;
+        hero.rightArm.rotation.x = sw * 0.72;
+        hero.rightForearm.rotation.x = -0.45;
+        hero.torsoGroup.rotation.set(0.12, 0, 0);
+      }
       return;
     }
 
     if (kind === 'pc_battle_4f') {
-      // Scene 4: 4F IT Lab (Room 402) — comic tussle over last window PC, then freeze when lecturer turns!
+      // Scene 4: 4F Lab 402 Investigation — hero walks down open aisle to hacked workstation & scans forgotten keycard
       hero.group.visible = true;
-      rivalStudent.root.visible = true;
-      lecturer.root.visible = true;
-
+      clueTerminalScreen.visible = true;
+      clueKeycard.visible = true;
       const f4Y = 11.25;
-      const caught = localU >= 0.6;
 
-      // Lecturer at whiteboard (-87.0, f4Y, 12.6)
-      lecturer.root.position.set(-87.0, f4Y, 12.6);
-      if (!caught) {
-        // Writing on north whiteboard, facing away (yaw = Math.PI)
-        lecturer.root.rotation.y = Math.PI;
-        lecturer.rightArm.rotation.x = -1.35 + Math.sin(elapsed * 7.5) * 0.25;
-        lecturer.leftArm.rotation.x = -0.35;
-        lecturer.headPivot.rotation.y = Math.sin(elapsed * 2.2) * 0.12;
+      if (localU < 0.46) {
+        const walkP = localU / 0.46;
+        hero.group.position.set(
+          THREE.MathUtils.lerp(-81.8, -86.28, walkP),
+          f4Y,
+          THREE.MathUtils.lerp(16.55, 16.25, walkP)
+        );
+        hero.group.rotation.y = THREE.MathUtils.lerp(-Math.PI * 0.5, Math.PI, Math.max(0, (walkP - 0.7) / 0.3));
+        const sw = Math.sin(elapsed * 8.0) * 0.46;
+        hero.leftLeg.rotation.x = sw;
+        hero.rightLeg.rotation.x = -sw;
+        hero.leftArm.rotation.x = -sw * 0.72;
+        hero.rightArm.rotation.x = sw * 0.72;
+        hero.rightForearm.rotation.x = -0.25;
+        hero.torsoGroup.rotation.set(0.06, 0, 0);
       } else {
-        // Turns sharply 180° toward the class!
-        const turnP = THREE.MathUtils.clamp((localU - 0.6) / 0.12, 0, 1);
-        lecturer.root.rotation.y = THREE.MathUtils.lerp(Math.PI, 0, turnP);
-        lecturer.rightArm.rotation.set(-0.45, 0, 0.22);
-        lecturer.leftArm.rotation.set(-0.45, 0, -0.22);
-        lecturer.headPivot.rotation.y = Math.sin(elapsed * 2.4) * 0.25;
+        // Inspects hacked monitor and picks up/scans glowing keycard badge
+        hero.group.position.set(-86.28, f4Y, 16.22);
+        hero.group.rotation.y = Math.PI - 0.14;
+        hero.leftLeg.rotation.x = 0;
+        hero.rightLeg.rotation.x = 0;
+        hero.torsoGroup.rotation.set(0.18, 0, 0);
+        hero.leftArm.rotation.set(-0.22, 0, 0);
+        hero.rightArm.rotation.set(-0.92 + Math.sin(elapsed * 4.5) * 0.08, 0, -0.1);
+        hero.rightForearm.rotation.x = -0.58;
       }
 
-      if (!caught) {
-        // Comic tussle behind chairs around window-row workstation (-84.6, f4Y, 17.8)
-        heroBriefcase.visible = true;
-        const cycle = Math.sin(elapsed * 9.5);
-        const heroX = -85.15 + cycle * 0.34;
-        const rivalX = -84.05 + cycle * 0.34;
-
-        hero.group.position.set(heroX, f4Y, 18.05);
-        hero.group.rotation.y = Math.PI * 0.5;
-        hero.torsoGroup.rotation.set(0.14, 0, -cycle * 0.18);
-        hero.leftArm.rotation.set(-1.05, 0, -0.2);
-        hero.rightArm.rotation.set(-0.95 + cycle * 0.35, 0, 0.25);
-        hero.rightForearm.rotation.x = -0.45;
-        hero.leftLeg.rotation.x = cycle * 0.35;
-        hero.rightLeg.rotation.x = -cycle * 0.35;
-
-        rivalStudent.root.position.set(rivalX, f4Y, 18.05);
-        rivalStudent.root.rotation.y = -Math.PI * 0.5;
-        rivalStudent.torsoGroup.rotation.set(0.14, 0, cycle * 0.18);
-        rivalStudent.leftArm.rotation.set(-0.95 - cycle * 0.35, 0, -0.2);
-        rivalStudent.rightArm.rotation.set(-1.1, 0, 0.2);
-        rivalStudent.leftLeg.rotation.x = -cycle * 0.35;
-        rivalStudent.rightLeg.rotation.x = cycle * 0.35;
-      } else {
-        // Instantly seated upright at adjacent PCs (-86.4 & -83.6, rowZ = -2.5 -> siteZ = 18.12) typing innocently!
-        hero.group.position.set(-86.4, f4Y - 0.28, 18.06);
-        hero.group.rotation.y = Math.PI;
-        hero.torsoGroup.rotation.set(0.06, 0, 0);
-        const typeA = Math.sin(elapsed * 18) * 0.12;
-        hero.leftArm.rotation.set(-0.78 + typeA, 0, 0);
-        hero.rightArm.rotation.set(-0.78 - typeA, 0, 0);
-        hero.rightForearm.rotation.x = -0.58;
-        hero.leftLeg.rotation.x = -1.25;
-        hero.rightLeg.rotation.x = -1.25;
-
-        rivalStudent.root.position.set(-83.6, f4Y - 0.28, 18.06);
-        rivalStudent.root.rotation.y = Math.PI;
-        rivalStudent.torsoGroup.rotation.set(0.06, 0, 0);
-        rivalStudent.leftArm.rotation.set(-0.78 - typeA, 0, 0);
-        rivalStudent.rightArm.rotation.set(-0.78 + typeA, 0, 0);
-        rivalStudent.leftLeg.rotation.x = -1.25;
-        rivalStudent.rightLeg.rotation.x = -1.25;
+      if (localU >= 0.3) {
+        detectiveScanRing.visible = true;
+        const pulse = 0.88 + Math.sin(elapsed * 8.0) * 0.24;
+        detectiveScanRing.scale.setScalar(pulse);
+        detectiveScanRing.rotation.z = elapsed * 1.4;
       }
       return;
     }
 
     if (kind === 'tech_drone_and_goal') {
-      // Scene 5 Beat 5A: Technopark RC Remote & mini-drone flight west toward Stadium -> Beat 5B: Stadium winning goal!
-      if (localU < 0.44) {
-        const beatU = localU / 0.44;
+      // Scene 5 Beat 5A: Inside Technopark launching tracking drone -> Beat 5B: Outdoor drone spotlight chase at Stadium!
+      if (localU < 0.42) {
+        const beatU = localU / 0.42;
         hero.group.visible = true;
         heroDroneRemote.visible = true;
         storyDrone.visible = true;
         spinRotors();
 
-        hero.group.position.set(53.9, 0.65, 18.4);
-        hero.group.rotation.y = -Math.PI * 0.46;
-        hero.leftLeg.rotation.x = 0;
-        hero.rightLeg.rotation.x = 0;
-        hero.torsoGroup.rotation.set(0.04, 0, 0);
-        hero.leftArm.rotation.set(-0.82, 0.25, 0);
-        hero.rightArm.rotation.set(-0.86, -0.25, 0);
+        const stepP = THREE.MathUtils.clamp(beatU / 0.35, 0, 1);
+        hero.group.position.set(
+          THREE.MathUtils.lerp(46.0, 47.4, stepP),
+          0.65,
+          THREE.MathUtils.lerp(24.0, 21.8, stepP)
+        );
+        hero.group.rotation.y = 0.18;
+        hero.leftLeg.rotation.x = stepP < 1 ? Math.sin(elapsed * 8) * 0.42 : 0;
+        hero.rightLeg.rotation.x = stepP < 1 ? -Math.sin(elapsed * 8) * 0.42 : 0;
+        hero.torsoGroup.rotation.set(0.05, 0, 0);
+        hero.leftArm.rotation.set(-0.82, 0.22, 0);
+        hero.rightArm.rotation.set(-0.86, -0.22, 0);
         hero.rightForearm.rotation.x = -0.35;
 
-        const liftU = THREE.MathUtils.clamp((beatU - 0.12) / 0.88, 0, 1);
-        const smoothLift = liftU * liftU * (3 - 2 * liftU);
-        if (smoothLift < 0.65) {
-          // Fly smoothly inside Technopark below 5.1m ceiling out toward the open glass front doors (46, 2.55, 24.3)
-          const doorT = smoothLift / 0.65;
+        const liftU = THREE.MathUtils.clamp((beatU - 0.14) / 0.86, 0, 1);
+        const sL = liftU * liftU * (3 - 2 * liftU);
+        if (sL < 0.6) {
+          const dT = sL / 0.6;
           storyDrone.position.set(
-            THREE.MathUtils.lerp(54.8, 46.0, doorT),
-            THREE.MathUtils.lerp(1.62, 2.55, doorT) + Math.sin(elapsed * 6) * 0.05,
-            THREE.MathUtils.lerp(18.4, 24.3, doorT)
+            THREE.MathUtils.lerp(47.4, 46.0, dT),
+            THREE.MathUtils.lerp(1.75, 2.55, dT) + Math.sin(elapsed * 6) * 0.05,
+            THREE.MathUtils.lerp(22.4, 24.3, dT)
           );
         } else {
-          // Exit open doorway into exterior sky and climb toward Stadium
-          const skyT = (smoothLift - 0.65) / 0.35;
+          const sT = (sL - 0.6) / 0.4;
           storyDrone.position.set(
-            THREE.MathUtils.lerp(46.0, 41.8, skyT),
-            THREE.MathUtils.lerp(2.55, 4.65, skyT) + Math.sin(elapsed * 6) * 0.05,
-            THREE.MathUtils.lerp(24.3, 29.2, skyT)
+            THREE.MathUtils.lerp(46.0, 39.5, sT),
+            THREE.MathUtils.lerp(2.55, 5.2, sT) + Math.sin(elapsed * 6) * 0.05,
+            THREE.MathUtils.lerp(24.3, 27.0, sT)
           );
         }
-        storyDrone.rotation.set(0.22 * smoothLift, Math.PI * 0.85 - smoothLift * 0.25, -0.08 * smoothLift);
+        storyDrone.rotation.set(0.22 * sL, Math.PI * 0.82, -0.08 * sL);
       } else {
-        // Beat 5B: TSULBP Central Stadium Championship Goal!
-        const beatU = (localU - 0.44) / 0.56;
-        const pitchY = -1.46;
+        // Beat 5B: Outdoor chase along Stadium south promenade — Drone Spotlight + Hero intercepts Suspect with Flash Drive!
+        const beatU = (localU - 0.42) / 0.58;
         hero.group.visible = true;
-        storyBall.visible = true;
-        gkRed.root.visible = true;
-        defRedA.root.visible = true;
-        defRedB.root.visible = true;
-        mateBlueA.root.visible = true;
-        mateBlueB.root.visible = true;
+        rivalStudent.root.visible = true;
+        suspectFlashDrive.visible = true;
+        storyDrone.visible = true;
+        droneSpotlightCone.visible = true;
+        droneSearchLight.intensity = 6.5;
+        spinRotors();
 
-        // Defenders & GK
-        defRedA.root.position.set(2.9, pitchY, -12.6);
-        defRedA.root.rotation.y = 0.35;
-        defRedB.root.position.set(-0.6, pitchY, -16.8);
-        defRedB.root.rotation.y = 0.25;
+        const groundY = 0.08;
+        const catchU = 0.84;
+        const runP = THREE.MathUtils.clamp(beatU / catchU, 0, 1);
 
-        mateBlueA.root.position.set(-2.8, pitchY, -12.2);
-        mateBlueA.root.rotation.y = Math.PI;
-        mateBlueB.root.position.set(4.5, pitchY, -14.2);
-        mateBlueB.root.rotation.y = Math.PI * 0.85;
+        const suspX = THREE.MathUtils.lerp(19.5, 8.2, runP);
+        const suspZ = THREE.MathUtils.lerp(16.8, 15.8, runP);
+        rivalStudent.root.position.set(suspX, groundY, suspZ);
+        rivalStudent.root.rotation.y = runP < 0.96 ? -Math.PI * 0.5 : Math.PI * 0.5;
 
-        const kickU = 0.42;
-        if (beatU < kickU) {
-          // Hero sprints with ball toward penalty spot
-          const p = beatU / kickU;
-          const hx = THREE.MathUtils.lerp(2.4, 1.35, p);
-          const hz = THREE.MathUtils.lerp(-7.8, -14.6, p);
-          hero.group.position.set(hx, pitchY, hz);
-          hero.group.rotation.y = Math.PI + 0.14;
-          const sw = Math.sin(elapsed * 14) * 0.68;
+        const heroX = THREE.MathUtils.lerp(22.2, 9.2, runP);
+        const heroZ = THREE.MathUtils.lerp(17.1, 16.0, runP);
+        hero.group.position.set(heroX, groundY, heroZ);
+        hero.group.rotation.y = -Math.PI * 0.5;
+
+        if (beatU < catchU) {
+          const sw = Math.sin(elapsed * 12.5) * 0.68;
           hero.leftLeg.rotation.x = sw;
           hero.rightLeg.rotation.x = -sw;
           hero.leftArm.rotation.x = -sw * 0.78;
           hero.rightArm.rotation.x = sw * 0.78;
-          hero.rightForearm.rotation.x = -0.4;
-          hero.torsoGroup.rotation.x = 0.16;
+          hero.rightForearm.rotation.x = -0.45;
+          hero.torsoGroup.rotation.set(0.16, 0, 0);
 
-          storyBall.position.set(hx - 0.15, pitchY + 0.16, hz - 0.55);
-          storyBall.rotation.x -= dt * 9;
+          const rSw = Math.sin(elapsed * 13.5 + 1.1) * 0.7;
+          rivalStudent.leftLeg.rotation.x = rSw;
+          rivalStudent.rightLeg.rotation.x = -rSw;
+          rivalStudent.leftArm.rotation.x = -rSw * 0.75;
+          rivalStudent.rightArm.rotation.x = -0.45;
+          rivalStudent.torsoGroup.rotation.set(0.18, 0, 0);
 
-          gkRed.root.position.set(0.3, pitchY, -21.2);
-          gkRed.root.rotation.y = 0;
-          gkRed.leftArm.rotation.set(-0.7, 0, -0.4);
-          gkRed.rightArm.rotation.set(-0.7, 0, 0.4);
+          suspectFlashDrive.position.set(suspX - 0.15, groundY + 1.12, suspZ - 0.24);
+          suspectFlashDrive.rotation.y = elapsed * 3.0;
         } else {
-          // Ball arcs smoothly into upper-right corner of North Goal (sx ~ 1.8, y ~ -0.35, sz ~ -22.2)!
-          const shotP = THREE.MathUtils.clamp((beatU - kickU) / 0.36, 0, 1);
-          const arcY = Math.sin(shotP * Math.PI) * 1.15;
-          storyBall.position.set(
-            THREE.MathUtils.lerp(1.2, 1.85, shotP),
-            THREE.MathUtils.lerp(pitchY + 0.16, pitchY + 1.12, shotP) + arcY * 0.55,
-            THREE.MathUtils.lerp(-15.15, -22.4, shotP)
-          );
-          storyBall.rotation.x -= dt * 18;
-          storyBall.rotation.z += dt * 11;
+          // Intercepted! Suspect raises hands in surrender; Hero grabs glowing Flash Drive!
+          hero.leftLeg.rotation.x = 0;
+          hero.rightLeg.rotation.x = 0;
+          hero.torsoGroup.rotation.set(0.05, 0, 0);
+          hero.rightArm.rotation.set(-1.12, 0, 0);
+          hero.rightForearm.rotation.x = -0.4;
+          hero.leftArm.rotation.set(-0.35, 0, 0);
 
-          // Hero follow-through kick -> arms raised running in celebration!
-          const celebP = THREE.MathUtils.clamp((beatU - kickU) / 0.25, 0, 1);
-          hero.group.position.set(
-            THREE.MathUtils.lerp(1.35, 0.9, celebP),
-            pitchY + Math.max(0, Math.sin(beatU * 12)) * 0.14,
-            THREE.MathUtils.lerp(-14.6, -15.8, celebP)
-          );
-          hero.group.rotation.y = Math.PI;
-          hero.leftArm.rotation.set(-2.45, 0, -0.35);
-          hero.rightArm.rotation.set(-2.45, 0, 0.35);
-          hero.rightForearm.rotation.x = -0.15;
-          hero.leftLeg.rotation.x = 0.25 * Math.sin(elapsed * 10);
-          hero.rightLeg.rotation.x = shotP < 0.35 ? -0.95 : -0.25 * Math.sin(elapsed * 10);
-          hero.torsoGroup.rotation.x = -0.08;
+          rivalStudent.leftLeg.rotation.x = 0;
+          rivalStudent.rightLeg.rotation.x = 0;
+          rivalStudent.torsoGroup.rotation.set(-0.04, 0, 0);
+          rivalStudent.leftArm.rotation.set(-2.3, 0, -0.22);
+          rivalStudent.rightArm.rotation.set(-2.3, 0, 0.22);
 
-          // Goalkeeper dives helplessly the opposite way!
-          const diveP = THREE.MathUtils.clamp(shotP * 1.2, 0, 1);
-          gkRed.root.position.set(THREE.MathUtils.lerp(0.3, -1.35, diveP), pitchY + 0.25 * Math.sin(diveP * Math.PI), -21.2);
-          gkRed.torsoGroup.rotation.z = diveP * 0.95;
-
-          // Teammates raise both arms cheering!
-          for (const tm of [mateBlueA, mateBlueB]) {
-            tm.leftArm.rotation.set(-2.5, 0, -0.25);
-            tm.rightArm.rotation.set(-2.5, 0, 0.25);
-            tm.root.position.y = pitchY + Math.max(0, Math.sin(elapsed * 9)) * 0.16;
-          }
+          suspectFlashDrive.position.set(heroX - 0.52, groundY + 1.24, heroZ - 0.08);
+          suspectFlashDrive.rotation.y = elapsed * 4.0;
         }
+
+        // Drone dives from above keeping spotlight beam centered right on suspect
+        storyDrone.position.set(
+          THREE.MathUtils.lerp(24.0, suspX, Math.min(1, runP * 1.15)),
+          THREE.MathUtils.lerp(7.2, 4.35, runP) + Math.sin(elapsed * 5.2) * 0.08,
+          THREE.MathUtils.lerp(18.5, suspZ, Math.min(1, runP * 1.15))
+        );
+        storyDrone.rotation.set(0.16 * (1 - runP), -Math.PI * 0.5, 0);
       }
       return;
     }
 
     if (kind === 'award_ceremony_6f') {
-      // Scene 6 Beat 6A: 6F Grand Hall Stage & Student Audience Applause -> Beat 6B: High Aerial Flyout
-      if (localU >= 0.52) {
+      // Scene 6 Beat 6A: 6F Grand Hall — Hero plugs rescued USB & receives Championship Trophy -> Beat 6B: High Aerial Flyout
+      if (localU >= 0.56) {
+        hero.group.visible = true;
+        hero.group.position.set(-106.2, 18.71, 19.35);
         storyDrone.visible = true;
         spinRotors();
-        const skyU = (localU - 0.52) / 0.48;
+        const skyU = (localU - 0.56) / 0.44;
         storyDrone.position.set(
-          THREE.MathUtils.lerp(-84.5, -72.0, skyU),
+          THREE.MathUtils.lerp(-85.0, -72.0, skyU),
           THREE.MathUtils.lerp(27.5, 34.0, skyU),
-          THREE.MathUtils.lerp(24.0, 38.0, skyU)
+          THREE.MathUtils.lerp(23.5, 37.5, skyU)
         );
         storyDrone.rotation.set(0.2, 0.5, -0.1);
         return;
       }
 
-      const beatU = localU / 0.52;
+      const beatU = localU / 0.56;
       const stageY = 18.71;
       hero.group.visible = true;
       rector.root.visible = true;
       presidiumA.root.visible = true;
       presidiumB.root.visible = true;
       stageTrophy.visible = true;
+      suspectFlashDrive.visible = beatU < 0.42;
 
-      // Rector & Presidium on Stage (-107.4, stageY, 20.0)
       rector.root.position.set(-106.4, stageY, 20.85);
       rector.root.rotation.y = -Math.PI * 0.82;
-
       presidiumA.root.position.set(-108.4, stageY, 18.3);
       presidiumA.root.rotation.y = Math.PI * 0.5;
       presidiumB.root.position.set(-108.4, stageY, 21.7);
       presidiumB.root.rotation.y = Math.PI * 0.5;
 
-      // Enthusiastic clapping motion on presidium & 6F front-row student audience!
       const clap = Math.sin(elapsed * 13);
       for (const p of [presidiumA, presidiumB]) {
         p.leftArm.rotation.set(-0.92, 0.28 + clap * 0.22, 0);
@@ -1086,31 +1276,37 @@ export function buildCampusStoryCast(
         aud.rightLeg.rotation.x = -1.25;
       }
 
-      // Hero walks onto stage center & receives Trophy at beatU >= 0.45
-      const stepInP = THREE.MathUtils.clamp(beatU / 0.35, 0, 1);
+      const stepInP = THREE.MathUtils.clamp(beatU / 0.34, 0, 1);
       hero.group.position.set(
-        THREE.MathUtils.lerp(-104.2, -106.2, stepInP),
+        THREE.MathUtils.lerp(-104.0, -106.2, stepInP),
         stageY,
         THREE.MathUtils.lerp(18.6, 19.35, stepInP)
       );
-      hero.group.rotation.y = beatU < 0.55 ? 0.35 : Math.PI * 0.48;
+      hero.group.rotation.y = beatU < 0.56 ? -Math.PI * 0.35 : Math.PI * 0.48;
 
-      if (beatU < 0.35) {
+      if (beatU < 0.34) {
         const sw = Math.sin(elapsed * 7.8) * 0.42;
         hero.leftLeg.rotation.x = sw;
         hero.rightLeg.rotation.x = -sw;
         hero.leftArm.rotation.x = -sw * 0.6;
-        hero.rightArm.rotation.x = sw * 0.6;
+        hero.rightArm.rotation.set(-0.85, 0, 0);
+        hero.rightForearm.rotation.x = -0.4;
+        suspectFlashDrive.position.set(
+          hero.group.position.x - 0.25,
+          stageY + 1.15,
+          hero.group.position.z - 0.1
+        );
         rector.rightArm.rotation.x = -0.82;
         stageTrophy.position.set(-106.35, stageY + 1.05, 20.3);
-      } else if (beatU < 0.55) {
+      } else if (beatU < 0.56) {
         hero.leftLeg.rotation.x = 0;
         hero.rightLeg.rotation.x = 0;
         hero.leftArm.rotation.set(-0.7, 0, 0);
         hero.rightArm.rotation.set(-0.95, 0, 0);
         hero.rightForearm.rotation.x = -0.35;
+        suspectFlashDrive.position.set(-106.8, stageY + 1.04, 19.35);
         rector.rightArm.rotation.set(-0.95, 0, 0);
-        const hP = (beatU - 0.35) / 0.2;
+        const hP = (beatU - 0.34) / 0.22;
         stageTrophy.position.set(
           THREE.MathUtils.lerp(-106.35, -106.1, hP),
           stageY + 1.1,
@@ -1128,7 +1324,6 @@ export function buildCampusStoryCast(
           19.48
         );
         stageTrophy.rotation.y = elapsed * 1.4;
-
         rector.leftArm.rotation.set(-0.92, 0.28 + clap * 0.22, 0);
         rector.rightArm.rotation.set(-0.92, -0.28 - clap * 0.22, 0);
       }
@@ -1136,20 +1331,30 @@ export function buildCampusStoryCast(
     }
 
     if (kind === 'drone_fpv_finale') {
-      // Scene 7: Student Mini-Drone hovering in front of opening ascent then sweeping out over Khujand!
-      if (localU < 0.35) {
+      // Scene 7: Hero Detective stands proudly at illuminated Rectorate portico while camera crane-pulls back over twilight campus!
+      hero.group.visible = true;
+      hero.group.position.set(-65.5, 0.9, 31.6);
+      hero.group.rotation.y = 0;
+      hero.leftLeg.rotation.x = 0;
+      hero.rightLeg.rotation.x = 0;
+      hero.torsoGroup.rotation.set(0.02, 0, 0);
+      hero.leftArm.rotation.set(-0.08, 0, -0.08);
+      hero.rightArm.rotation.set(-0.48, 0, 0.08);
+      hero.rightForearm.rotation.x = -0.95;
+
+      if (localU > 0.15) {
         storyDrone.visible = true;
         spinRotors();
-        const p = localU / 0.35;
+        const p = (localU - 0.15) / 0.85;
         storyDrone.position.set(
-          THREE.MathUtils.lerp(-85.6, -83.0, p),
-          THREE.MathUtils.lerp(25.6, 28.4, p) + Math.sin(elapsed * 4.5) * 0.08,
-          THREE.MathUtils.lerp(20.2, 24.5, p)
+          THREE.MathUtils.lerp(-64.0, -72.0, p),
+          THREE.MathUtils.lerp(6.5, 24.0, p) + Math.sin(elapsed * 4.2) * 0.08,
+          THREE.MathUtils.lerp(33.5, 27.0, p)
         );
-        storyDrone.rotation.set(0.18, 0.55, -0.08);
+        storyDrone.rotation.set(0.18, 0.45, -0.06);
       }
     }
   };
 
-  return { setActive, updateScene };
+  return { setActive, getScene2FocusWorld, updateScene };
 }

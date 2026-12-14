@@ -1075,10 +1075,10 @@ export default function App() {
               onClick={() => handleStartTrailer('9:16', true, trailerWithSubtitles)}
               title={
                 isRu
-                  ? 'Reels-история: Один день студента в ДДҲБСТ (55с)'
+                  ? 'Reels-детектив: Дело о пропавшем проекте ТГУПБП (55с)'
                   : isEn
-                    ? 'Reels Story: One Student Day at TSULBP (55s)'
-                    : 'Ҳикояи Reels: Як рӯзи донишҷӯ дар ДДҲБСТ (55с)'
+                    ? 'Reels Thriller: The Missing TSULBP Project (55s)'
+                    : 'Reels-детективи ДДҲБСТ (55с)'
               }
               className="inline-flex items-center gap-1 px-2 sm:px-2.5 py-1.5 rounded-md border border-amber-400/45 bg-amber-500/20 hover:bg-amber-500/35 text-amber-200 text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >

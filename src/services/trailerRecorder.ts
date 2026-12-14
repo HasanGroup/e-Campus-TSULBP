@@ -142,7 +142,7 @@ export class TrailerVideoRecorder {
         const a = document.createElement('a');
         a.href = url;
         const modeTag = this.withSubtitles ? 'reels' : 'clean';
-        a.download = `tsulbp-student-day-${modeTag}-${
+        a.download = `tsulbp-detective-reels-${modeTag}-${
           this.aspect === '9:16' ? '9x16' : '16x9'
         }.${ext}`;
         document.body.appendChild(a);

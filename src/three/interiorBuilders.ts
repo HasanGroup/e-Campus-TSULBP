@@ -775,12 +775,12 @@ export function buildMainBuildingGroundFloor(
   ceilingSe.castShadow = false;
   group.add(ceilingSe);
 
-  // Exterior shell walls (open doorway gap x: +18.3 .. +22.7)
-  addBoxWall(group, ctx, siteX, siteZ, 0, midY, -8.8, 52.0, wallH, 0.45, exteriorMat);
-  addBoxWall(group, ctx, siteX, siteZ, -25.8, midY, 0, 0.45, wallH, 18.0, sideMat);
-  addBoxWall(group, ctx, siteX, siteZ, 25.8, midY, 0, 0.45, wallH, 18.0, sideMat);
-  addBoxWall(group, ctx, siteX, siteZ, -3.85, midY, 8.8, 44.3, wallH, 0.45, exteriorMat);
-  addBoxWall(group, ctx, siteX, siteZ, 24.35, midY, 8.8, 3.3, wallH, 0.45, exteriorMat);
+  // Exterior shell walls (open doorway gap x: +18.3 .. +22.7) — occludeCamera = true for automatic 3P wall fade
+  addBoxWall(group, ctx, siteX, siteZ, 0, midY, -8.8, 52.0, wallH, 0.45, exteriorMat, true, true, true);
+  addBoxWall(group, ctx, siteX, siteZ, -25.8, midY, 0, 0.45, wallH, 18.0, sideMat, true, true, true);
+  addBoxWall(group, ctx, siteX, siteZ, 25.8, midY, 0, 0.45, wallH, 18.0, sideMat, true, true, true);
+  addBoxWall(group, ctx, siteX, siteZ, -3.85, midY, 8.8, 44.3, wallH, 0.45, exteriorMat, true, true, true);
+  addBoxWall(group, ctx, siteX, siteZ, 24.35, midY, 8.8, 3.3, wallH, 0.45, exteriorMat, true, true, true);
   addBoxWall(
     group,
     ctx,
@@ -1377,7 +1377,7 @@ export function buildTechnoparkBuilding(
   ceiling.castShadow = false;
   group.add(ceiling);
 
-  addBoxWall(group, ctx, siteX, siteZ, 0, floorY + 0.55, -5.3, 24.0, 1.1, 0.36, kit.plasterWallMat);
+  addBoxWall(group, ctx, siteX, siteZ, 0, floorY + 0.55, -5.3, 24.0, 1.1, 0.36, kit.plasterWallMat, true, true, true);
   const northGlass = new THREE.Mesh(
     ctx.trackGeo(new THREE.BoxGeometry(23.6, 3.0, 0.12)),
     ctx.glassCyanMat
@@ -1385,8 +1385,8 @@ export function buildTechnoparkBuilding(
   northGlass.position.set(0, floorY + 2.6, -5.3);
   group.add(northGlass);
 
-  addBoxWall(group, ctx, siteX, siteZ, -11.8, floorY + 0.55, 0, 0.36, 1.1, 11.0, kit.plasterWallMat);
-  addBoxWall(group, ctx, siteX, siteZ, 11.8, floorY + 0.55, 0, 0.36, 1.1, 11.0, kit.plasterWallMat);
+  addBoxWall(group, ctx, siteX, siteZ, -11.8, floorY + 0.55, 0, 0.36, 1.1, 11.0, kit.plasterWallMat, true, true, true);
+  addBoxWall(group, ctx, siteX, siteZ, 11.8, floorY + 0.55, 0, 0.36, 1.1, 11.0, kit.plasterWallMat, true, true, true);
   for (const sx of [-11.8, 11.8]) {
     const sGlass = new THREE.Mesh(
       ctx.trackGeo(new THREE.BoxGeometry(0.12, 3.0, 10.6)),
@@ -1398,8 +1398,8 @@ export function buildTechnoparkBuilding(
   }
   addColliderCenter(ctx.spatial, siteX, siteZ - 5.3, 24.0, 0.45, floorY, floorY + wallH);
 
-  addBoxWall(group, ctx, siteX, siteZ, -7.0, floorY + 0.55, 5.3, 10.0, 1.1, 0.36, kit.plasterWallMat);
-  addBoxWall(group, ctx, siteX, siteZ, 7.0, floorY + 0.55, 5.3, 10.0, 1.1, 0.36, kit.plasterWallMat);
+  addBoxWall(group, ctx, siteX, siteZ, -7.0, floorY + 0.55, 5.3, 10.0, 1.1, 0.36, kit.plasterWallMat, true, true, true);
+  addBoxWall(group, ctx, siteX, siteZ, 7.0, floorY + 0.55, 5.3, 10.0, 1.1, 0.36, kit.plasterWallMat, true, true, true);
   addColliderCenter(ctx.spatial, siteX - 7.0, siteZ + 5.3, 10.0, 0.45, floorY, floorY + wallH);
   addColliderCenter(ctx.spatial, siteX + 7.0, siteZ + 5.3, 10.0, 0.45, floorY, floorY + wallH);
 
